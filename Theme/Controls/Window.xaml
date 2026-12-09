@@ -50,25 +50,42 @@
     </Setter>
 </Style>
 
-<!--  Close-button variant: identical to Win_CaptionButtonStyle but hover turns VermilionBrush (red).  -->
+<!--  Close-button variant: hover 에 VermilionBrush(빨강) 층이 100ms 에 걸쳐 차오르고 150ms 에 빠진다(즉시 바뀌는 깜빡임 대신).  -->
 <Style x:Key="Win_CloseCaptionButtonStyle"
        BasedOn="{StaticResource Win_CaptionButtonStyle}"
        TargetType="{x:Type Button}">
     <Setter Property="Template">
         <Setter.Value>
             <ControlTemplate TargetType="{x:Type Button}">
-                <Border x:Name="Win_CloseButtonBorder"
-                        Background="{TemplateBinding Background}"
-                        SnapsToDevicePixels="True">
+                <Grid>
+                    <Border Background="{TemplateBinding Background}" SnapsToDevicePixels="True" />
+                    <Border x:Name="Win_CloseHover"
+                            Background="{StaticResource VermilionBrush}"
+                            IsHitTestVisible="False"
+                            Opacity="0"
+                            SnapsToDevicePixels="True" />
                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </Border>
+                </Grid>
                 <ControlTemplate.Triggers>
                     <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Win_CloseButtonBorder" Property="Background" Value="{StaticResource VermilionBrush}" />
                         <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                        <Trigger.EnterActions>
+                            <BeginStoryboard>
+                                <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="Win_CloseHover" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.1" />
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </Trigger.EnterActions>
+                        <Trigger.ExitActions>
+                            <BeginStoryboard>
+                                <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="Win_CloseHover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15" />
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </Trigger.ExitActions>
                     </Trigger>
                     <Trigger Property="IsPressed" Value="True">
-                        <Setter TargetName="Win_CloseButtonBorder" Property="Background" Value="{StaticResource CrimsonBrush}" />
+                        <Setter TargetName="Win_CloseHover" Property="Background" Value="{StaticResource CrimsonBrush}" />
                         <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
                     </Trigger>
                 </ControlTemplate.Triggers>

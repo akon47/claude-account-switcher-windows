@@ -37,7 +37,7 @@
   첫 실행 시 윈도우 UI 언어로 자동 선택.
 - **자동 업데이트**: `Services/UpdateService.cs` 가 GitHub `releases/latest` 태그를 현재 어셈블리 버전과
   비교 → 새 버전이면 `*Setup.exe` 자산을 받아 인스톨러 실행(시작 시 1회 + 트레이 "업데이트 확인" 메뉴).
-- **버전**: csproj `<Version>`(현재 0.13.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.14.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max).
@@ -46,6 +46,19 @@
   세션 자동 유지는 비활성(체크박스 잠금 + 감시자 스킵), 상태줄 ps1 도 `seven_day` 로 폴백한다.
   응답의 `limits[]`(모델별 `weekly_scoped`, severity)도 읽어 툴팁에 보여주고 경고면 ⚠ 를 붙인다.
 
+- **Claude Code(CLI) 자동 설치(0.14.0)**: 이 PC 에 `claude` 가 없으면 계정 추가·다시 로그인·새 창 실행·세션 이어하기·
+  탐색기 실행이 모두 `ClaudeCliService.EnsureInstalledAsync()` 를 먼저 거쳐 설치를 제안한다(예전엔 터미널이
+  "명령을 찾을 수 없음"으로 멈췄다). `ClaudeInstaller` 는 공식 install.ps1 과 같은 절차를 앱 안에서 밟는다:
+  `downloads.claude.ai/claude-code-releases/latest` → `<v>/manifest.json` 의 SHA-256 → `<v>/win32-x64|arm64/claude.exe`
+  내려받기(진행률·검증) → `<바이너리> install latest`(창 없이, 입력 닫음) → `~/.local/bin` 을 사용자 PATH 에 추가.
+  **공식 설치기는 Windows 에서 PATH 를 건드리지 않는다**("Setup notes: ... not in your PATH") — 그래서 우리가 넣는다.
+  실행 경로는 `ClaudeCli.Locate()`(레지스트리의 시스템·사용자 PATH → 프로세스 PATH → 네이티브·npm·winget 위치)로 찾고,
+  `Launcher` 가 그 폴더를 띄우는 셸의 PATH 앞에 붙인다(앱이 켜진 뒤 설치돼 앱의 환경 변수가 낡았어도 실행되게).
+  Git for Windows 는 선택 사항(없으면 claude 가 PowerShell 도구로 동작) — 설정 카드에서 안내만 한다.
+  **실행 직전 업데이트**(`AppData.AutoUpdateCli`, 기본 켜짐): 새 창·세션 이어하기·탐색기 실행 직전에 네이티브 설치면
+  채널(`~/.claude/settings.json` 의 autoUpdatesChannel, 기본 latest) 최신 버전과 비교해 더 새것이 있으면 진행률 창과 함께
+  `claude update` 를 먼저 돌린다 — 안 그러면 열자마자 claude 의 백그라운드 업데이트가 받아 놓고 "다시 시작하면 적용"을 띄운다.
+  최신이면 10분간 다시 묻지 않고, 확인(4초 제한)·업데이트가 실패해도 실행은 막지 않는다. npm·winget 설치는 건드리지 않는다.
 - **Windows 11 새 우클릭 메뉴(스파스 패키지)**: 2026-10 선택 업데이트(KB5127936)부터 "더 많은 옵션 표시"가 **기본 꺼짐**이라
   레지스트리 동사(클래식 메뉴)는 Shift+우클릭이나 Windows 설정 변경 없이는 안 보인다. 새 메뉴는 **패키지 ID 가 있는 앱의
   IExplorerCommand** 만 받으므로, 설치 폴더를 외부 위치로 삼는 스파스 패키지(`shell\Claude-Account-Switcher.msix`)와
@@ -65,6 +78,7 @@ App.xaml(.cs)              합성 루트(DI). 단일 인스턴스(SingleInstance
                           --trust-package-cert(관리자 권한으로 다시 띄워져 패키지 인증서만 신뢰 등록하고 종료).
                           관리 창 X = 트레이로 숨김(최초 1회 안내 풍선). 창은 DI로 resolve.
 app.manifest               PerMonitorV2 DPI + longPathAware + asInvoker.
+Controls/InfoBar.cs        안내 띠(심각도 Info/Success/Warning/Error 아이콘 + 제목 + 설명 + 오른쪽 동작 Content). 모양은 Theme/Controls/InfoBar.xaml
 Controls/ThemedWindow.cs   커스텀 다크 타이틀바 Window 베이스. SystemCommands 바인딩 + DWM 힌트(다크 프레임·둥근 모서리·테두리색)
                           + Win11 스냅 레이아웃(WM_NCHITTEST→HTMAXBUTTON, 호버/클릭 직접 처리) + 최대화 프레임 여백(ContentMargin, DPI).
                           P/Invoke 는 Controls/NativeMethods.cs 한곳에.
@@ -75,9 +89,9 @@ Views/MainWindow.xaml(.cs) 관리 창(ThemedWindow). 프로필 목록(플랜 색
                           창 위치/크기 기억(WindowPlacementBehavior). 처음 열면 활성 계정이 기본 선택.
                           이름칸 더블클릭=편집(EditableTextBlock이 셀 전체 더블클릭 처리·핸들드), 행 더블클릭=전환(이름칸 제외)
 Views/InputDialog          이름 입력 다이얼로그(테마)
-Views/MessageDialog        정보/오류/확인 다이얼로그(테마)
+Views/MessageDialog        정보/오류/확인 다이얼로그(테마, 종류 아이콘 + 선택·복사 가능한 본문)
 Views/SkipPermissionsDialog --dangerously-skip-permissions 부여 여부 + "다시 묻지 않음"
-Views/SettingsWindow       설정(카드 섹션): 일반(자동실행/탐색기/상태줄/언어) · 실행 셸·관리자 권한 · 스킵권한 재설정 ·
+Views/SettingsWindow       설정(카드 섹션, 켜기·끄기는 토글 스위치 행): Claude Code(설치 상태·버전·위치·Git 안내) · 일반(자동실행/탐색기/상태줄/언어) · 실행 셸·관리자 권한 · 스킵권한 재설정 ·
                           업데이트(자동 확인 토글 + 지금 확인) · 정보(버전/GitHub/데이터 폴더)
 Views/KeepAliveDialog      세션 유지 방식 다이얼로그: 항상(리셋 즉시) / 시간표(첫 리셋 시각 + 하루 창 개수, 미리보기).
                           목록 "세션 유지" 칸의 라벨 버튼("항상" / "11:00 ×4")을 누르면 열림. 확인 시 토글도 켜짐
@@ -88,8 +102,13 @@ ViewModels/*               MainViewModel / InputDialog / MessageDialog / SkipPer
                           명령을 위임하고 RecentSessions 를 메뉴가 열릴 때 채운다(LoadRecentSessionsCommand).
 Services/IDialogService    테마 다이얼로그 추상화(ShowInput/Confirm/ShowInfo/ShowError/AskSkipPermissions/ShowSettings)
 Services/DialogService     IDialogService 구현(IServiceProvider 주입 — 창 VM 은 컨테이너에서 꺼내 순환 참조 없음). 활성 창을 owner로.
-Services/LaunchService.cs  "이 계정으로 띄운다" 사용자 흐름 한곳: 스킵권한 결정 → 폴더 선택/복원 → 세션 복사 → 실행.
-                          관리창 [새 창 실행]·행 메뉴 최근 세션·세션 브라우저·트레이·탐색기 --launch 가 공유.
+Services/LaunchService.cs  "이 계정으로 띄운다" 사용자 흐름 한곳: claude 설치 확인 → 스킵권한 결정 → 폴더 선택/복원 → 세션 복사 → 실행.
+                          관리창 [새 창 실행]·행 메뉴 최근 세션·세션 브라우저·트레이·탐색기 --launch·로그인(LaunchLoginAsync)이 공유.
+Services/ClaudeCli.cs      claude 찾기(Locate)·버전(GetVersionAsync)·창 없는 실행(RunAsync/StartInfo)·사용자 PATH 추가(EnsureOnUserPath,
+                          WM_SETTINGCHANGE)·Git Bash/winget 찾기. SimulateMissing 은 --screenshot --no-cli 전용
+Services/ClaudeInstaller.cs 네이티브 설치(공식 install.ps1 절차 + PATH). 내려받는 동안만 취소 가능, 요청 30초·무응답 45초 제한
+Services/ClaudeCliService.cs 설치 상태(Path/Version/IsInstalling/GitBashPath/StatusText, 관찰 가능) + 사용자 흐름(묻기→진행률 설치→
+                          Installed 이벤트). 관리창 안내 띠·설정 카드·트레이 "Claude Code 설치…"가 같은 인스턴스(싱글턴)를 본다
 Services/UpdateCoordinator.cs  업데이트 흐름(확인→동의→진행률 다운로드→인스톨러→종료 요청). 시작 8초 후 1회 + 6시간마다(AutoUpdateCheck).
 Services/SingleInstance.cs 뮤텍스 + 이름 있는 이벤트. 두 번째 인스턴스는 첫 인스턴스에 "창 보여라" 신호만 보내고 종료.
 Services/UsageFormatter.cs 사용량 → 문자열(목록/트레이 "73%" 또는 "주간 85%", 리셋 카운트다운, 상세 툴팁). 목록·트레이가 공유.
@@ -146,19 +165,20 @@ Localization/              LocalizationManager(런타임 스캔) + LocExtension 
 Models/Profile.cs          프로필 모델(계산 속성). PlanDisplayName(서버 표시 이름) / PlanLabel / LastUsage(SessionUsage 메모리 캐시).
                           KeepSessionAlive(토글) + KeepAliveSchedule(null=항상 모드, 값 있으면 시간표 모드)
 Models/AppData.cs          profiles.json 영속 데이터(Profiles, ActiveProfileId, LastWorkingDir, Shell, RunAsAdmin, SkipPermissions, Language,
-                          StatusLine, AutoUpdateCheck, MainWindowPlacement, CloseToTrayHintShown)
+                          StatusLine, AutoUpdateCheck, AutoUpdateCli, MainWindowPlacement, CloseToTrayHintShown)
 Models/WindowPlacement.cs  창 위치/크기 기억값(DIP)
 Models/ShellKind.cs        PowerShell | Cmd
 ViewModels/ProfileItemVM   행 표시. PlanKind/PlanLabel(뱃지), StatusKind(표시등), SessionLevel(색 구간), HasSessionWindow(세션 창 유무) 계산
 Theme/                     Colors/Brushes(실제 쓰는 토큰만; Gold=Ultra, Violet=Max) + Effects(그림자·모션 토큰·전역 포커스 링)
-                          + Theme.xaml(엔트리) + Controls/*.xaml(컨트롤 스타일 9종: ProgressBar 포함).
+                          + Theme.xaml(엔트리) + Controls/*.xaml(컨트롤 스타일 10종: ProgressBar·InfoBar 포함, CheckRadio 에 키 스타일 ToggleSwitchStyle).
                           컨버터 라이브러리는 없다(필요하면 뷰에서 DataTrigger 또는 내장 BooleanToVisibilityConverter).
-Behaviors/                 첨부 동작: DoubleClick / FocusOnLoad / ListView(DragReorder·SelectedItems·RenameOnF2) / Menu(Opened·SubmenuOpened·
+Behaviors/                 첨부 동작: DoubleClick / FocusOnLoad / Hover(IsHovered 를 VM 으로) / ListView(DragReorder·SelectedItems·RenameOnF2) / Menu(Opened·SubmenuOpened·
                           IsDropDown) / Window(DialogResult·Activated·Closing·Placement)
 Installer/                 Setup.nsi(UTF-8 BOM!) + build-installer.ps1(-Version 주입 지원)
                           + build-package.ps1(셸 확장 AOT publish → makeappx → signtool; 서명 키 없으면 건너뜀)
                           + Package/(AppxManifest.xml, 로고 PNG, signing.cer) + new-signing-cert.ps1 / publish-signing-secrets.ps1
-Resources/app.ico          트레이/앱 아이콘(클로드 클레이 원+스왑 화살표). generate-icon.ps1 로 재생성
+Resources/app.ico          트레이/앱 아이콘(0.14.0: Windows 11 둥근 사각 타일 + 클레이 그라디언트 + 겹친 계정 두 개, 32px 이상은 ⇄ 배지).
+                          generate-icon.ps1 로 재생성(4배로 그려 줄이는 슈퍼샘플링, -Preview <png> 로 전 크기 미리보기)
 Resources/app.png          같은 그림의 256px PNG — 화면에 크게 그릴 때(설정 > 정보) 쓴다. .ico 를 Image 소스로 쓰면 WPF 가
                           16px 프레임을 골라 늘려서 흐려진다(창 Icon/트레이는 .ico 그대로)
 .github/workflows/         build / bump-version / release(태그→인스톨러→릴리스) / winget(자동 제출)
@@ -260,6 +280,14 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   단축키 / 설정 창 카드 레이아웃(업데이트 자동 확인 토글·정보) / 6시간 주기 업데이트 확인 / profiles.json 원자적 저장(.bak) /
   **Ultra 플랜·five_hour null 대응** / 탐색기 서브메뉴 비파괴 동기화 / 미사용 코드 제거(Converters 40여 개, 테마 토큰,
   로컬라이즈 키) / 최신 C# 문법(primary ctor·컬렉션 식·GeneratedRegex·Lock·raw string) / `--screenshot` 검증 모드.
+- **0.14.0 Claude Code 자동 설치 + UI 정비**: CLI 가 없으면 계정 추가·실행 전에 설치를 제안(진행률·SHA-256·PATH, 위 참조) /
+  관리 창 안내 띠(InfoBar) + 설정의 Claude Code 카드(버전·위치·다시 확인·Git 안내) + 트레이 "Claude Code 설치…" /
+  처음 실행(계정 0개)이면 관리 창을 바로 연다 / 새 계정·다시 로그인은 모달 안내 대신 토스트, 로그인이 끝나면 자동 감지해
+  "로그인했습니다 [전환]" 토스트(창이 숨어 있으면 트레이 알림), 같은 이메일이 이미 있으면 경고 / 캡처할 로그인이 없으면 새 계정 추가로 안내 /
+  토스트: 종류 색(완료·안내·주의)·동작 버튼·마우스를 올리면 유지 / 설정 켜기·끄기를 토글 스위치로 / 버튼 호버·눌림 오버레이 애니메이션,
+  텍스트박스 포커스 페이드, 닫기 버튼 페이드, 스크롤바가 레이아웃을 밀지 않고 넓어짐(Aurora UI 참고) / 메시지 창 종류 아이콘 /
+  .NET 6+ 툴팁 전환 버그 우회(BetweenShowDelay=0) / 진행률 창: 단계 문구·흐르는 막대·취소 불가 단계 잠금 / 미사용 로컬라이즈 키 정리 /
+  **실행 직전 Claude Code 자동 업데이트**(설정 토글 + [업데이트 확인]) / 앱 아이콘 새로 그림.
 - **0.13.0 Windows 11 새 우클릭 메뉴**: 스파스 패키지 + NativeAOT 셸 확장으로 새 메뉴에 "Claude로 실행"을 직접 등록
   (설정 옵션, 기본 꺼짐, 켜고 끌 때 체크박스 아래에 "적용 중… → 등록했습니다" 한 줄) / 탐색기 메뉴를 쓰는데 옵션이 꺼진
   Windows 11 사용자에게 1회 트레이 안내(`AppData.ModernMenuHintShown`, 누르면 설정 창) / **드라이브 루트에서 탐색기 메뉴 실행이
@@ -294,6 +322,23 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   탐색기 `--launch` 와 `--screenshot` 은 이 검사 전에 처리된다(트레이 없이 바로 끝나는 모드).
 - **UI 검증은 `--screenshot`**: `Claude-Account-Switcher.exe --screenshot out.png --page main|settings|sessions` 이 창을
   렌더링해 PNG 로 저장하고 종료한다(사람이 보지 않아도 에이전트가 확인 가능). 실행 중인 설치본과 무관하게 동작.
+  `--no-cli` 를 붙이면 claude 가 없는 PC 의 화면(안내 띠·설정 카드)을 그린다.
+- **claude 설치/실행 함정(0.14.0)**:
+  - 공식 install.ps1 을 `irm | iex` 로 돌리지 않는다 — 실행 정책·창 깜빡임·진행률 없음, 그리고 PATH 를 안 넣는다. 같은 절차를
+    `ClaudeInstaller` 가 직접 밟는다. 엔드포인트·매니페스트 형식(`platforms.<plat>.checksum/size`)이 바뀌면 여기만 고치면 된다.
+  - `claude install latest` 와 `claude update` 는 입력을 닫고 출력을 리디렉션해도(창 없이) 정상 동작한다(샌드박스 홈에서
+    2.1.339 를 깔고 update 로 2.1.340 이 되는 것까지 확인, 약 4초). 설치 단계는 중간에
+    끊으면 반쯤 설치된 상태가 남으므로 취소를 받지 않는다(진행률 창이 취소·Esc·닫기를 잠근다 — WindowClosingCommandBehavior 는
+    명령을 실행할 수 없으면 닫기를 막는다).
+  - 앱의 환경 변수는 시작 시점 그대로라 `claude` 를 PATH 이름으로 부르면 앱이 켜진 뒤 설치된 claude 를 못 찾는다. 그래서 실행은
+    항상 `ClaudeCli.Locate()` 결과를 쓴다(새 창은 셸 PATH 앞에 폴더를 붙이고, 세션 유지는 전체 경로로 직접 실행). 되돌리지 말 것.
+  - `ClaudeCli.Locate()` 는 지난번 경로가 그대로 있으면 파일 하나만 확인하고, 없을 때만 PATH 전체를 훑는다(끊긴 네트워크 드라이브가
+    PATH 에 있으면 몇 초씩 걸릴 수 있다). 그래서 화면 갱신(창 활성화·트레이·설정)은 `ClaudeCliService.Refresh()`(백그라운드)로만 하고,
+    세션 유지 틱은 대상 프로필이 있을 때만 백그라운드에서 찾는다. 첫 확인 전에는 IsMissing=false(안내 띠 깜빡임 방지).
+    진행률 창은 보이는 관리 창에만 붙인다 — 설정 창에 붙이면 설정을 닫을 때 함께 닫혀 설치가 조용히 취소된다.
+  - 사용자 PATH 는 기존 값의 종류(보통 REG_EXPAND_SZ)를 유지하고 `%…%` 를 풀지 않은 원문에 덧붙인다(DoNotExpandEnvironmentNames).
+  - 개발 PC 에서 설치기를 시험할 때 실제 `~/.local/bin` 을 건드리지 말 것(지금 돌고 있는 claude 가 그 파일이다). 내려받기·검증은
+    리플렉션 하니스로, `install` 단계는 USERPROFILE/HOME 을 임시 폴더로 바꾼 셸에서 따로 확인했다.
 - Win11은 새 트레이 아이콘을 `^`(숨겨진 아이콘)에 넣음 — 안 보이는 게 정상. ForceCreate() 사용 중.
 - 탐색기 메뉴는 Win11에선 기본적으로 "더 많은 옵션 표시"(Shift+우클릭) 안에 나타난다(클래식 메뉴). 2026-10 업데이트부터는
   그 항목도 기본 꺼짐(설정 > 개인 설정 > 상황에 맞는 메뉴). 새 메뉴에 직접 넣는 길은 스파스 패키지뿐이다(아래).

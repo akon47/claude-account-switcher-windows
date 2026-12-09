@@ -8,7 +8,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>0.13.0</Version>
+    <Version>0.14.0</Version>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
     <!-- ShellExtension\ 은 별도 프로젝트(NativeAOT 셸 확장)다. 루트 프로젝트의 기본 글롭에 딸려 들어오지 않게 뺀다. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);ShellExtension\**</DefaultItemExcludes>

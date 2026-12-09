@@ -105,31 +105,72 @@
 </ControlTemplate>
 
 <!-- ===================== IMPLICIT ScrollBar style ===================== -->
+<!-- 호버하면 바깥쪽 가장자리를 기준으로 1.25배 넓어진다. 레이아웃 폭(8px)은 그대로라 내용이 밀리지 않는다(RenderTransform). -->
 <Style TargetType="{x:Type ScrollBar}">
     <Setter Property="SnapsToDevicePixels" Value="True" />
     <Setter Property="OverridesDefaultStyle" Value="True" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="Foreground" Value="{StaticResource DimGrayBrush}" />
-    <!-- Vertical default (~8px, widens to ~10px on hover) -->
+    <!-- Vertical default (8px, widens visually to 10px on hover) -->
     <Setter Property="Width" Value="8" />
     <Setter Property="Height" Value="Auto" />
+    <Setter Property="RenderTransformOrigin" Value="1,0" />
+    <Setter Property="RenderTransform">
+        <Setter.Value>
+            <ScaleTransform />
+        </Setter.Value>
+    </Setter>
     <Setter Property="Template" Value="{StaticResource Sb_VerticalScrollBarTemplate}" />
     <Style.Triggers>
         <Trigger Property="Orientation" Value="Horizontal">
             <Setter Property="Width" Value="Auto" />
             <Setter Property="Height" Value="8" />
+            <Setter Property="RenderTransformOrigin" Value="0,1" />
             <Setter Property="Template" Value="{StaticResource Sb_HorizontalScrollBarTemplate}" />
         </Trigger>
-        <Trigger Property="IsMouseOver" Value="True">
-            <Setter Property="Width" Value="10" />
-        </Trigger>
+        <MultiTrigger>
+            <MultiTrigger.Conditions>
+                <Condition Property="Orientation" Value="Vertical" />
+                <Condition Property="IsMouseOver" Value="True" />
+            </MultiTrigger.Conditions>
+            <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                    <Storyboard>
+                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1.25"
+                                         Duration="{StaticResource Motion_Normal}" EasingFunction="{StaticResource Motion_EaseOut}" />
+                    </Storyboard>
+                </BeginStoryboard>
+            </MultiTrigger.EnterActions>
+            <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                    <Storyboard>
+                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1"
+                                         Duration="0:0:0.3" EasingFunction="{StaticResource Motion_EaseOut}" />
+                    </Storyboard>
+                </BeginStoryboard>
+            </MultiTrigger.ExitActions>
+        </MultiTrigger>
         <MultiTrigger>
             <MultiTrigger.Conditions>
                 <Condition Property="Orientation" Value="Horizontal" />
                 <Condition Property="IsMouseOver" Value="True" />
             </MultiTrigger.Conditions>
-            <Setter Property="Width" Value="Auto" />
-            <Setter Property="Height" Value="10" />
+            <MultiTrigger.EnterActions>
+                <BeginStoryboard>
+                    <Storyboard>
+                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1.25"
+                                         Duration="{StaticResource Motion_Normal}" EasingFunction="{StaticResource Motion_EaseOut}" />
+                    </Storyboard>
+                </BeginStoryboard>
+            </MultiTrigger.EnterActions>
+            <MultiTrigger.ExitActions>
+                <BeginStoryboard>
+                    <Storyboard>
+                        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1"
+                                         Duration="0:0:0.3" EasingFunction="{StaticResource Motion_EaseOut}" />
+                    </Storyboard>
+                </BeginStoryboard>
+            </MultiTrigger.ExitActions>
         </MultiTrigger>
     </Style.Triggers>
 </Style>

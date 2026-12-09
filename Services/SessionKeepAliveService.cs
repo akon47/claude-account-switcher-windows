@@ -64,6 +64,10 @@ public sealed class SessionKeepAliveService
             var targets = _store.Data.Profiles
                 .Where(p => p.KeepSessionAlive && _store.HasCredentials(p))
                 .ToList(); // 컬렉션 변경 대비 스냅샷
+            if (targets.Count == 0) return;
+
+            // claude 가 없으면 보낼 수 없으니 사용량 조회도 하지 않는다. 찾기는 PATH 를 훑을 수 있어 백그라운드에서.
+            if (await Task.Run(ClaudeCli.Locate) is null) return;
 
             foreach (var p in targets)
             {
@@ -92,11 +96,7 @@ public sealed class SessionKeepAliveService
                 // 단, 주간 한도가 소진됐으면 발동해도 어차피 못 쓰므로 건너뛴다(무의미한 재시도 방지).
                 bool noActiveWindow = usage is { HasSessionWindow: true, WeeklyExhausted: false, Session: { } win }
                     && (win.ResetsAt is null || win.ResetsAt <= DateTimeOffset.UtcNow);
-                if (noActiveWindow)
-                {
-                    Launcher.FireKeepAlive(p, useHome);
-                    _lastFired[p.Id] = DateTime.UtcNow;
-                }
+                if (noActiveWindow && Launcher.FireKeepAlive(p, useHome)) _lastFired[p.Id] = DateTime.UtcNow;
             }
         }
         catch { /* best effort — 다음 틱에 다시 시도 */ }

@@ -30,16 +30,40 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty] private LanguageOption _selectedLanguage;
 
-    public SettingsViewModel(ProfileStore store, UpdateCoordinator updates, IDialogService dialogs)
+    public SettingsViewModel(ProfileStore store, UpdateCoordinator updates, IDialogService dialogs, ClaudeCliService cli)
     {
         _store = store;
         _updates = updates;
         _dialogs = dialogs;
+        Cli = cli;
         _selectedShell = _store.Data.Shell;
+        cli.Refresh();
 
         Languages = LocalizationManager.Available.Select(a => new LanguageOption(a.Culture, a.Display)).ToArray();
         _selectedLanguage = Languages.FirstOrDefault(l => l.Culture == L.Culture) ?? Languages[0];
     }
+
+    /// <summary>Claude Code(CLI) 설치 상태(설정 카드: 버전·위치·설치/폴더 열기·Git 안내).</summary>
+    public ClaudeCliService Cli { get; }
+
+    /// <summary>claude 를 설치한다(없을 때). 진행 중엔 버튼이 잠긴다.</summary>
+    [RelayCommand]
+    private Task InstallCli() => Cli.InstallAsync();
+
+    /// <summary>새 버전이 있는지 확인하고 있으면 업데이트한다(결과를 항상 알려 준다). 진행 중엔 버튼이 잠긴다.</summary>
+    [RelayCommand]
+    private Task UpdateCli() => Cli.UpdateAsync();
+
+    /// <summary>설치 상태를 다시 확인한다(직접 설치한 뒤 등).</summary>
+    [RelayCommand]
+    private void RecheckCli() => Cli.Refresh();
+
+    [RelayCommand]
+    private void OpenCliFolder() => Cli.OpenFolder();
+
+    /// <summary>Git for Windows 설치를 돕는다(winget 창 또는 내려받기 페이지).</summary>
+    [RelayCommand]
+    private void InstallGit() => Cli.InstallGit();
 
     /// <summary>
     /// 새 창을 관리자 권한으로 띄울지. 앱 자신은 일반 권한이라 켜면 실행할 때마다 UAC 창이 뜬다.

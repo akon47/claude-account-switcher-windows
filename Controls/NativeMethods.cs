@@ -2,9 +2,13 @@ using System.Runtime.InteropServices;
 
 namespace ClaudeAccountSwitcher.Controls;
 
-/// <summary>ThemedWindow 가 쓰는 Win32/DWM 호출 모음(P/Invoke 는 여기 한곳에).</summary>
+/// <summary>앱이 쓰는 Win32/DWM 호출 모음(P/Invoke 는 여기 한곳에). 대부분 ThemedWindow 용.</summary>
 internal static class NativeMethods
 {
+    public const nint HwndBroadcast = 0xFFFF;
+    public const int WmSettingChange = 0x001A;
+    public const int SmtoAbortIfHung = 0x0002;
+
     public const int WmNcHitTest = 0x0084;
     public const int WmNcLButtonDown = 0x00A1;
     public const int WmNcLButtonUp = 0x00A2;
@@ -25,4 +29,8 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
+    /// <summary>환경 변수 변경 알림(WM_SETTINGCHANGE "Environment") 등 브로드캐스트용. 응답 없는 창은 건너뛴다.</summary>
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern nint SendMessageTimeout(nint hWnd, int msg, nint wParam, string lParam, int flags, int timeoutMs, out nint result);
 }

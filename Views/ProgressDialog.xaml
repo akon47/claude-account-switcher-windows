@@ -6,7 +6,7 @@
     xmlns:loc="clr-namespace:ClaudeAccountSwitcher.Localization"
     xmlns:b="clr-namespace:ClaudeAccountSwitcher.Behaviors"
     Title="{loc:Loc UpdTitle}"
-    Width="400"
+    Width="420"
     SizeToContent="Height"
     ResizeMode="NoResize"
     ShowInTaskbar="False"
@@ -29,16 +29,24 @@
             Minimum="0"
             Maximum="100"
             Value="{Binding Progress}"
+            IsIndeterminate="{Binding IsIndeterminate}"
             />
         <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <TextBlock
+                Grid.Column="0"
                 Text="{Binding ProgressText}"
                 VerticalAlignment="Center"
+                Margin="0 0 12 0"
+                TextTrimming="CharacterEllipsis"
                 Foreground="{DynamicResource SageMistBrush}"
                 />
             <Button
+                Grid.Column="1"
                 Content="{loc:Loc DlgCancel}"
-                HorizontalAlignment="Right"
                 MinWidth="84"
                 Height="30"
                 Command="{Binding CancelCommand}"

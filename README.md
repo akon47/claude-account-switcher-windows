@@ -44,7 +44,18 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
   corners), per-monitor DPI, single instance (relaunching brings the existing window forward),
   remembered window placement.
 - Capture the currently logged-in account, add a new account (isolated login), switch, rename, delete.
-- Launch a profile in a new terminal in a chosen folder.
+- **Installs Claude Code for you** — no need to set up the CLI first. If `claude` isn't on the PC, adding an
+  account (or launching one) offers to install the official native build: it's downloaded with a progress bar,
+  verified against the release's SHA-256, installed, and `%USERPROFILE%\.local\bin` is added to your PATH
+  (the official installer leaves that step to you on Windows). No administrator rights needed. A banner in the
+  main window and a **Claude Code** card in Settings show whether it's installed, its version and location, and
+  whether Git for Windows (optional — Claude falls back to PowerShell without it) is available.
+- **Up to date at launch** — right before opening a new window or resuming a session, the app checks your update
+  channel and, if a newer Claude Code is out, runs `claude update` first. The session opens on the latest version
+  instead of showing *"update installed — restart to apply"* a moment later. On by default; toggle it (or check
+  manually) in **Settings → Claude Code**. Native installs only — npm/winget installs are left to their package manager.
+- Launch a profile in a new terminal in a chosen folder. When you finish signing in to a new account, the list
+  updates by itself and a toast offers to switch to it.
 - **Usage at a glance** — each account shows its remaining 5-hour session limit with a reset
   countdown. When the **weekly limit** is used up it shows **0%** with the time until the weekly
   reset (since a full 5-hour window can't be used while the weekly cap is exhausted). Plans without a

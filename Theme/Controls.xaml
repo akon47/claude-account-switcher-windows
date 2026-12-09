@@ -11,6 +11,7 @@
         <ResourceDictionary Source="pack://application:,,,/Theme/Controls/EditableTextBlock.xaml" />
         <ResourceDictionary Source="pack://application:,,,/Theme/Controls/MenuToolTip.xaml" />
         <ResourceDictionary Source="pack://application:,,,/Theme/Controls/ProgressBar.xaml" />
+        <ResourceDictionary Source="pack://application:,,,/Theme/Controls/InfoBar.xaml" />
         <ResourceDictionary Source="pack://application:,,,/Theme/Controls/Window.xaml" />
     </ResourceDictionary.MergedDictionaries>
 </ResourceDictionary>

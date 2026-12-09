@@ -6,10 +6,11 @@ namespace ClaudeAccountSwitcher.Services;
 
 /// <summary>
 /// "이 계정으로 claude 를 띄운다"는 사용자 흐름(스킵권한 결정 → 폴더 결정 → 세션 복사 → 실행)을 한곳에 모은다.
-/// 관리 창의 [새 창 실행]·행 메뉴의 최근 세션 이어하기·세션 브라우저·트레이 메뉴가 모두 이 흐름을 공유한다.
+/// 관리 창의 [새 창 실행]·행 메뉴의 최근 세션 이어하기·세션 브라우저·트레이 메뉴·탐색기 메뉴, 그리고 로그인(계정 추가·다시 로그인)이
+/// 모두 이 흐름을 공유한다. 어느 흐름이든 맨 먼저 claude 가 설치돼 있는지 확인하고, 없으면 설치를 제안한다.
 /// 저수준 프로세스 실행은 <see cref="Launcher"/>, 여기서는 사용자와의 대화(확인/선택)와 순서를 담당한다.
 /// </summary>
-public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDialogService dialogs)
+public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDialogService dialogs, ClaudeCliService cli)
 {
     private static LocalizationManager L => LocalizationManager.Instance;
 
@@ -29,19 +30,33 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         return res.SkipPermissions;
     }
 
-    /// <summary>작업 폴더를 묻고 이 계정으로 새 창을 띄운다. 어느 단계에서든 취소하면 false.</summary>
-    public bool LaunchNewWindow(Profile p)
+    /// <summary>
+    /// 이 프로필로 로그인 창(`claude auth login`)을 띄운다(새 계정 추가·다시 로그인). claude 가 없으면 설치부터 제안한다.
+    /// 설치를 거절·취소하면 false.
+    /// </summary>
+    public async Task<bool> LaunchLoginAsync(Profile p)
     {
-        string start = store.Data.LastWorkingDir is { } last && Directory.Exists(last) ? last : AppPaths.UserHome;
-        string? folder = dialogs.PickFolder(L.Tr("MsgLaunchFolderTitle", p.Name), start);
-        return folder is not null && LaunchNewWindow(p, folder);
+        if (!await cli.EnsureInstalledAsync()) return false;
+        Launcher.LaunchLogin(p, store.Data.Shell);
+        return true;
     }
 
-    /// <summary>지정 폴더에서 이 계정으로 새 창을 띄운다. 스킵권한을 묻는 단계에서 취소하면 false.</summary>
-    public bool LaunchNewWindow(Profile p, string workingDir)
+    /// <summary>작업 폴더를 묻고 이 계정으로 새 창을 띄운다. 어느 단계에서든 취소하면 false.</summary>
+    public async Task<bool> LaunchNewWindowAsync(Profile p)
     {
+        if (!await cli.EnsureInstalledAsync()) return false;
+        string start = store.Data.LastWorkingDir is { } last && Directory.Exists(last) ? last : AppPaths.UserHome;
+        string? folder = dialogs.PickFolder(L.Tr("MsgLaunchFolderTitle", p.Name), start);
+        return folder is not null && await LaunchNewWindowAsync(p, folder);
+    }
+
+    /// <summary>지정 폴더에서 이 계정으로 새 창을 띄운다(탐색기 메뉴). claude 설치나 스킵권한을 묻는 단계에서 취소하면 false.</summary>
+    public async Task<bool> LaunchNewWindowAsync(Profile p, string workingDir)
+    {
+        if (!await cli.EnsureInstalledAsync()) return false;
         if (ResolveSkipPermissions(p.Name) is not { } skip) return false;
 
+        await cli.UpdateBeforeLaunchAsync(); // 새 버전이 있으면 먼저(새 창이 최신으로 열리게)
         Launcher.LaunchInProfile(p, workingDir, store.Data.Shell, skip, store.Data.StatusLine, runAsAdmin: store.Data.RunAsAdmin);
         store.Data.LastWorkingDir = workingDir;
         p.LastUsed = DateTime.Now;
@@ -55,6 +70,8 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     /// </summary>
     public async Task<bool> ResumeAsync(SessionEntry entry, Profile dest)
     {
+        if (!await cli.EnsureInstalledAsync()) return false;
+
         // resume 은 어떤 작업 폴더에서 실행되고, 세션 파일은 그 폴더의 enc 폴더에서 찾는다.
         // 원본 cwd 가 이 PC 에 있으면 그대로, 없으면(다른 PC 로 옮겨온 경우 등) 번들에 담긴 폴더를 복원하거나
         // 사용자가 폴더를 고르고, 그 폴더 기준으로 enc 를 다시 계산해 복사한다.
@@ -66,6 +83,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
             return false;
 
         if (ResolveSkipPermissions(dest.Name) is not { } skip) return false;
+        await cli.UpdateBeforeLaunchAsync(); // 새 버전이 있으면 먼저(이어한 세션이 최신으로 열리게)
 
         // 대상에 같은 세션의 사본이 이미 있고 양쪽이 갈라졌을 때만 물어본다(한쪽만 진행됐으면 자동으로 최신 쪽).
         string id = sessions.ImportInto(entry, dest, projectFolder,

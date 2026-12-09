@@ -50,21 +50,35 @@ public static class Launcher
     /// </summary>
     private static void Start(Profile p, string cwd, ShellKind shell, string command, string title, bool runAsAdmin)
     {
+        // claude 가 있는 폴더를 셸의 PATH 앞에 둔다: 앱이 켜진 뒤 설치됐거나(앱의 환경 변수는 시작 시점 그대로) PATH 에 안 들어간
+        // 네이티브 설치(~/.local/bin)도 바로 실행되고, 그 창에서 claude 를 다시 칠 때도 찾아진다.
+        string? binDir = ClaudeCli.Locate() is { } exe ? Path.GetDirectoryName(exe) : null;
+
+        // 일반 실행은 PATH 를 시작 정보의 환경 변수로 넘긴다(명령줄에 %PATH% 를 펼치면 따옴표가 섞인 PATH·8191자 제한에 깨질 수 있다).
+        // 관리자 승격(ShellExecute)은 환경 변수를 넘길 수 없으므로 그때만 셸 명령 안에서 붙인다.
+        string? pathInCommand = runAsAdmin ? binDir : null;
+
         ProcessStartInfo psi = shell switch
         {
             ShellKind.Cmd => new()
             {
                 FileName = "cmd.exe",
-                Arguments = $"/K set \"CLAUDE_CONFIG_DIR={p.ConfigDir}\" & title {EscapeCmdTitle(title)} & {command}",
+                Arguments = $"/K set \"CLAUDE_CONFIG_DIR={p.ConfigDir}\""
+                            + (pathInCommand is null ? "" : $" & set \"PATH={pathInCommand};%PATH%\"")
+                            + $" & title {EscapeCmdTitle(title)} & {command}",
             },
             _ => new()
             {
                 FileName = "powershell.exe",
-                Arguments = $"-NoExit -Command \"$env:CLAUDE_CONFIG_DIR='{PsQuote(p.ConfigDir)}'; $Host.UI.RawUI.WindowTitle='{PsQuote(title)}'; {command}\"",
+                Arguments = $"-NoExit -Command \"$env:CLAUDE_CONFIG_DIR='{PsQuote(p.ConfigDir)}'; "
+                            + (pathInCommand is null ? "" : $"$env:Path='{PsQuote(pathInCommand)};'+$env:Path; ")
+                            + $"$Host.UI.RawUI.WindowTitle='{PsQuote(title)}'; {command}\"",
             },
         };
 
         psi.WorkingDirectory = cwd;
+        if (!runAsAdmin && binDir is not null)
+            psi.Environment["PATH"] = binDir + ";" + Environment.GetEnvironmentVariable("PATH");
 
         // UAC 승격은 ShellExecute 로만 가능하다(앱 자신은 일반 권한이므로 실행할 때마다 UAC 창이 뜬다).
         psi.UseShellExecute = runAsAdmin;
@@ -84,28 +98,24 @@ public static class Launcher
     /// 창 없이 claude 에 한마디(`claude -p "hi"`)를 보내 5시간 세션 창을 시작/갱신한다(세션 자동 유지).
     /// <paramref name="useHome"/> 이면 ~/.claude(라이브 토큰)로, 아니면 CLAUDE_CONFIG_DIR=프로필폴더(격리 보관본)로
     /// 실행한다. 호출부는 활성 프로필이라도 ~/.claude 가 정말 그 계정일 때만 useHome 을 준다.
-    /// 보이는 창/콘솔 없이 조용히 돌리고(fire-and-forget), 실패해도 앱에는 영향 없다.
+    /// 보이는 창/콘솔 없이 조용히 돌리고(fire-and-forget), 실패해도 앱에는 영향 없다. 보냈으면 true.
     /// </summary>
-    public static void FireKeepAlive(Profile p, bool useHome)
+    public static bool FireKeepAlive(Profile p, bool useHome)
     {
+        if (ClaudeCli.Locate() is not { } claude) return false; // 설치돼 있지 않으면 보낼 수 없다(감시는 계속)
         try
         {
-            ProcessStartInfo psi = new()
-            {
-                // claude 는 보통 npm 셸(.cmd) 이라 직접 실행이 안 되므로 cmd 로 감싼다.
-                FileName = "cmd.exe",
-                Arguments = $"/c claude -p \"{KeepAlivePrompt}\"",
-                UseShellExecute = false,
-                CreateNoWindow = true,            // 콘솔 창 안 뜸
-                WorkingDirectory = AppPaths.UserHome, // 신뢰된 폴더(폴더 신뢰 프롬프트 회피)
-            };
+            // 창 없이(CreateNoWindow) 사용자 홈에서(이미 신뢰된 폴더라 폴더 신뢰 프롬프트가 끼어들지 않는다).
+            var psi = ClaudeCli.StartInfo(claude, $"-p \"{KeepAlivePrompt}\"");
 
-            // 라이브(~/.claude) 자격증명을 쓸 때만 오버라이드하지 않는다.
-            if (!useHome) psi.EnvironmentVariables["CLAUDE_CONFIG_DIR"] = p.ConfigDir;
+            // 라이브(~/.claude) 자격증명을 쓸 때만 오버라이드하지 않는다(앱 자체가 격리 폴더를 물려받았어도 지운다).
+            if (useHome) psi.Environment.Remove("CLAUDE_CONFIG_DIR");
+            else psi.Environment["CLAUDE_CONFIG_DIR"] = p.ConfigDir;
 
-            Process.Start(psi);
+            using var _ = Process.Start(psi);
+            return true;
         }
-        catch { /* best effort — claude 미설치/일시 오류여도 감시는 계속 */ }
+        catch { return false; } // best effort — 일시 오류여도 감시는 계속
     }
 
     /// <summary>cmd 의 `title` 명령에 안전하게 넘기도록 메타문자를 캐럿 이스케이프한다.</summary>

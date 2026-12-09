@@ -102,6 +102,7 @@
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -166,8 +167,31 @@
             </StackPanel>
         </Grid>
 
-        <Border
+        <!-- Claude Code(CLI)가 없으면: 계정 추가·실행이 모두 막히므로 목록 위에 설치 안내 띠를 둔다. -->
+        <ctrl:InfoBar
             Grid.Row="1"
+            Margin="0 0 0 12"
+            Severity="Warning"
+            Title="{loc:Loc CliBannerTitle}"
+            Message="{loc:Loc CliBannerBody}"
+            Visibility="{Binding Cli.IsMissing, Converter={StaticResource BoolToVisibility}}"
+            >
+            <Button Command="{Binding InstallCliCommand}">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+                        <Setter Property="Content" Value="{loc:Loc CliBannerInstall}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Cli.IsInstalling}" Value="True">
+                                <Setter Property="Content" Value="{loc:Loc CliInstalling}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+        </ctrl:InfoBar>
+
+        <Border
+            Grid.Row="2"
             Background="{DynamicResource ControlBackgroundBrush}"
             BorderBrush="{DynamicResource CharcoalAshBrush}"
             BorderThickness="1"
@@ -537,23 +561,27 @@
                     </StackPanel>
                 </StackPanel>
 
-                <!-- 토스트: 전환/복사/삭제 등 완료 안내. 아래쪽 중앙에 떠서 살짝 올라오며 나타나고 사라진다. -->
+                <!-- 토스트: 전환/복사/삭제·로그인 완료 등 안내. 아래쪽 중앙에 떠서 살짝 올라오며 나타나고 사라진다.
+                     점 색 = 종류(완료 녹색·안내 파랑·주의 주황). 동작 버튼(예: 전환)이 붙기도 하고, 마우스를 올려 두면 사라지지 않는다. -->
                 <Border
                     HorizontalAlignment="Center"
                     VerticalAlignment="Bottom"
+                    MaxWidth="560"
                     Padding="14 8"
                     CornerRadius="6"
-                    IsHitTestVisible="False"
                     Background="{DynamicResource CharcoalGrayBrush}"
-                    BorderBrush="{DynamicResource DimGrayBrush}"
                     BorderThickness="1"
                     Effect="{DynamicResource DefaultDropShadowEffect}"
                     SnapsToDevicePixels="True"
+                    IsHitTestVisible="{Binding IsToastVisible}"
+                    b:HoverBehavior.IsHovered="{Binding IsToastHovered}"
                     >
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="Opacity" Value="0" />
                             <Setter Property="Margin" Value="0 0 0 6" />
+                            <!-- 테두리는 스타일 세터로 둔다(요소에 직접 쓰면 아래 호버 트리거가 이기지 못한다) -->
+                            <Setter Property="BorderBrush" Value="{DynamicResource DimGrayBrush}" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsToastVisible}" Value="True">
                                     <DataTrigger.EnterActions>
@@ -573,30 +601,73 @@
                                         </BeginStoryboard>
                                     </DataTrigger.ExitActions>
                                 </DataTrigger>
+                                <!-- 마우스를 올리면 테두리가 살짝 밝아져 "붙잡아 두었다"는 걸 보여 준다 -->
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="BorderBrush" Value="{DynamicResource SageMistBrush}" />
+                                </Trigger>
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
-                    <StackPanel Orientation="Horizontal">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
                         <Ellipse
+                            Grid.Column="0"
                             Width="8"
                             Height="8"
                             Margin="0 0 10 0"
                             VerticalAlignment="Center"
-                            Fill="{DynamicResource EmeraldBrush}"
-                            />
+                            >
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Fill" Value="{DynamicResource EmeraldBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ToastKind}" Value="Info">
+                                            <Setter Property="Fill" Value="{DynamicResource AzureMistBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding ToastKind}" Value="Warning">
+                                            <Setter Property="Fill" Value="{DynamicResource AmberBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
                         <TextBlock
+                            Grid.Column="1"
                             Text="{Binding Toast}"
+                            TextWrapping="Wrap"
                             VerticalAlignment="Center"
                             Foreground="{DynamicResource WhiteBrush}"
                             />
-                    </StackPanel>
+                        <Button
+                            Grid.Column="2"
+                            Margin="14 0 0 0"
+                            VerticalAlignment="Center"
+                            Content="{Binding ToastActionText}"
+                            Command="{Binding ToastAction}"
+                            >
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource LinkButtonStyle}">
+                                    <Setter Property="FontSize" Value="12" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ToastActionText}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                    </Grid>
                 </Border>
             </Grid>
         </Border>
 
         <!-- Primary actions (right-aligned; wraps cleanly) -->
         <WrapPanel
-            Grid.Row="2"
+            Grid.Row="3"
             Margin="0 12 0 0"
             HorizontalAlignment="Right"
             >

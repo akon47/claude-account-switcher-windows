@@ -38,10 +38,21 @@
             <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
         </Style>
         <Style x:Key="Hint" TargetType="TextBlock">
-            <Setter Property="Margin" Value="26 4 0 0" />
+            <Setter Property="Margin" Value="0 3 56 0" />
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
+        </Style>
+        <!-- 켜기/끄기 행: 글자 왼쪽 · 스위치 오른쪽 끝(Windows 11 설정 모양) -->
+        <Style x:Key="ToggleRow" TargetType="CheckBox" BasedOn="{StaticResource ToggleSwitchStyle}">
+            <Setter Property="Margin" Value="0 12 0 0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </Style>
+        <Style x:Key="StatusDot" TargetType="Ellipse">
+            <Setter Property="Width" Value="8" />
+            <Setter Property="Height" Value="8" />
+            <Setter Property="Margin" Value="0 0 8 0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
     </ctrl:ThemedWindow.Resources>
 
@@ -57,55 +68,210 @@
             Padding="20 18 20 0"
             >
             <StackPanel>
+                <!-- Claude Code(CLI): 설치 상태·버전·위치 + 설치/폴더 열기/다시 확인, Git for Windows 안내 -->
+                <Border Style="{StaticResource SectionCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetCliHeader}" />
+                        <TextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetCliDesc}" />
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse>
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+                                        <Setter Property="Fill" Value="{DynamicResource EmeraldBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Cli.IsMissing}" Value="True">
+                                                <Setter Property="Fill" Value="{DynamicResource AmberBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontWeight="SemiBold"
+                                Foreground="{DynamicResource WhiteBrush}"
+                                Text="{Binding Cli.StatusText}"
+                                />
+                        </StackPanel>
+                        <TextBlock
+                            Margin="16 3 0 0"
+                            FontSize="11"
+                            TextTrimming="CharacterEllipsis"
+                            Foreground="{DynamicResource SageMistBrush}"
+                            Text="{Binding Cli.Path}"
+                            ToolTip="{Binding Cli.Path}"
+                            Visibility="{Binding Cli.IsInstalled, Converter={StaticResource BoolToVisibility}}"
+                            />
+                        <WrapPanel Margin="0 12 0 0">
+                            <Button
+                                Margin="0 0 8 6"
+                                Command="{Binding InstallCliCommand}"
+                                Visibility="{Binding Cli.IsMissing, Converter={StaticResource BoolToVisibility}}"
+                                >
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+                                        <Setter Property="Content" Value="{loc:Loc CliBannerInstall}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Cli.IsInstalling}" Value="True">
+                                                <Setter Property="Content" Value="{loc:Loc CliInstalling}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button
+                                Margin="0 0 8 6"
+                                Content="{loc:Loc SetCliCheckUpdate}"
+                                Command="{Binding UpdateCliCommand}"
+                                Visibility="{Binding Cli.IsInstalled, Converter={StaticResource BoolToVisibility}}"
+                                />
+                            <Button
+                                Margin="0 0 8 6"
+                                Content="{loc:Loc SetCliOpenFolder}"
+                                Command="{Binding OpenCliFolderCommand}"
+                                Visibility="{Binding Cli.IsInstalled, Converter={StaticResource BoolToVisibility}}"
+                                />
+                            <Button
+                                Margin="0 0 8 6"
+                                Content="{loc:Loc SetCliRecheck}"
+                                Command="{Binding RecheckCliCommand}"
+                                />
+                        </WrapPanel>
+                        <!-- 실행 직전 자동 업데이트: 새 창이 최신 버전으로 열려 "다시 시작하면 적용" 안내가 뜨지 않게 -->
+                        <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Margin="0 6 0 0"
+                            Content="{loc:Loc SetCliAutoUpdate}"
+                            IsChecked="{Binding Cli.AutoUpdateBeforeLaunch, Mode=TwoWay}"
+                            />
+                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetCliAutoUpdateDesc}" />
+
+                        <!-- Git for Windows: 선택 사항(없으면 claude 가 PowerShell 도구로 동작). 없을 때만 설치를 권한다. -->
+                        <Border
+                            Margin="0 8 0 0"
+                            Padding="0 10 0 0"
+                            BorderBrush="{DynamicResource CharcoalAshBrush}"
+                            BorderThickness="0 1 0 0"
+                            >
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0 0 12 0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse>
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse" BasedOn="{StaticResource StatusDot}">
+                                                    <Setter Property="Fill" Value="{DynamicResource EmeraldBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Cli.HasGitBash}" Value="False">
+                                                            <Setter Property="Fill" Value="{DynamicResource DimGrayBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+                                        <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource WhiteBrush}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="{loc:Loc SetGitOk}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Cli.HasGitBash}" Value="False">
+                                                            <Setter Property="Text" Value="{loc:Loc SetGitMissing}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                    <TextBlock
+                                        Margin="16 3 0 0"
+                                        FontSize="11"
+                                        TextWrapping="Wrap"
+                                        Foreground="{DynamicResource SageMistBrush}"
+                                        Text="{loc:Loc SetGitDesc}"
+                                        />
+                                </StackPanel>
+                                <Button
+                                    Grid.Column="1"
+                                    VerticalAlignment="Top"
+                                    Content="{loc:Loc SetGitInstall}"
+                                    Command="{Binding InstallGitCommand}"
+                                    >
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Cli.HasGitBash}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
                 <!-- 일반 -->
                 <Border Style="{StaticResource SectionCard}">
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetGeneralHeader}" />
                         <CheckBox
+                            Style="{StaticResource ToggleRow}"
                             Content="{loc:Loc TrayAutostart}"
-                            Margin="0 10 0 0"
                             IsChecked="{Binding RunAtStartup, Mode=TwoWay}"
                             />
                         <CheckBox
+                            Style="{StaticResource ToggleRow}"
                             Content="{loc:Loc TrayExplorer}"
-                            Margin="0 10 0 0"
                             IsChecked="{Binding ExplorerMenuEnabled, Mode=TwoWay}"
                             />
-                        <!-- Windows 11 새 메뉴(스파스 패키지). 지원되는 빌드·OS 에서만 보이고, 등록은 명령이 비동기로 처리한다. -->
-                        <StackPanel Visibility="{Binding ModernMenuSupported, Converter={StaticResource BoolToVisibility}}">
-                            <CheckBox
-                                Content="{loc:Loc SetModernMenu}"
-                                Margin="26 8 0 0"
-                                IsChecked="{Binding ModernMenuEnabled, Mode=OneWay}"
-                                IsEnabled="{Binding ExplorerMenuEnabled}"
-                                Command="{Binding ToggleModernMenuCommand}"
-                                />
-                            <TextBlock
-                                Style="{StaticResource Hint}"
-                                Margin="52 4 0 0"
-                                Text="{loc:Loc SetModernMenuDesc}"
-                                />
-                            <!-- 진행·결과 한 줄("적용 중…" → "등록했습니다"). 문구가 없으면 자리도 차지하지 않는다. -->
-                            <TextBlock
-                                Margin="52 6 0 0"
-                                TextWrapping="Wrap"
-                                Foreground="{DynamicResource AzureMistBrush}"
-                                Text="{Binding ModernMenuStatus}"
-                                >
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding ModernMenuStatus}" Value="">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </StackPanel>
+                        <!-- Windows 11 새 메뉴(스파스 패키지). 지원되는 빌드·OS 에서만 보이고, 등록은 명령이 비동기로 처리한다.
+                             탐색기 메뉴의 하위 옵션이라 왼쪽에 가는 선을 두고 들여 쓴다. -->
+                        <Border
+                            Margin="2 8 0 0"
+                            Padding="14 0 0 2"
+                            BorderBrush="{DynamicResource CharcoalAshBrush}"
+                            BorderThickness="2 0 0 0"
+                            Visibility="{Binding ModernMenuSupported, Converter={StaticResource BoolToVisibility}}"
+                            >
+                            <StackPanel>
+                                <CheckBox
+                                    Style="{StaticResource ToggleRow}"
+                                    Margin="0 4 0 0"
+                                    Content="{loc:Loc SetModernMenu}"
+                                    IsChecked="{Binding ModernMenuEnabled, Mode=OneWay}"
+                                    IsEnabled="{Binding ExplorerMenuEnabled}"
+                                    Command="{Binding ToggleModernMenuCommand}"
+                                    />
+                                <TextBlock
+                                    Style="{StaticResource Hint}"
+                                    Text="{loc:Loc SetModernMenuDesc}"
+                                    />
+                                <!-- 진행·결과 한 줄("적용 중…" → "등록했습니다"). 문구가 없으면 자리도 차지하지 않는다. -->
+                                <TextBlock
+                                    Margin="0 6 0 0"
+                                    TextWrapping="Wrap"
+                                    Foreground="{DynamicResource AzureMistBrush}"
+                                    Text="{Binding ModernMenuStatus}"
+                                    >
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ModernMenuStatus}" Value="">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
                         <CheckBox
+                            Style="{StaticResource ToggleRow}"
                             Content="{loc:Loc SetStatusLine}"
-                            Margin="0 10 0 0"
                             IsChecked="{Binding StatusLineEnabled, Mode=TwoWay}"
                             />
                         <Grid Margin="0 14 0 0">
@@ -144,8 +310,9 @@
                             SelectedItem="{Binding SelectedShell, Mode=TwoWay}"
                             />
                         <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Margin="0 14 0 0"
                             Content="{loc:Loc SetShellAdmin}"
-                            Margin="0 12 0 0"
                             IsChecked="{Binding RunAsAdmin, Mode=TwoWay}"
                             />
                         <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetShellAdminDesc}" />
@@ -173,8 +340,9 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetUpdateHeader}" />
                         <CheckBox
-                            Content="{loc:Loc SetAutoUpdate}"
+                            Style="{StaticResource ToggleRow}"
                             Margin="0 10 0 12"
+                            Content="{loc:Loc SetAutoUpdate}"
                             IsChecked="{Binding AutoUpdateCheck, Mode=TwoWay}"
                             />
                         <Button

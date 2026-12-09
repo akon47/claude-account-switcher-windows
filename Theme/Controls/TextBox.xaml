@@ -33,30 +33,54 @@
     <Setter Property="Template">
         <Setter.Value>
             <ControlTemplate TargetType="{x:Type TextBox}">
-                <Border x:Name="Tb_Border"
-                        Background="{TemplateBinding Background}"
-                        BorderBrush="{TemplateBinding BorderBrush}"
-                        BorderThickness="{TemplateBinding BorderThickness}"
-                        CornerRadius="4"
-                        SnapsToDevicePixels="True">
-                    <ScrollViewer x:Name="PART_ContentHost"
-                                  Margin="{TemplateBinding Padding}"
-                                  Padding="0"
-                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                                  Focusable="False"
-                                  BorderThickness="0"
-                                  Background="Transparent" />
-                </Border>
+                <Grid>
+                    <Border x:Name="Tb_Border"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="4"
+                            SnapsToDevicePixels="True">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Margin="{TemplateBinding Padding}"
+                                      Padding="0"
+                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                      Focusable="False"
+                                      BorderThickness="0"
+                                      Background="Transparent" />
+                    </Border>
+                    <!-- 포커스 테두리(Azure 1.5px): 120ms 에 걸쳐 나타나고 사라진다(즉시 바뀌는 깜빡임 대신) -->
+                    <Border x:Name="Tb_FocusBorder"
+                            BorderBrush="{StaticResource AzureBrush}"
+                            BorderThickness="1.5"
+                            CornerRadius="4"
+                            IsHitTestVisible="False"
+                            Opacity="0"
+                            SnapsToDevicePixels="True" />
+                </Grid>
                 <ControlTemplate.Triggers>
                     <!-- MouseOver: lighter (Azure mist) border -->
                     <Trigger Property="IsMouseOver" Value="True">
                         <Setter TargetName="Tb_Border" Property="BorderBrush" Value="{StaticResource AzureMistBrush}" />
                     </Trigger>
-                    <!-- Keyboard focus: accent border, 1.5px (wins over hover via ordering) -->
+                    <!-- Keyboard focus: accent border overlay fades in over the base border -->
                     <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                        <Setter TargetName="Tb_Border" Property="BorderBrush" Value="{StaticResource AzureBrush}" />
-                        <Setter TargetName="Tb_Border" Property="BorderThickness" Value="1.5" />
+                        <Trigger.EnterActions>
+                            <BeginStoryboard>
+                                <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="Tb_FocusBorder" Storyboard.TargetProperty="Opacity" To="1"
+                                                     Duration="{StaticResource Motion_Fast}" EasingFunction="{StaticResource Motion_EaseOut}" />
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </Trigger.EnterActions>
+                        <Trigger.ExitActions>
+                            <BeginStoryboard>
+                                <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="Tb_FocusBorder" Storyboard.TargetProperty="Opacity" To="0"
+                                                     Duration="{StaticResource Motion_Fast}" EasingFunction="{StaticResource Motion_EaseOut}" />
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </Trigger.ExitActions>
                     </Trigger>
                     <!-- Disabled: dim entire control -->
                     <Trigger Property="IsEnabled" Value="False">

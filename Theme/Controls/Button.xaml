@@ -5,10 +5,32 @@
         <ResourceDictionary Source="pack://application:,,,/Theme/Effects.xaml" />
     </ResourceDictionary.MergedDictionaries>
 <!-- ===================================================================
+     눌림/호버 오버레이 애니메이션(기본·강조 버튼 공용).
+     호버: 흰색 덧칠 0 → .1 (120ms, CircleEase). 눌림: 별도 층이 40ms 만에 켜지고 220ms 에 걸쳐 빠진다.
+     두 층을 따로 두어 "누른 채 밖으로 끌고 나가 놓는" 경우에도 상태가 꼬이지 않는다.
+     (눌림을 버튼 전체 불투명도로 표현하지 않는다 — 비활성 상태와 구별되지 않는다.)
+     ==================================================================== -->
+<Storyboard x:Key="Btn_HoverIn">
+    <DoubleAnimation Storyboard.TargetName="Btn_HoverOverlay" Storyboard.TargetProperty="Opacity"
+                     To="0.1" Duration="{StaticResource Motion_Fast}" EasingFunction="{StaticResource Motion_EaseOut}" />
+</Storyboard>
+<Storyboard x:Key="Btn_HoverOut">
+    <DoubleAnimation Storyboard.TargetName="Btn_HoverOverlay" Storyboard.TargetProperty="Opacity"
+                     To="0" Duration="0:0:0.2" EasingFunction="{StaticResource Motion_EaseOut}" />
+</Storyboard>
+<Storyboard x:Key="Btn_PressIn">
+    <DoubleAnimation Storyboard.TargetName="Btn_PressOverlay" Storyboard.TargetProperty="Opacity"
+                     To="1" Duration="0:0:0.04" />
+</Storyboard>
+<Storyboard x:Key="Btn_PressOut">
+    <DoubleAnimation Storyboard.TargetName="Btn_PressOverlay" Storyboard.TargetProperty="Opacity"
+                     To="0" Duration="0:0:0.22" EasingFunction="{StaticResource Motion_EaseOut}" />
+</Storyboard>
+
+<!-- ===================================================================
      Default Button (IMPLICIT) - dark charcoal button
-     CornerRadius 4, CharcoalAsh bg, White fg, 1px subtle border,
-     FontSize 12. Self-contained: Border + ContentPresenter, with a
-     white overlay border for the MouseOver hover (opacity .1).
+     CornerRadius 4, CharcoalAsh bg, White fg, 1px subtle border, FontSize 12.
+     Border + ContentPresenter, 위에 호버/눌림 흰색 덧칠 층과 키보드 포커스 링.
      ==================================================================== -->
 <Style TargetType="{x:Type Button}">
     <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
@@ -43,9 +65,14 @@
                                           SnapsToDevicePixels="True" />
                     </Border>
 
-                    <!-- White hover overlay (white @ opacity .1 on MouseOver) -->
+                    <!-- Hover / pressed overlays (white) -->
                     <Border x:Name="Btn_HoverOverlay"
                             Background="{StaticResource WhiteBrush}"
+                            CornerRadius="4"
+                            IsHitTestVisible="False"
+                            Opacity="0" />
+                    <Border x:Name="Btn_PressOverlay"
+                            Background="{StaticResource WhiteBrushOpacity10}"
                             CornerRadius="4"
                             IsHitTestVisible="False"
                             Opacity="0" />
@@ -60,34 +87,13 @@
                 </Grid>
 
                 <ControlTemplate.Triggers>
-                    <!-- MouseOver: reveal subtle white overlay (-> slightly lighter) -->
                     <Trigger Property="IsMouseOver" Value="True">
-                        <Trigger.EnterActions>
-                            <BeginStoryboard>
-                                <Storyboard>
-                                    <DoubleAnimation Storyboard.TargetName="Btn_HoverOverlay"
-                                                     Storyboard.TargetProperty="Opacity"
-                                                     To="0.1"
-                                                     Duration="0:0:0.15" />
-                                </Storyboard>
-                            </BeginStoryboard>
-                        </Trigger.EnterActions>
-                        <Trigger.ExitActions>
-                            <BeginStoryboard>
-                                <Storyboard>
-                                    <DoubleAnimation Storyboard.TargetName="Btn_HoverOverlay"
-                                                     Storyboard.TargetProperty="Opacity"
-                                                     To="0"
-                                                     Duration="0:0:0.25" />
-                                </Storyboard>
-                            </BeginStoryboard>
-                        </Trigger.ExitActions>
+                        <Trigger.EnterActions><BeginStoryboard Storyboard="{StaticResource Btn_HoverIn}" /></Trigger.EnterActions>
+                        <Trigger.ExitActions><BeginStoryboard Storyboard="{StaticResource Btn_HoverOut}" /></Trigger.ExitActions>
                     </Trigger>
-
-                    <!-- Pressed: darker via Azure-tinted overlay (AzureBrushOpacity20) -->
                     <Trigger Property="IsPressed" Value="True">
-                        <Setter TargetName="Btn_Bg" Property="Background" Value="{StaticResource AzureBrushOpacity20}" />
-                        <Setter TargetName="Btn_HoverOverlay" Property="Opacity" Value="0" />
+                        <Trigger.EnterActions><BeginStoryboard Storyboard="{StaticResource Btn_PressIn}" /></Trigger.EnterActions>
+                        <Trigger.ExitActions><BeginStoryboard Storyboard="{StaticResource Btn_PressOut}" /></Trigger.ExitActions>
                     </Trigger>
 
                     <!-- Keyboard focus: show Azure focus ring -->
@@ -109,9 +115,7 @@
 
 <!-- ===================================================================
      Accent Button (KEYED) - primary / affirmative
-     BasedOn default; Azure background, DeepAzure hover, White fg.
-     Re-templated so hover swaps to DeepAzure (rather than white overlay)
-     to match an accent "filled" button feel.
+     Azure 바탕 + 흰 글자. 호버는 흰색 덧칠(.1)로 살짝 밝아지고, 눌림은 검은 덧칠로 살짝 가라앉는다.
      ==================================================================== -->
 <Style x:Key="AccentButtonStyle"
        BasedOn="{StaticResource {x:Type Button}}"
@@ -136,6 +140,17 @@
                                           SnapsToDevicePixels="True" />
                     </Border>
 
+                    <Border x:Name="Btn_HoverOverlay"
+                            Background="{StaticResource WhiteBrush}"
+                            CornerRadius="4"
+                            IsHitTestVisible="False"
+                            Opacity="0" />
+                    <Border x:Name="Btn_PressOverlay"
+                            Background="#26000000"
+                            CornerRadius="4"
+                            IsHitTestVisible="False"
+                            Opacity="0" />
+
                     <!-- Keyboard focus ring (1px Azure mist for contrast on azure bg) -->
                     <Border x:Name="Btn_AccentFocusRing"
                             BorderBrush="{StaticResource AzureMistBrush}"
@@ -146,16 +161,13 @@
                 </Grid>
 
                 <ControlTemplate.Triggers>
-                    <!-- MouseOver: DeepAzure -->
                     <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Btn_AccentBg" Property="Background" Value="{StaticResource DeepAzureBrush}" />
-                        <Setter TargetName="Btn_AccentBg" Property="BorderBrush" Value="{StaticResource DeepAzureBrush}" />
+                        <Trigger.EnterActions><BeginStoryboard Storyboard="{StaticResource Btn_HoverIn}" /></Trigger.EnterActions>
+                        <Trigger.ExitActions><BeginStoryboard Storyboard="{StaticResource Btn_HoverOut}" /></Trigger.ExitActions>
                     </Trigger>
-
-                    <!-- Pressed: darker tint -->
                     <Trigger Property="IsPressed" Value="True">
-                        <Setter TargetName="Btn_AccentBg" Property="Background" Value="{StaticResource AzureBrushOpacity20}" />
-                        <Setter TargetName="Btn_AccentBg" Property="BorderBrush" Value="{StaticResource DeepAzureBrush}" />
+                        <Trigger.EnterActions><BeginStoryboard Storyboard="{StaticResource Btn_PressIn}" /></Trigger.EnterActions>
+                        <Trigger.ExitActions><BeginStoryboard Storyboard="{StaticResource Btn_PressOut}" /></Trigger.ExitActions>
                     </Trigger>
 
                     <!-- Keyboard focus ring -->

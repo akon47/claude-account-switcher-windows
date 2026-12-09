@@ -54,6 +54,12 @@ public sealed class AppData
     /// <summary>시작 시·주기적으로 GitHub 릴리스에서 새 버전을 확인할지. 끄면 트레이/설정의 수동 확인만 동작.</summary>
     public bool AutoUpdateCheck { get; set; } = true;
 
+    /// <summary>
+    /// claude 를 띄우기 직전에 새 버전이 있으면 먼저 업데이트할지(네이티브 설치만). 기본 켜짐 —
+    /// 그래야 새 창이 최신 버전으로 열리고 "업데이트를 설치했으니 다시 시작하라"는 안내가 뜨지 않는다.
+    /// </summary>
+    public bool AutoUpdateCli { get; set; } = true;
+
     /// <summary>관리 창의 마지막 위치/크기. 다음에 열 때 같은 자리에 복원한다.</summary>
     public WindowPlacement? MainWindowPlacement { get; set; }
 

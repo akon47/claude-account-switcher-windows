@@ -44,11 +44,12 @@ public partial class App : Application
         // 관리자 권한으로 다시 띄워진 경우(새 메뉴 옵션을 처음 켤 때 1회): 패키지 서명 인증서만 신뢰 등록하고 끝낸다.
         if (e.Args.Contains(ShellPackage.TrustCertificateArgument)) { Shutdown(ShellPackage.TrustCertificateElevated()); return; }
 
+        FixToolTipBetweenShowDelay();
         _services = BuildServiceProvider();
         _store = _services.GetRequiredService<ProfileStore>();
 
-        // 탐색기 우클릭 메뉴에서 호출된 경우: 트레이 없이 해당 계정으로 실행만 하고 종료
-        if (TryHandleCliLaunch(e.Args)) { Shutdown(); return; }
+        // 탐색기 우클릭 메뉴에서 호출된 경우: 트레이 없이 해당 계정으로 실행만 하고 종료(claude 설치 확인 등 대화가 끝난 뒤)
+        if (TryStartCliLaunch(e.Args)) return;
 
         // UI 자동 검증용: 창을 그려 PNG 로 저장하고 종료(트레이·단일 인스턴스 검사 없음).
         if (TryHandleScreenshot(e.Args)) return;
@@ -67,14 +68,25 @@ public partial class App : Application
         _mainVm = _services.GetRequiredService<MainViewModel>();
         _mainVm.Changed += OnDataChanged;
         _mainVm.UsageUpdated += RebuildMenu; // 사용량 조회 완료 시 트레이 라벨만 갱신
+        _mainVm.LoginCompleted += text => { if (_window is not { IsVisible: true }) Notify("Claude Account Switcher", text); };
+        var cli = _services.GetRequiredService<ClaudeCliService>();
+        cli.Refresh();
+        cli.Installed += OnCliInstalled;
         LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
         SetupProfileWatcher();
         SetupTray();
+        // 설치 여부·설치 중 상태가 바뀌면 트레이 맨 위 "Claude Code 설치…" 항목을 다시 맞춘다(실패·취소 후 잠긴 채 남지 않게).
+        cli.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(ClaudeCliService.IsMissing) or nameof(ClaudeCliService.IsInstalling)) RebuildMenu();
+        };
         _instance.ListenForActivation(Dispatcher, ShowWindow);
 
         // 수동 실행(자동 실행 인자 없음)이면 트레이에 들어갔음을 토스트로 알린다(첫 사용자 "안 켜졌나?" 혼란 방지).
-        // --show 로 띄우면 토스트 대신 관리 창을 곧바로 연다(바로가기/스크립트에서 창을 열고 싶을 때).
-        if (e.Args.Contains("--show")) ShowWindow();
+        // --show 로 띄우거나 아직 계정이 하나도 없으면(처음 설치 직후) 토스트 대신 관리 창을 곧바로 연다 —
+        // 빈 목록의 안내와 (claude 가 없으면) 설치 안내 띠가 첫 화면에서 바로 보이게.
+        bool firstRun = _store.Data.Profiles.Count == 0 && !e.Args.Contains("--autostart");
+        if (e.Args.Contains("--show") || firstRun) ShowWindow();
         else if (!e.Args.Contains("--autostart")) Notify("Claude Account Switcher", L["TrayRunningBody"]);
         _ = ShowModernMenuHintOnceAsync();
 
@@ -89,6 +101,7 @@ public partial class App : Application
 
     private static IServiceProvider BuildServiceProvider() => new ServiceCollection()
         .AddSingleton<ProfileStore>()
+        .AddSingleton<ClaudeCliService>()
         .AddSingleton<SessionStore>()
         .AddSingleton<UsageService>()
         .AddSingleton<SessionKeepAliveService>()
@@ -100,6 +113,23 @@ public partial class App : Application
         .AddTransient<SettingsViewModel>()
         .AddTransient<SessionBrowserViewModel>()
         .BuildServiceProvider();
+
+    /// <summary>
+    /// .NET 6 이후 WPF 에서 한 컨트롤의 툴팁에서 다른 컨트롤로 바로 옮겨 가면 두 번째 툴팁이 안 뜨는 문제(dotnet/wpf#5703, #7764)를
+    /// 피한다 — 툴팁 사이 전환 지연을 0 으로.
+    /// </summary>
+    private static void FixToolTipBetweenShowDelay()
+    {
+        ToolTipService.BetweenShowDelayProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(0));
+        ToolTipService.BetweenShowDelayProperty.OverrideMetadata(typeof(FrameworkContentElement), new FrameworkPropertyMetadata(0));
+    }
+
+    /// <summary>claude 설치가 끝났다: 관리 창이 보이면 그 안의 토스트로 충분하고, 숨어 있으면 트레이 알림으로 알린다.</summary>
+    private void OnCliInstalled(string? version)
+    {
+        RebuildMenu();
+        if (_window is not { IsVisible: true }) Notify(L["CliInstallTitle"], L.Tr("ToastCliInstalled", version ?? ""));
+    }
 
     /// <summary>
     /// 처리되지 않은 예외로 트레이 앱이 소리 없이 사라지지 않게 한다: UI 스레드 예외는 테마 오류 창으로 보여주고
@@ -202,7 +232,11 @@ public partial class App : Application
         catch { /* 아이콘 로드 실패해도 기능은 동작 */ }
 
         _menu = new ContextMenu();
-        _menu.Opened += (_, _) => RebuildMenu();
+        _menu.Opened += (_, _) =>
+        {
+            RebuildMenu();
+            _services.GetRequiredService<ClaudeCliService>().Refresh(); // 바뀌었으면 PropertyChanged 가 다시 그린다
+        };
         _tray.ContextMenu = _menu;
         _tray.TrayLeftMouseUp += (_, _) => ShowWindow();
         _tray.TrayBalloonTipClicked += (_, _) =>
@@ -229,6 +263,15 @@ public partial class App : Application
             Header = active is null ? L["TrayNoActive"] : $"{L["TrayActivePrefix"]}{Label(active)}{UsageSuffix(active)}",
             IsEnabled = false,
         });
+
+        // claude 가 없으면 무엇을 해도 실행되지 않는다 → 맨 위에 설치 항목을 둔다.
+        var cli = _services.GetRequiredService<ClaudeCliService>();
+        if (cli.IsMissing)
+        {
+            MenuItem install = new() { Header = L["TrayInstallCli"], FontWeight = FontWeights.SemiBold, IsEnabled = !cli.IsInstalling };
+            install.Click += (_, _) => _ = cli.InstallAsync();
+            _menu.Items.Add(install);
+        }
         _menu.Items.Add(new Separator());
 
         if (_store.Data.Profiles.Count == 0)
@@ -256,7 +299,7 @@ public partial class App : Application
         foreach (var p in signedIn)
         {
             MenuItem li = new() { Header = Label(p) };
-            li.Click += (_, _) => _mainVm.DoLaunch(p);
+            li.Click += (_, _) => _ = _mainVm.DoLaunchAsync(p);
             launch.Items.Add(li);
         }
         _menu.Items.Add(launch);
@@ -420,8 +463,11 @@ public partial class App : Application
         if (ExplorerMenu.IsInstalled()) ExplorerMenu.Sync(_store.Data.Profiles);
     }
 
-    /// <summary>--launch &lt;id&gt; --dir &lt;path&gt; 인자 처리. 처리했으면 true.</summary>
-    private bool TryHandleCliLaunch(string[] args)
+    /// <summary>
+    /// --launch &lt;id&gt; --dir &lt;path&gt; 인자 처리(탐색기 메뉴). 처리를 시작했으면 true — 대화(claude 설치 확인·스킵권한)가
+    /// 끝나면 스스로 종료한다.
+    /// </summary>
+    private bool TryStartCliLaunch(string[] args)
     {
         int li = Array.IndexOf(args, "--launch");
         if (li < 0 || li + 1 >= args.Length) return false;
@@ -434,17 +480,24 @@ public partial class App : Application
         if (dir.EndsWith('"')) dir = dir.TrimEnd('"') + "\\";
 
         _store.Load();
-        if (_store.Data.Profiles.FirstOrDefault(x => x.Id == id) is { } p)
+        if (_store.Data.Profiles.FirstOrDefault(x => x.Id == id) is not { } p) { Shutdown(); return true; }
+
+        InitLanguage(); // 독립 실행이라 다이얼로그를 현재 언어로 띄우려면 먼저 언어를 적용
+        _ = Dispatcher.InvokeAsync(async () =>
         {
-            InitLanguage(); // 독립 실행이라 스킵권한 다이얼로그를 현재 언어로 띄우려면 먼저 언어를 적용
-            try { _services.GetRequiredService<LaunchService>().LaunchNewWindow(p, dir); }
-            catch { /* best effort */ }
-        }
+            try { await _services.GetRequiredService<LaunchService>().LaunchNewWindowAsync(p, dir); }
+            catch (Exception ex)
+            {
+                try { Dialogs.ShowError(ex.Message); } catch { /* 오류 창마저 실패하면 조용히 끝낸다 */ }
+            }
+            finally { Shutdown(); }
+        });
         return true;
     }
 
     /// <summary>
-    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions]</c>: 해당 창을 띄워 렌더링한 뒤 PNG 로 저장하고 종료한다.
+    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu] [--height &lt;DIP&gt;] [--no-cli]</c>: 해당 창을 띄워 렌더링한 뒤
+    /// PNG 로 저장하고 종료한다. --no-cli 는 claude 가 설치돼 있지 않은 것처럼 그린다.
     /// 사람이 보지 않고도(에이전트·CI) UI 변경을 확인하기 위한 개발용 모드. 처리했으면 true.
     /// </summary>
     private bool TryHandleScreenshot(string[] args)
@@ -457,6 +510,7 @@ public partial class App : Application
 
         _store.Load();
         InitLanguage();
+        ClaudeCli.SimulateMissing = args.Contains("--no-cli"); // claude 가 없는 PC 의 화면(설치 안내 띠·설정 카드)을 보기 위해
         _mainVm = _services.GetRequiredService<MainViewModel>();
 
         // 바인딩 오류(화면엔 안 보이고 디버거 출력에만 남는다)를 <png>.binding.log 로 남겨 검증에 쓴다.

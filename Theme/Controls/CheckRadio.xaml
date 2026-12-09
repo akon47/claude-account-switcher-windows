@@ -102,6 +102,157 @@
     </Setter>
 </Style>
 
+<!-- ===================== Toggle switch (KEYED CheckBox, helper key prefix: Tgl_) =====================
+     설정 화면의 켜기/끄기 항목. 글자는 왼쪽, 스위치는 오른쪽 끝(설정 행 모양).
+     트랙 40×20(둥근 10), 엄지 12px. 켜짐 = Azure 트랙 + 흰 엄지, 꺼짐 = 어두운 트랙 + DimGray 테두리 + SageMist 엄지.
+     상태 전환은 VisualStateManager 가 200ms(QuadraticEase Out)로 엄지를 밀고 트랙 색을 겹쳐 바꾼다.
+     호버에 엄지가 1.15배, 키보드 포커스에 AzureMist 링. 내용이 없으면 스위치만 남는다. -->
+<Style x:Key="ToggleSwitchStyle" TargetType="{x:Type CheckBox}">
+    <Setter Property="SnapsToDevicePixels" Value="True" />
+    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template">
+        <Setter.Value>
+            <ControlTemplate TargetType="{x:Type CheckBox}">
+                <Grid x:Name="Tgl_Root" Background="Transparent">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <ContentPresenter Grid.Column="0"
+                                      Margin="{TemplateBinding Padding}"
+                                      HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                      RecognizesAccessKey="True" />
+
+                    <Grid x:Name="Tgl_Switch"
+                          Grid.Column="1"
+                          Width="40"
+                          Height="20"
+                          Margin="16,0,0,0"
+                          VerticalAlignment="Center">
+                        <Border x:Name="Tgl_TrackOff"
+                                Background="{StaticResource ControlBackgroundBrush}"
+                                BorderBrush="{StaticResource DimGrayBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10" />
+                        <Border x:Name="Tgl_TrackOn"
+                                Background="{StaticResource AzureBrush}"
+                                CornerRadius="10"
+                                Opacity="0" />
+                        <Border x:Name="Tgl_Hover"
+                                Background="{StaticResource WhiteBrush}"
+                                CornerRadius="10"
+                                IsHitTestVisible="False"
+                                Opacity="0" />
+                        <Border x:Name="Tgl_FocusRing"
+                                Margin="-3"
+                                BorderBrush="{StaticResource AzureMistBrush}"
+                                BorderThickness="1"
+                                CornerRadius="13"
+                                IsHitTestVisible="False"
+                                Opacity="0" />
+                        <Border x:Name="Tgl_ThumbHolder"
+                                Width="20"
+                                Height="20"
+                                HorizontalAlignment="Left">
+                            <Border.RenderTransform>
+                                <TranslateTransform />
+                            </Border.RenderTransform>
+                            <Ellipse x:Name="Tgl_Thumb"
+                                     Width="12"
+                                     Height="12"
+                                     RenderTransformOrigin="0.5,0.5">
+                                <Ellipse.Fill>
+                                    <SolidColorBrush Color="{StaticResource SageMistColor}" />
+                                </Ellipse.Fill>
+                                <Ellipse.RenderTransform>
+                                    <ScaleTransform />
+                                </Ellipse.RenderTransform>
+                            </Ellipse>
+                        </Border>
+                    </Grid>
+
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="CheckStates">
+                            <VisualStateGroup.Transitions>
+                                <VisualTransition GeneratedDuration="0:0:0.2">
+                                    <VisualTransition.GeneratedEasingFunction>
+                                        <QuadraticEase EasingMode="EaseOut" />
+                                    </VisualTransition.GeneratedEasingFunction>
+                                </VisualTransition>
+                            </VisualStateGroup.Transitions>
+                            <VisualState x:Name="Checked">
+                                <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="Tgl_ThumbHolder"
+                                                     Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
+                                                     To="20"
+                                                     Duration="0" />
+                                    <DoubleAnimation Storyboard.TargetName="Tgl_TrackOn"
+                                                     Storyboard.TargetProperty="Opacity"
+                                                     To="1"
+                                                     Duration="0" />
+                                    <ColorAnimation Storyboard.TargetName="Tgl_Thumb"
+                                                    Storyboard.TargetProperty="(Shape.Fill).(SolidColorBrush.Color)"
+                                                    To="{StaticResource WhiteColor}"
+                                                    Duration="0" />
+                                </Storyboard>
+                            </VisualState>
+                            <VisualState x:Name="Unchecked" />
+                            <VisualState x:Name="Indeterminate" />
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                </Grid>
+
+                <ControlTemplate.Triggers>
+                    <Trigger Property="Content" Value="{x:Null}">
+                        <Setter TargetName="Tgl_Switch" Property="Margin" Value="0" />
+                    </Trigger>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Trigger.EnterActions>
+                            <BeginStoryboard>
+                                <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="Tgl_Thumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
+                                                     To="1.15" Duration="0:0:0.25" EasingFunction="{StaticResource Motion_EaseOut}" />
+                                    <DoubleAnimation Storyboard.TargetName="Tgl_Thumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                                                     To="1.15" Duration="0:0:0.25" EasingFunction="{StaticResource Motion_EaseOut}" />
+                                    <DoubleAnimation Storyboard.TargetName="Tgl_Hover" Storyboard.TargetProperty="Opacity"
+                                                     To="0.08" Duration="{StaticResource Motion_Fast}" />
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </Trigger.EnterActions>
+                        <Trigger.ExitActions>
+                            <BeginStoryboard>
+                                <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="Tgl_Thumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
+                                                     To="1" Duration="0:0:0.25" EasingFunction="{StaticResource Motion_EaseOut}" />
+                                    <DoubleAnimation Storyboard.TargetName="Tgl_Thumb" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                                                     To="1" Duration="0:0:0.25" EasingFunction="{StaticResource Motion_EaseOut}" />
+                                    <DoubleAnimation Storyboard.TargetName="Tgl_Hover" Storyboard.TargetProperty="Opacity"
+                                                     To="0" Duration="0:0:0.2" />
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </Trigger.ExitActions>
+                    </Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Setter TargetName="Tgl_FocusRing" Property="Opacity" Value="1" />
+                    </Trigger>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter TargetName="Tgl_Root" Property="Opacity" Value="0.4" />
+                        <Setter Property="Cursor" Value="Arrow" />
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+        </Setter.Value>
+    </Setter>
+</Style>
+
 <!-- ===================== RadioButton (helper key prefix: Rdo_) ===================== -->
 <Style TargetType="{x:Type RadioButton}">
     <Setter Property="SnapsToDevicePixels" Value="True" />

@@ -13,6 +13,7 @@
 
     <!-- Accent -->
     <Color x:Key="AzureColor">#0078D4</Color>
+    <Color x:Key="AzureColorOpacity10">#1A0078D4</Color>
     <Color x:Key="AzureColorOpacity20">#330078D4</Color>
     <Color x:Key="AzureColorOpacity30">#4D0078D4</Color>
     <Color x:Key="AzureColorOpacity50">#800078D4</Color>
@@ -29,12 +30,18 @@
 
     <!-- Semantic: 상태/뱃지 -->
     <Color x:Key="VermilionColor">#E34234</Color>
+    <Color x:Key="VermilionColorOpacity10">#1AE34234</Color>
     <Color x:Key="VermilionColorOpacity20">#33E34234</Color>
+    <Color x:Key="VermilionColorOpacity30">#4DE34234</Color>
     <Color x:Key="CrimsonColor">#DC143C</Color>
     <Color x:Key="AmberColor">#FF9800</Color>
+    <Color x:Key="AmberColorOpacity10">#1AFF9800</Color>
     <Color x:Key="AmberColorOpacity20">#33FF9800</Color>
+    <Color x:Key="AmberColorOpacity30">#4DFF9800</Color>
     <Color x:Key="EmeraldColor">#4CAF50</Color>
+    <Color x:Key="EmeraldColorOpacity10">#1A4CAF50</Color>
     <Color x:Key="EmeraldColorOpacity20">#334CAF50</Color>
+    <Color x:Key="EmeraldColorOpacity30">#4D4CAF50</Color>
     <Color x:Key="VioletColor">#A06CFF</Color>
     <Color x:Key="VioletColorOpacity20">#33A06CFF</Color>
     <Color x:Key="GoldColor">#F5C542</Color>
