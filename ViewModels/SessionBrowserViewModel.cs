@@ -31,7 +31,44 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
     /// <summary>이어하기를 실행할 대상 계정 목록.</summary>
     public ObservableCollection<AccountChoice> DestAccounts { get; } = [];
 
+    /// <summary>읽어 온 전체 목록(검색 전). 화면에는 검색어로 거른 <see cref="Sessions"/> 가 보인다.</summary>
+    private List<SessionItemViewModel> _all = [];
+
     public ObservableCollection<SessionItemViewModel> Sessions { get; } = [];
+
+    /// <summary>검색어: 이름·프로젝트·미리보기·작업 폴더에서 찾는다(대소문자 무시, 공백으로 나눈 낱말을 모두 포함).</summary>
+    [ObservableProperty] private string _searchText = "";
+
+    partial void OnSearchTextChanged(string value) => ApplyFilter();
+
+    /// <summary>검색어 지우기(Esc).</summary>
+    [RelayCommand]
+    private void ClearSearch() => SearchText = "";
+
+    // 사용자가 "이어서 열 계정"을 직접 골랐는지. 안 골랐으면 보는 계정을 바꿀 때 같이 따라간다
+    // (개인 계정의 대화를 보다가 [이어하기]를 눌렀는데 회사 계정으로 복사되는 일이 없게).
+    private bool _destChosenByUser;
+    private bool _settingDest;
+
+    partial void OnSelectedDestChanged(AccountChoice? value)
+    {
+        if (!_settingDest) _destChosenByUser = true;
+    }
+
+    private void SetDest(AccountChoice? value)
+    {
+        _settingDest = true;
+        SelectedDest = value;
+        _settingDest = false;
+    }
+
+    /// <summary>[내보내기 ▾] 메뉴의 두 줄: "고른 3개 내보내기" / "전체 내보내기 (42)".</summary>
+    public string ExportSelectedText => L.Tr("SessExportSelected", SelectedSessions.Count);
+
+    public string ExportAllText => L.Tr("SessExportAll", Sessions.Count);
+
+    /// <summary>목록이 비었을 때의 안내(검색 결과 없음 / 대화 없음).</summary>
+    public string EmptyText => _all.Count > 0 ? L["SessNoMatch"] : IsFileSource ? L["SessImportEmpty"] : L["SessEmpty"];
 
     /// <summary>목록에서 다중 선택된 항목(내보내기 대상). ListView 의 SelectedItems 를 첨부 동작이 밀어넣는다.</summary>
     public ObservableCollection<object> SelectedSessions { get; } = [];
@@ -46,7 +83,7 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
     [ObservableProperty] private bool _isBusy;
 
     /// <summary>목록이 계정이 아니라 열어둔 번들 파일에서 온 상태인지(가져오기 모드).</summary>
-    [NotifyCanExecuteChangedFor(nameof(ExportCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ExportSelectedCommand), nameof(ExportAllCommand))]
     [ObservableProperty] private bool _isFileSource;
 
     /// <summary>가져오기 모드일 때 표시할 번들 파일명(없으면 null).</summary>
@@ -69,8 +106,13 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
             DestAccounts.Add(new AccountChoice(p, Label(p)));
         }
 
+        SetDest(DestAccounts.FirstOrDefault(a => a.Profile.Id == activeId) ?? DestAccounts.FirstOrDefault());
         SelectedSource = SourceAccounts.FirstOrDefault(a => a.Profile.Id == activeId) ?? SourceAccounts.FirstOrDefault();
-        SelectedDest = DestAccounts.FirstOrDefault(a => a.Profile.Id == activeId) ?? DestAccounts.FirstOrDefault();
+        SelectedSessions.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(ExportSelectedText));
+            ExportSelectedCommand.NotifyCanExecuteChanged();
+        };
     }
 
     private static string Label(Profile p) =>
@@ -78,7 +120,21 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
 
     partial void OnSelectedSourceChanged(AccountChoice? value)
     {
-        if (value is not null) _ = LoadAsync(value); // 파일 모드로 들어가며 선택 해제한 경우엔 재로딩하지 않음
+        if (value is null) return; // 파일 모드로 들어가며 선택 해제한 경우엔 재로딩하지 않음
+        _lastSource = value;
+        if (!_destChosenByUser) SetDest(DestAccounts.FirstOrDefault(a => a.Profile.Id == value.Profile.Id) ?? SelectedDest);
+        _ = LoadAsync(value);
+    }
+
+    private AccountChoice? _lastSource;
+
+    /// <summary>파일·백업 목록에서 계정 목록으로 돌아간다.</summary>
+    [RelayCommand]
+    private void BackToAccount()
+    {
+        if ((_lastSource ?? SourceAccounts.FirstOrDefault()) is not { } src) return;
+        SelectedSource = null;
+        SelectedSource = src;
     }
 
     /// <summary>선택한 소스 계정의 세션을 백그라운드에서 훑어 목록을 채운다.</summary>
@@ -107,8 +163,7 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
 
     private void ReplaceSessions(IEnumerable<SessionEntry> list, bool fromAccount = false)
     {
-        Sessions.Clear();
-        SelectedSession = null;
+        List<SessionItemViewModel> items = [];
         // 계정에서 읽은 세션은 그 폴더의 보관 기간으로 "N일 후 삭제" 를 계산한다(번들·백업은 Claude Code 가 지우지 않는다).
         Dictionary<string, int> retention = new(StringComparer.OrdinalIgnoreCase);
         foreach (var e in list)
@@ -119,27 +174,54 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
                 if (!retention.TryGetValue(dir, out int d)) retention[dir] = d = SessionRetention.EffectiveDays(dir);
                 days = d;
             }
-            Sessions.Add(new SessionItemViewModel { Entry = e, RetentionDays = days });
+            items.Add(new SessionItemViewModel { Entry = e, RetentionDays = days });
         }
-        ExportCommand.NotifyCanExecuteChanged();
-        OnPropertyChanged(nameof(IsEmpty));
+        _all = items;
+        ApplyFilter();
     }
 
-    private bool CanExport() => !IsFileSource && Sessions.Count > 0;
-
-    /// <summary>선택한 세션(없으면 목록 전체)을 단일 번들 파일로 내보낸다. 작업 폴더 포함 여부를 물어본다.</summary>
-    [RelayCommand(CanExecute = nameof(CanExport))]
-    private async Task Export()
+    /// <summary>검색어로 거른 목록을 화면에 올리고, 첫 줄을 골라 둔다([이어하기]가 열자마자 눌리게).</summary>
+    private void ApplyFilter()
     {
-        var picked = SelectedSessions.OfType<SessionItemViewModel>().ToList();
-        var toExport = (picked.Count > 0 ? picked : Sessions.ToList()).Select(vm => vm.Entry).ToList();
+        string[] words = SearchText.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        Sessions.Clear();
+        foreach (var item in _all)
+        {
+            if (words.Length == 0 || words.All(w => item.Matches(w))) Sessions.Add(item);
+        }
+        SelectedSession = Sessions.FirstOrDefault();
+        ExportSelectedCommand.NotifyCanExecuteChanged();
+        ExportAllCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(EmptyText));
+        OnPropertyChanged(nameof(ExportSelectedText));
+        OnPropertyChanged(nameof(ExportAllText));
+    }
+
+    private bool CanExportAll() => !IsFileSource && Sessions.Count > 0;
+
+    private bool CanExportSelected() => !IsFileSource && SelectedSessions.Count > 0;
+
+    /// <summary>고른 대화만 내보낸다.</summary>
+    [RelayCommand(CanExecute = nameof(CanExportSelected))]
+    private Task ExportSelected() => ExportAsync(SelectedSessions.OfType<SessionItemViewModel>().Select(vm => vm.Entry).ToList());
+
+    /// <summary>지금 목록(검색 중이면 걸러진 목록)을 모두 내보낸다.</summary>
+    [RelayCommand(CanExecute = nameof(CanExportAll))]
+    private Task ExportAll() => ExportAsync(Sessions.Select(vm => vm.Entry).ToList());
+
+    /// <summary>대화들을 단일 번들 파일로 내보낸다. 작업 폴더 포함 여부를 물어본다.</summary>
+    private async Task ExportAsync(List<SessionEntry> toExport)
+    {
         if (toExport.Count == 0) return;
 
         // 이 PC 에 존재하는 작업 폴더가 있으면, 크기와 함께 포함 여부를 물어본다(무거운 폴더 제외 기준).
+        // 버튼에 실제 결과를 적는다: [폴더도 넣기 (120 MB)] / [대화만].
         bool includeWorkdirs = false;
         var (folders, bytes) = await Task.Run(() => SessionBundle.ComputeWorkdirInfo(toExport));
         if (folders > 0)
-            includeWorkdirs = _dialogs.Confirm(L["SessExportTitle"], L.Tr("SessIncludeFolderAsk", folders, SizeFormatter.Format(bytes)));
+            includeWorkdirs = _dialogs.Confirm(L["SessExportTitle"], L.Tr("SessIncludeFolderAsk", folders, SizeFormatter.Format(bytes)),
+                L.Tr("SessIncludeFolderYes", SizeFormatter.Format(bytes)), L["SessIncludeFolderNo"]);
 
         string suggested = SuggestFileName(toExport.Count);
         string filter = $"{L["SessBundleFilter"]}|*{SessionBundle.FileExtension}";
@@ -150,7 +232,11 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
             int n = 0;
             bool ok = await _dialogs.RunWithProgress(L["SessExportTitle"], L["SessExporting"],
                 (progress, ct) => Task.Run(() => { n = SessionBundle.Export(toExport, dest, AppVersion(), includeWorkdirs, progress, ct); }, ct));
-            if (ok) _dialogs.ShowInfo(L["SessExportTitle"], L.Tr("SessExportDone", n, dest));
+            if (ok && _dialogs.Confirm(L["SessExportTitle"], L.Tr("SessExportDone", n, dest), L["SessExportOpenFolder"], L["SessClose"]))
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{dest}\"") { UseShellExecute = true }); }
+                catch { /* best effort */ }
+            }
         }
         catch (Exception ex)
         {

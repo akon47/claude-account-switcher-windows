@@ -24,6 +24,7 @@ public sealed class SessionStore
     private const string ProjectsFolder = "projects";
     private const string SessionBackupsFolder = "sessions";
     private const int MaxScanLines = 120; // cwd/미리보기는 앞부분에 있음. 앞선 슬래시 명령·메타 메시지를 건너뛸 여유.
+    private const int HugeLine = 64 * 1024;
     // 백업은 "지워진 대화 되살리기"의 원본이기도 하다 → 개수가 아니라 나이로 정리하고, 개수는 넉넉한 상한만 둔다.
     private const int MaxSessionBackups = 300;
     private static readonly TimeSpan SessionBackupMaxAge = TimeSpan.FromDays(365);
@@ -72,9 +73,10 @@ public sealed class SessionStore
             try
             {
                 candidates.AddRange(Directory.EnumerateFiles(projects, "*.jsonl", SearchOption.AllDirectories)
-                    // 서브에이전트(sidechain) 트랜스크립트는 이어하기 대상이 아니다(대량으로 생기고 영어
-                    // 에이전트 프롬프트가 첫 메시지) → 제외. Claude Code 는 이를 agent-*.jsonl 로 만든다(빠른 필터).
-                    .Where(f => !Path.GetFileName(f).StartsWith("agent-", StringComparison.OrdinalIgnoreCase))
+                    // 대화 본문은 파일 이름이 세션 id(GUID)다. 서브에이전트(agent-*.jsonl)·정리 중 남은 사본
+                    // (<id>.orphaned-….jsonl)·사이드카 폴더 안의 파일은 이어할 대화가 아니므로 뺀다.
+                    .Where(f => Guid.TryParse(Path.GetFileNameWithoutExtension(f), out _)
+                                && string.Equals(Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(f))), ProjectsFolder, StringComparison.OrdinalIgnoreCase))
                     .Select(f => (f, File.GetLastWriteTime(f))));
             }
             catch { /* 폴더 접근 실패 — 다른 저장소는 계속 */ }
@@ -105,9 +107,9 @@ public sealed class SessionStore
         if (head.IsSidechain) return null; // agent- 규칙을 벗어난 sidechain 까지 방어
         if (head.IsKeepAlive) return null; // 세션 자동 유지의 headless 한마디 → 대화 아님
 
-        // 세션 이름(ai-title)은 대화가 진행되며 갱신되므로 파일 끝쪽의 마지막 값이 현재 이름.
-        // 앞부분(FirstTitle)은 꼬리를 못 읽었을 때의 폴백.
-        string? name = ReadLastAiTitle(file) ?? head.FirstTitle;
+        // 세션 이름: 사용자가 /rename 으로 붙인 이름(custom-title)이 먼저, 없으면 Claude 가 붙인 이름(ai-title).
+        // 둘 다 대화가 진행되며 파일 끝쪽에 다시 적히므로 꼬리의 마지막 값이 현재 이름. 앞부분(FirstTitle)은 폴백.
+        string? name = ReadLastTitle(file) ?? head.FirstTitle;
 
         return new SessionEntry
         {
@@ -183,6 +185,7 @@ public sealed class SessionStore
         if (replaced) TouchNow(destFile);
 
         CopyLinkedSubAgents(s, destProjects, refresh: replaced);
+        CopyAccountSideData(s, dest, destProjects, refresh: replaced);
         return s.SessionId;
     }
 
@@ -223,7 +226,7 @@ public sealed class SessionStore
                     ProfileName = sourceName,
                     LastModified = f.LastWriteTime,
                     Preview = head.Preview,
-                    Name = Clean(ReadLastAiTitle(f.FullName) ?? head.FirstTitle),
+                    Name = Clean(ReadLastTitle(f.FullName) ?? head.FirstTitle),
                     IsBackup = true,
                 });
             }
@@ -312,6 +315,28 @@ public sealed class SessionStore
     }
 
     /// <summary>
+    /// 대화 본문 밖에 있지만 이어서 쓰는 데 필요한 것도 함께 옮긴다:
+    /// <c>file-history\&lt;id&gt;\</c>(되감기 /rewind 체크포인트 — 없으면 이어한 대화에서 파일을 되돌릴 수 없다)와
+    /// 프로젝트 메모리 <c>projects\&lt;enc&gt;\memory\</c>(대상에 이미 있는 메모는 덮지 않는다).
+    /// </summary>
+    private static void CopyAccountSideData(SessionEntry s, Profile dest, string destProjects, bool refresh)
+    {
+        try
+        {
+            if (SessionRetention.ConfigDirOf(s.FilePath) is not { } srcConfig) return; // 번들·백업 — 옮길 것이 없다
+            if (string.Equals(Path.GetFullPath(srcConfig).TrimEnd('\\'), Path.GetFullPath(dest.ConfigDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
+
+            string history = Path.Combine(srcConfig, "file-history", s.SessionId);
+            if (Directory.Exists(history))
+                CopyDirectory(history, Path.Combine(dest.ConfigDir, "file-history", s.SessionId), overwriteOlder: refresh);
+
+            string memory = Path.Combine(Path.GetDirectoryName(s.FilePath)!, "memory");
+            if (Directory.Exists(memory)) CopyDirectory(memory, Path.Combine(destProjects, "memory"));
+        }
+        catch { /* best effort — 이어하기 자체는 본문만 있으면 된다 */ }
+    }
+
+    /// <summary>
     /// 세션 폴더(enc)에 평평하게 놓인 레거시 서브에이전트(agent-*.jsonl) 중 내부 sessionId 가
     /// <paramref name="sessionId"/> 인 파일들의 경로. 내보내기·복사에서 공용으로 쓴다.
     /// </summary>
@@ -392,6 +417,8 @@ public sealed class SessionStore
             string? line = reader.ReadLine();
             if (line is null) break;
             if (string.IsNullOrWhiteSpace(line)) continue;
+            // 요즘 트랜스크립트는 앞부분에 수백 KB 짜리 요청 기록 줄이 섞인다 — cwd 를 이미 알면 이런 줄은 파싱하지 않는다.
+            if (line.Length > HugeLine && cwd is not null) continue;
 
             JsonElement root;
             try { using var doc = JsonDocument.Parse(line); root = doc.RootElement.Clone(); }
@@ -403,7 +430,8 @@ public sealed class SessionStore
             cwd ??= Str(root, "cwd") is { Length: > 0 } c ? c : null;
 
             string? type = Str(root, "type");
-            if (firstTitle is null && type == "ai-title") firstTitle = Str(root, "aiTitle");
+            if (type == "custom-title" && Str(root, "customTitle") is { Length: > 0 } ct) firstTitle = ct; // 사용자가 붙인 이름이 이긴다
+            else if (firstTitle is null && type == "ai-title") firstTitle = Str(root, "aiTitle");
             if (summary is null && type == "summary") summary = Str(root, "summary");
 
             if (firstUser is null && type == "user"
@@ -440,12 +468,12 @@ public sealed class SessionStore
         obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     /// <summary>
-    /// 파일 끝쪽 일부만 읽어 마지막 <c>ai-title</c>(현재 세션 이름)를 찾는다. 파일 크기와 무관하게
-    /// 상수 시간에 가깝다. 꼬리 청크에 ai-title 이 없으면 null(호출부에서 앞쪽 값으로 폴백).
+    /// 파일 끝쪽 일부만 읽어 현재 세션 이름을 찾는다: 마지막 <c>custom-title</c>(사용자가 /rename 으로 붙인 이름)이 있으면 그것,
+    /// 없으면 마지막 <c>ai-title</c>. 파일 크기와 무관하게 상수 시간에 가깝다. 꼬리에 둘 다 없으면 null(앞쪽 값으로 폴백).
     /// </summary>
-    internal static string? ReadLastAiTitle(string file)
+    internal static string? ReadLastTitle(string file)
     {
-        const int chunk = 64 * 1024;
+        const int chunk = 128 * 1024;
         try
         {
             using FileStream fs = new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
@@ -456,20 +484,24 @@ public sealed class SessionStore
 
             // 청크 중간에서 시작했으면 첫 줄은 잘렸을 수 있으니 뒤에서부터 훑되 첫(부분) 줄은 무시.
             int lower = start > 0 ? 1 : 0;
+            string? aiTitle = null;
             for (int i = lines.Length - 1; i >= lower; i--)
             {
                 string line = lines[i].Trim();
                 if (line.Length == 0 || line[0] != '{') continue;
-                if (!line.Contains("\"ai-title\"", StringComparison.Ordinal)) continue;
+                bool custom = line.Contains("\"custom-title\"", StringComparison.Ordinal);
+                if (!custom && (aiTitle is not null || !line.Contains("\"ai-title\"", StringComparison.Ordinal))) continue;
                 try
                 {
                     using var doc = JsonDocument.Parse(line);
                     var root = doc.RootElement;
-                    if (root.ValueKind == JsonValueKind.Object && Str(root, "type") == "ai-title" && Str(root, "aiTitle") is { } title)
-                        return title;
+                    if (root.ValueKind != JsonValueKind.Object) continue;
+                    if (custom && Str(root, "type") == "custom-title" && Str(root, "customTitle") is { Length: > 0 } ct) return ct;
+                    if (Str(root, "type") == "ai-title" && Str(root, "aiTitle") is { } title) aiTitle ??= title;
                 }
                 catch { /* 잘린/깨진 줄 — 계속 위로 */ }
             }
+            return aiTitle;
         }
         catch { /* best effort */ }
         return null;

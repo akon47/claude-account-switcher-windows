@@ -38,16 +38,19 @@
             </Style.Triggers>
         </Style>
 
-        <!-- 행 우클릭 메뉴. DataContext 는 행(ProfileItemViewModel); 명령은 Owner(MainViewModel)에 위임한다. -->
-        <ContextMenu x:Key="RowMenu">
+        <!-- 행 메뉴(우클릭 · ⋯ 버튼). DataContext 는 행(ProfileItemViewModel); 명령은 Owner(MainViewModel)에 위임한다.
+             ⋯ 버튼과 행이 각자 한 벌씩 갖도록 x:Shared="False". 단축키는 메뉴 오른쪽에 보여 준다. -->
+        <ContextMenu x:Key="RowMenu" x:Shared="False">
             <MenuItem
                 Header="{loc:Loc CtxSwitch}"
                 FontWeight="SemiBold"
+                InputGestureText="Enter"
                 Command="{Binding Owner.SwitchCommand}"
                 CommandParameter="{Binding}"
                 />
             <MenuItem
                 Header="{loc:Loc CtxLaunch}"
+                InputGestureText="Ctrl+L"
                 Command="{Binding Owner.LaunchCommand}"
                 CommandParameter="{Binding}"
                 />
@@ -59,6 +62,12 @@
                 b:MenuBehaviors.SubmenuOpenedCommand="{Binding LoadRecentSessionsCommand}"
                 />
             <Separator />
+            <MenuItem
+                Header="{loc:Loc CtxRename}"
+                InputGestureText="F2"
+                Command="{Binding Owner.BeginRenameCommand}"
+                CommandParameter="{Binding}"
+                />
             <MenuItem
                 Header="{loc:Loc CtxRelogin}"
                 Command="{Binding Owner.ReloginCommand}"
@@ -84,9 +93,17 @@
             <Separator />
             <MenuItem
                 Header="{loc:Loc CtxDelete}"
+                InputGestureText="Del"
+                Foreground="{DynamicResource VermilionBrush}"
                 Command="{Binding Owner.DeleteProfileCommand}"
                 CommandParameter="{Binding}"
                 />
+        </ContextMenu>
+
+        <!-- [계정 추가 ▾] 의 펼침 메뉴 -->
+        <ContextMenu x:Key="AddMenu">
+            <MenuItem Header="{loc:Loc AddMenuLogin}" InputGestureText="Ctrl+N" Command="{Binding AddNewCommand}" />
+            <MenuItem Header="{loc:Loc AddMenuCapture}" InputGestureText="Ctrl+Shift+N" Command="{Binding CaptureCommand}" />
         </ContextMenu>
     </ctrl:ThemedWindow.Resources>
 
@@ -141,14 +158,20 @@
                 VerticalAlignment="Top"
                 Orientation="Horizontal"
                 >
+                <!-- 대화 기록(세션 브라우저): 아이콘만 있으면 찾기 어려워 글자를 붙인다 -->
                 <Button
-                    Style="{DynamicResource IconButtonStyle}"
-                    Content="&#xE81C;"
-                    ToolTip="{loc:Loc TipSessions}"
-                    AutomationProperties.Name="{loc:Loc TipSessions}"
+                    Style="{DynamicResource SubtleButtonStyle}"
+                    Height="32"
                     Margin="0 0 4 0"
+                    ToolTip="{loc:Loc TipSessions}"
+                    AutomationProperties.Name="{loc:Loc BtnHistory}"
                     Command="{Binding SessionsCommand}"
-                    />
+                    >
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE81C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0 0 7 0" />
+                        <TextBlock Text="{loc:Loc BtnHistory}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
                 <Button
                     Style="{DynamicResource IconButtonStyle}"
                     Content="&#xE72C;"
@@ -167,28 +190,72 @@
             </StackPanel>
         </Grid>
 
-        <!-- Claude Code(CLI)가 없으면: 계정 추가·실행이 모두 막히므로 목록 위에 설치 안내 띠를 둔다. -->
-        <ctrl:InfoBar
-            Grid.Row="1"
-            Margin="0 0 0 12"
-            Severity="Warning"
-            Title="{loc:Loc CliBannerTitle}"
-            Message="{loc:Loc CliBannerBody}"
-            Visibility="{Binding Cli.IsMissing, Converter={StaticResource BoolToVisibility}}"
-            >
-            <Button Command="{Binding InstallCliCommand}">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
-                        <Setter Property="Content" Value="{loc:Loc CliBannerInstall}" />
+        <!-- 목록 위 안내 띠들(필요할 때만 보인다): Claude Code 설치 · 앱 새 버전 · 목록에 없는 로그인 -->
+        <StackPanel Grid.Row="1">
+            <!-- Claude Code(CLI)가 없으면: 계정 추가·실행이 모두 막히므로 목록 위에 설치 안내 띠를 둔다. -->
+            <ctrl:InfoBar
+                Margin="0 0 0 12"
+                Severity="Warning"
+                Title="{loc:Loc CliBannerTitle}"
+                Message="{loc:Loc CliBannerBody}"
+                Visibility="{Binding Cli.IsMissing, Converter={StaticResource BoolToVisibility}}"
+                >
+                <Button Command="{Binding InstallCliCommand}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+                            <Setter Property="Content" Value="{loc:Loc CliBannerInstall}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Cli.IsInstalling}" Value="True">
+                                    <Setter Property="Content" Value="{loc:Loc CliInstalling}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </ctrl:InfoBar>
+
+            <!-- 앱 새 버전: 막는 확인 창 대신 띠로 알린다 -->
+            <ctrl:InfoBar
+                Margin="0 0 0 12"
+                Severity="Success"
+                Title="{Binding Updates.AvailableText}"
+                Message="{loc:Loc UpdBannerBody}"
+                Visibility="{Binding Updates.HasUpdate, Converter={StaticResource BoolToVisibility}}"
+                >
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="{loc:Loc UpdNow}" Style="{DynamicResource AccentButtonStyle}" Command="{Binding InstallUpdateCommand}" />
+                    <Button Content="{loc:Loc UpdSkip}" Style="{DynamicResource SubtleButtonStyle}" Margin="6 0 0 0" Command="{Binding SkipUpdateCommand}" />
+                </StackPanel>
+            </ctrl:InfoBar>
+
+            <!-- 이 PC 의 기본 로그인이 목록에 없는 계정이면: [목록에 추가] 한 번으로 등록(캡처라는 개념을 몰라도 되게) -->
+            <ctrl:InfoBar
+                Margin="0 0 0 12"
+                Severity="Info"
+                Title="{Binding UnlistedHomeLoginText}"
+                Message="{loc:Loc HomeUnlistedBody}"
+                >
+                <ctrl:InfoBar.Style>
+                    <Style TargetType="ctrl:InfoBar" BasedOn="{StaticResource {x:Type ctrl:InfoBar}}">
+                        <Setter Property="Visibility" Value="Collapsed" />
                         <Style.Triggers>
-                            <DataTrigger Binding="{Binding Cli.IsInstalling}" Value="True">
-                                <Setter Property="Content" Value="{loc:Loc CliInstalling}" />
-                            </DataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding ShowUnlistedHomeLogin}" Value="True" />
+                                    <Condition Binding="{Binding Cli.IsMissing}" Value="False" />
+                                    <Condition Binding="{Binding IsEmpty}" Value="False" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Visibility" Value="Visible" />
+                            </MultiDataTrigger>
                         </Style.Triggers>
                     </Style>
-                </Button.Style>
-            </Button>
-        </ctrl:InfoBar>
+                </ctrl:InfoBar.Style>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="{loc:Loc HomeUnlistedAdd}" Style="{DynamicResource AccentButtonStyle}" Command="{Binding CaptureCommand}" />
+                    <Button Content="{loc:Loc HomeUnlistedIgnore}" Style="{DynamicResource SubtleButtonStyle}" Margin="6 0 0 0" Command="{Binding IgnoreHomeLoginCommand}" />
+                </StackPanel>
+            </ctrl:InfoBar>
+        </StackPanel>
 
         <Border
             Grid.Row="2"
@@ -211,7 +278,7 @@
                         <KeyBinding Key="Return" Command="{Binding SwitchCommand}" />
                         <KeyBinding Key="Delete" Command="{Binding DeleteProfileCommand}" />
                     </ListView.InputBindings>
-                    <!-- 행 더블클릭 = 전환(이름 칸은 EditableTextBlock 이 더블클릭을 가로채 편집). 우클릭 = 행 메뉴. -->
+                    <!-- 행 어디를 더블클릭해도 전환(이름은 F2·메뉴로 바꾼다). 우클릭·⋯ = 행 메뉴. -->
                     <ListView.ItemContainerStyle>
                         <Style TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListViewItem}}">
                             <Setter Property="b:DoubleClickCommandBehavior.Command"
@@ -219,33 +286,42 @@
                             <Setter Property="ContextMenu" Value="{StaticResource RowMenu}" />
                             <Setter Property="ToolTip" Value="{Binding RowTip}" />
                             <Setter Property="ToolTipService.InitialShowDelay" Value="900" />
+                            <Setter Property="Padding" Value="8 7" />
                         </Style>
                     </ListView.ItemContainerStyle>
                     <ListView.View>
                         <GridView>
+                            <!-- 계정: 이름(굵게) + 이메일(흐리게) 두 줄 -->
                             <GridViewColumn
                                 Header="{loc:Loc ColName}"
-                                Width="150"
+                                Width="236"
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
-                                        <ctrl:EditableTextBlock
-                                            Text="{Binding EditName, Mode=TwoWay}"
-                                            AcceptCommand="{Binding DataContext.RenameProfileCommand, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"
-                                            AcceptCommandParameter="{Binding}"
-                                            />
+                                        <StackPanel>
+                                            <ctrl:EditableTextBlock
+                                                Text="{Binding EditName, Mode=TwoWay}"
+                                                FontWeight="SemiBold"
+                                                EditOnDoubleClick="False"
+                                                IsEditRequested="{Binding IsRenameRequested, Mode=TwoWay}"
+                                                AcceptCommand="{Binding DataContext.RenameProfileCommand, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"
+                                                AcceptCommandParameter="{Binding}"
+                                                />
+                                            <TextBlock
+                                                Margin="3 0 0 0"
+                                                FontSize="11"
+                                                TextTrimming="CharacterEllipsis"
+                                                Foreground="{DynamicResource SageMistBrush}"
+                                                Text="{Binding Email}"
+                                                />
+                                        </StackPanel>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn
-                                Header="{loc:Loc ColAccount}"
-                                Width="200"
-                                DisplayMemberBinding="{Binding Email}"
-                                />
                             <!-- Plan: 구독 종류별 색 뱃지 (Pro=Azure, Max=Violet, Ultra=Gold, Team=Emerald, Enterprise=Amber) -->
                             <GridViewColumn
                                 Header="{loc:Loc ColPlan}"
-                                Width="96"
+                                Width="80"
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
@@ -319,7 +395,7 @@
                             <!-- Usage: 남은 한도(녹색→주황→버밀리온) + 리셋 카운트다운(↻) + 모델별 한도 경고(⚠). 툴팁에 세션/주간/모델별 상세. -->
                             <GridViewColumn
                                 Header="{loc:Loc ColSession}"
-                                Width="170"
+                                Width="158"
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
@@ -377,10 +453,11 @@
                             <!-- Status: 상태 표시등(활성=녹색 원) + 텍스트 -->
                             <GridViewColumn
                                 Header="{loc:Loc ColStatus}"
-                                Width="120"
+                                Width="128"
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
+                                        <StackPanel VerticalAlignment="Center">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Ellipse
                                                 Width="9"
@@ -414,66 +491,130 @@
                                                     </Style>
                                                 </Ellipse.Style>
                                             </Ellipse>
-                                            <TextBlock Text="{Binding Status}" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </GridViewColumn.CellTemplate>
-                            </GridViewColumn>
-                            <!-- Keep alive: 세션 자동 유지 토글 + 방식 라벨(항상 / 첫 리셋 시각 ×창 수; 누르면 설정 다이얼로그) -->
-                            <GridViewColumn
-                                Header="{loc:Loc ColKeepAlive}"
-                                Width="134"
-                                >
-                                <GridViewColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel
-                                            Orientation="Horizontal"
-                                            VerticalAlignment="Center"
-                                            >
-                                            <CheckBox
-                                                VerticalAlignment="Center"
-                                                IsChecked="{Binding KeepAlive, Mode=TwoWay}"
-                                                IsEnabled="{Binding CanKeepAlive}"
-                                                Command="{Binding DataContext.ToggleKeepAliveCommand, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"
-                                                CommandParameter="{Binding}"
-                                                >
-                                                <CheckBox.Style>
-                                                    <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
-                                                        <Setter Property="ToolTip" Value="{loc:Loc TipKeepAlive}" />
-                                                        <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+                                            <TextBlock Text="{Binding Status}" VerticalAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
                                                         <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding HasSessionWindow}" Value="False">
-                                                                <Setter Property="ToolTip" Value="{loc:Loc TipKeepAliveNoSession}" />
+                                                            <DataTrigger Binding="{Binding NeedsLoginAction}" Value="True">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
-                                                </CheckBox.Style>
-                                            </CheckBox>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <!-- 로그인이 필요하면 글 대신 바로 누를 수 있는 링크 -->
                                             <Button
                                                 Style="{DynamicResource LinkButtonStyle}"
-                                                Margin="6 0 0 0"
-                                                VerticalAlignment="Center"
-                                                Content="{Binding KeepAliveSummary}"
-                                                ToolTip="{Binding KeepAliveTipEffective}"
-                                                ToolTipService.ShowOnDisabled="True"
-                                                IsEnabled="{Binding CanKeepAlive}"
-                                                Command="{Binding DataContext.KeepAliveSettingsCommand, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"
+                                                Margin="-6 0 0 0"
+                                                FontSize="12"
+                                                Content="{Binding LoginActionText}"
+                                                ToolTip="{Binding Status}"
+                                                Visibility="{Binding NeedsLoginAction, Converter={StaticResource BoolToVisibility}}"
+                                                Command="{Binding DataContext.ReloginCommand, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"
                                                 CommandParameter="{Binding}"
                                                 />
+                                        </StackPanel>
+                                        <!-- 로그인이 곧 끝나면(10일 이내) 아래에 주황 링크: 누르면 다시 로그인 -->
+                                        <Button
+                                            Style="{DynamicResource LinkButtonStyle}"
+                                            Margin="10 1 0 0"
+                                            HorizontalAlignment="Left"
+                                            Foreground="{DynamicResource AmberBrush}"
+                                            Content="{Binding LoginExpiryText}"
+                                            ToolTip="{Binding LoginExpiryTip}"
+                                            Visibility="{Binding IsLoginExpiringSoon, Converter={StaticResource BoolToVisibility}}"
+                                            Command="{Binding DataContext.ReloginCommand, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"
+                                            CommandParameter="{Binding}"
+                                            />
                                         </StackPanel>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <!-- Row actions: 🕘 최근 세션 드롭다운 + ✕ 삭제 -->
+                            <!-- 자동 시작(세션 유지): 알약 하나. 꺼짐(회색) / 항상·시간표(파랑). 누르면 방식 다이얼로그(끄기·항상·시간표). -->
                             <GridViewColumn
-                                Header=""
-                                Width="64"
+                                Header="{loc:Loc ColKeepAlive}"
+                                Width="118"
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <Button
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Center"
+                                            Content="{Binding KeepAliveSummary}"
+                                            ToolTip="{Binding KeepAliveTipEffective}"
+                                            ToolTipService.ShowOnDisabled="True"
+                                            IsEnabled="{Binding CanKeepAlive}"
+                                            Command="{Binding DataContext.KeepAliveSettingsCommand, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"
+                                            CommandParameter="{Binding}"
+                                            >
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource LinkButtonStyle}">
+                                                    <Setter Property="Background" Value="{DynamicResource AzureBrushOpacity20}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding KeepAlive}" Value="False">
+                                                            <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
+                                                            <Setter Property="Background" Value="{DynamicResource DimGrayBrushOpacity30}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <!-- 행 동작: [전환](기본 계정이 아닐 때) · [새 창 ▾](최근 폴더) · 🕘 최근 대화 · ⋯ 더 보기(행 메뉴) -->
+                            <GridViewColumn
+                                Header=""
+                                Width="204"
+                                >
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Grid HorizontalAlignment="Right">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
                                             <Button
+                                                Grid.Column="0"
+                                                Style="{DynamicResource CompactAccentButtonStyle}"
+                                                Content="{loc:Loc BtnSwitch}"
+                                                ToolTip="{loc:Loc TipSwitchBtn}"
+                                                Margin="0 0 6 0"
+                                                Command="{Binding DataContext.SwitchCommand, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"
+                                                CommandParameter="{Binding}"
+                                                >
+                                                <Button.Visibility>
+                                                    <Binding Path="CanSwitch" Converter="{StaticResource BoolToVisibility}" />
+                                                </Button.Visibility>
+                                            </Button>
+                                            <Button
+                                                Grid.Column="1"
+                                                Style="{DynamicResource CompactButtonStyle}"
+                                                ToolTip="{loc:Loc TipLaunchBtn}"
+                                                IsEnabled="{Binding HasCredentials}"
+                                                ToolTipService.ShowOnDisabled="True"
+                                                b:MenuBehaviors.IsDropDown="True"
+                                                >
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{loc:Loc BtnLaunch}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" Margin="6 1 0 0" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <Button.ContextMenu>
+                                                    <ContextMenu
+                                                        ItemsSource="{Binding LaunchMenu}"
+                                                        ItemContainerStyle="{StaticResource SessionMenuItemStyle}"
+                                                        b:MenuBehaviors.OpenedCommand="{Binding LoadLaunchMenuCommand}"
+                                                        />
+                                                </Button.ContextMenu>
+                                            </Button>
+                                            <Button
+                                                Grid.Column="2"
                                                 Style="{DynamicResource RowIconButtonStyle}"
+                                                Width="28"
+                                                Height="26"
+                                                Margin="4 0 0 0"
                                                 Content="&#xE81C;"
                                                 ToolTip="{loc:Loc TipRecentSessions}"
                                                 AutomationProperties.Name="{loc:Loc TipRecentSessions}"
@@ -489,15 +630,17 @@
                                                 </Button.ContextMenu>
                                             </Button>
                                             <Button
-                                                Style="{DynamicResource DeleteRowButtonStyle}"
-                                                Content="&#xE711;"
-                                                ToolTip="{loc:Loc TipDelete}"
-                                                AutomationProperties.Name="{loc:Loc TipDelete}"
-                                                Margin="4 0 0 0"
-                                                Command="{Binding DataContext.DeleteProfileCommand, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"
-                                                CommandParameter="{Binding}"
+                                                Grid.Column="3"
+                                                Style="{DynamicResource RowIconButtonStyle}"
+                                                Width="28"
+                                                Height="26"
+                                                Content="&#xE712;"
+                                                ToolTip="{loc:Loc TipMore}"
+                                                AutomationProperties.Name="{loc:Loc TipMore}"
+                                                ContextMenu="{StaticResource RowMenu}"
+                                                b:MenuBehaviors.IsDropDown="True"
                                                 />
-                                        </StackPanel>
+                                        </Grid>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
@@ -548,16 +691,26 @@
                         HorizontalAlignment="Center"
                         Margin="0 18 0 0"
                         >
+                        <!-- 이 PC 에 로그인돼 있으면 "그 계정 가져오기"가 주 버튼, 아니면 "로그인"이 주 버튼 -->
                         <Button
-                            Content="{loc:Loc BtnCapture}"
+                            Content="{Binding CaptureButtonText}"
                             Margin="0 0 8 0"
                             Command="{Binding CaptureCommand}"
                             Style="{DynamicResource AccentButtonStyle}"
+                            Visibility="{Binding HasHomeLogin, Converter={StaticResource BoolToVisibility}}"
                             />
-                        <Button
-                            Content="{loc:Loc BtnAdd}"
-                            Command="{Binding AddNewCommand}"
-                            />
+                        <Button Content="{loc:Loc BtnAddLogin}" Command="{Binding AddNewCommand}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasHomeLogin}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource CharcoalAshBrush}" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource DimGrayBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
                     </StackPanel>
                 </StackPanel>
 
@@ -665,46 +818,45 @@
             </Grid>
         </Border>
 
-        <!-- Primary actions (right-aligned; wraps cleanly) -->
-        <WrapPanel
-            Grid.Row="3"
-            Margin="0 12 0 0"
-            HorizontalAlignment="Right"
-            >
-            <Button
-                Content="{loc:Loc BtnCapture}"
-                ToolTip="{loc:Loc TipCaptureBtn}"
-                Margin="6 0"
-                Command="{Binding CaptureCommand}"
+        <!-- 아래 줄: 왼쪽은 쓰는 법 한 줄, 오른쪽은 이 화면의 주 동작 하나([계정 추가] + 펼침 ▾: 이 PC 로그인 가져오기) -->
+        <Grid Grid.Row="3" Margin="0 12 0 0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                Grid.Column="0"
+                VerticalAlignment="Center"
+                TextWrapping="Wrap"
+                FontSize="11"
+                Foreground="{DynamicResource SageMistBrush}"
+                Text="{loc:Loc MainFooterHint}"
                 />
             <Button
-                Content="{loc:Loc BtnAdd}"
-                ToolTip="{loc:Loc TipAddBtn}"
-                Margin="6 0"
-                Command="{Binding AddNewCommand}"
-                />
-            <Button
-                Content="{loc:Loc BtnRelogin}"
-                ToolTip="{loc:Loc TipReloginBtn}"
-                ToolTipService.ShowOnDisabled="True"
-                Margin="6 0"
-                Command="{Binding ReloginCommand}"
-                />
-            <Button
-                Content="{loc:Loc BtnSwitch}"
-                ToolTip="{loc:Loc TipSwitchBtn}"
-                ToolTipService.ShowOnDisabled="True"
-                Margin="6 0"
-                Command="{Binding SwitchCommand}"
+                Grid.Column="1"
                 Style="{DynamicResource AccentButtonStyle}"
-                />
+                ToolTip="{loc:Loc TipAddBtn}"
+                Command="{Binding AddNewCommand}"
+                >
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0 0 7 0" />
+                    <TextBlock Text="{loc:Loc BtnAdd}" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
             <Button
-                Content="{loc:Loc BtnLaunch}"
-                ToolTip="{loc:Loc TipLaunchBtn}"
-                ToolTipService.ShowOnDisabled="True"
-                Margin="6 0"
-                Command="{Binding LaunchCommand}"
-                />
-        </WrapPanel>
+                Grid.Column="2"
+                Style="{DynamicResource AccentButtonStyle}"
+                MinWidth="0"
+                Padding="8 6"
+                Margin="2 0 0 0"
+                ToolTip="{loc:Loc TipAddMore}"
+                AutomationProperties.Name="{loc:Loc TipAddMore}"
+                ContextMenu="{StaticResource AddMenu}"
+                b:MenuBehaviors.IsDropDown="True"
+                >
+                <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" VerticalAlignment="Center" />
+            </Button>
+        </Grid>
     </Grid>
 </ctrl:ThemedWindow>

@@ -11,6 +11,12 @@ public sealed class AppData
     /// <summary>동시 실행 시 마지막으로 선택한 작업 폴더.</summary>
     public string? LastWorkingDir { get; set; }
 
+    /// <summary>최근에 새 창을 띄운 작업 폴더(최근 순, 최대 8개). [새 창 ▾]·트레이 메뉴가 폴더 선택 창 없이 바로 띄운다.</summary>
+    public List<string> RecentWorkingDirs { get; set; } = [];
+
+    /// <summary>"이 PC에 로그인된 계정이 목록에 없어요" 안내에서 [무시]한 이메일(같은 계정이면 다시 묻지 않는다).</summary>
+    public string? IgnoredHomeEmail { get; set; }
+
     /// <summary>새 창 실행에 사용할 셸.</summary>
     public ShellKind Shell { get; set; } = ShellKind.PowerShell;
 
@@ -65,6 +71,9 @@ public sealed class AppData
     /// null = Claude 기본값(30일)을 따르고 앱은 손대지 않는다. 자세한 규칙은 SessionRetention.
     /// </summary>
     public int? SessionRetentionDays { get; set; }
+
+    /// <summary>"이 버전 건너뛰기"로 고른 앱 버전(자동 확인에서 이 버전은 다시 알리지 않는다).</summary>
+    public string? SkippedUpdateVersion { get; set; }
 
     /// <summary>관리 창의 마지막 위치/크기. 다음에 열 때 같은 자리에 복원한다.</summary>
     public WindowPlacement? MainWindowPlacement { get; set; }

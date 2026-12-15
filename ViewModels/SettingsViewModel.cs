@@ -19,9 +19,16 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private static LocalizationManager L => LocalizationManager.Instance;
 
-    public ShellKind[] Shells { get; } = [ShellKind.PowerShell, ShellKind.Cmd];
+    /// <summary>셸 선택지(값 + 보이는 이름 — 열거형 이름 "Cmd" 대신 "명령 프롬프트 (cmd)").</summary>
+    public sealed record ShellOption(ShellKind Kind, string Display);
 
-    [ObservableProperty] private ShellKind _selectedShell;
+    public ShellOption[] Shells { get; } =
+    [
+        new(ShellKind.PowerShell, "PowerShell"),
+        new(ShellKind.Cmd, LocalizationManager.Instance["SetShellCmd"]),
+    ];
+
+    [ObservableProperty] private ShellOption _selectedShell;
 
     /// <summary>설정 창에 표시할 언어 선택지.</summary>
     public sealed record LanguageOption(string Culture, string Display);
@@ -49,7 +56,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _updates = updates;
         _dialogs = dialogs;
         Cli = cli;
-        _selectedShell = _store.Data.Shell;
+        _selectedShell = Shells.FirstOrDefault(o => o.Kind == _store.Data.Shell) ?? Shells[0];
         cli.Refresh();
 
         Languages = LocalizationManager.Available.Select(a => new LanguageOption(a.Culture, a.Display)).ToArray();
@@ -115,10 +122,6 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>새 버전이 있는지 확인하고 있으면 업데이트한다(결과를 항상 알려 준다). 진행 중엔 버튼이 잠긴다.</summary>
     [RelayCommand]
     private Task UpdateCli() => Cli.UpdateAsync();
-
-    /// <summary>설치 상태를 다시 확인한다(직접 설치한 뒤 등).</summary>
-    [RelayCommand]
-    private void RecheckCli() => Cli.Refresh();
 
     [RelayCommand]
     private void OpenCliFolder() => Cli.OpenFolder();
@@ -218,11 +221,52 @@ public sealed partial class SettingsViewModel : ObservableObject
         set { _store.Data.AutoUpdateCheck = value; _store.Save(); OnPropertyChanged(); }
     }
 
-    partial void OnSelectedShellChanged(ShellKind value)
+    partial void OnSelectedShellChanged(ShellOption value)
     {
-        _store.Data.Shell = value;
+        if (value is null) return;
+        _store.Data.Shell = value.Kind;
         _store.Save();
     }
+
+    // ---------------- 권한 확인(--dangerously-skip-permissions) ----------------
+    // 세그먼트 세 칸: 실행할 때 고르기(null) / 확인받기(false) / 확인 없이(true). 고르는 즉시 저장한다.
+
+    public bool PermAsk
+    {
+        get => _store.Data.SkipPermissions is null;
+        set { if (value) SetSkip(null); }
+    }
+
+    public bool PermConfirm
+    {
+        get => _store.Data.SkipPermissions == false;
+        set { if (value) SetSkip(false); }
+    }
+
+    public bool PermSkip
+    {
+        get => _store.Data.SkipPermissions == true;
+        set { if (value) SetSkip(true); }
+    }
+
+    private void SetSkip(bool? value)
+    {
+        if (_store.Data.SkipPermissions == value) return;
+        _store.Data.SkipPermissions = value;
+        _store.Save();
+        OnPropertyChanged(nameof(PermAsk));
+        OnPropertyChanged(nameof(PermConfirm));
+        OnPropertyChanged(nameof(PermSkip));
+        OnPropertyChanged(nameof(PermDescription));
+    }
+
+    /// <summary>고른 권한 방식의 한 줄 설명.</summary>
+    public string PermDescription => _store.Data.SkipPermissions switch
+    {
+        null => L["SetPermAskDesc"],
+        false => L["SetPermConfirmDesc"],
+        true => L["SetPermSkipDesc"],
+    };
 
     partial void OnSelectedLanguageChanged(LanguageOption value)
     {
@@ -233,30 +277,12 @@ public sealed partial class SettingsViewModel : ObservableObject
         // 코드로 만든 표시 문자열은 수동 갱신
         BuildRetentionOptions();
         _ = MeasureHistoryAsync();
-        OnPropertyChanged(nameof(SkipPermissionsState));
+        OnPropertyChanged(nameof(PermDescription));
         OnPropertyChanged(nameof(VersionText));
     }
 
-    public string SkipPermissionsState => _store.Data.SkipPermissions switch
-    {
-        null => L["SkipStateAsk"],
-        true => L["SkipStateAlways"],
-        false => L["SkipStateNever"],
-    };
-
-    public bool CanResetSkipPermissions => _store.Data.SkipPermissions is not null;
-
     /// <summary>앱 버전 문구(예: "버전 0.12.0").</summary>
     public string VersionText => L.Tr("SetVersionFmt", UpdateService.CurrentVersion.ToString(3));
-
-    [RelayCommand]
-    private void ResetSkipPermissions()
-    {
-        _store.Data.SkipPermissions = null;
-        _store.Save();
-        OnPropertyChanged(nameof(SkipPermissionsState));
-        OnPropertyChanged(nameof(CanResetSkipPermissions));
-    }
 
     /// <summary>지금 업데이트 확인(결과를 항상 알려준다). 진행 중엔 버튼이 잠긴다.</summary>
     [RelayCommand]

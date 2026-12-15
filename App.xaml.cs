@@ -62,6 +62,7 @@ public partial class App : Application
 
         _store.Load();
         _store.PruneOrphanDirs();   // 목록에 없고 데이터도 없는 빈 프로필 폴더 정리
+        ProfileStore.PurgeDeleted(); // 30일 지난 삭제 보관 폴더 정리
         InitLanguage();             // 탐색기 메뉴 제목을 현재 언어로 쓰려면 레지스트리 복원보다 먼저 적용해야 한다
         ReconcileStartupSettings(); // 저장된 설정대로 자동실행/탐색기 레지스트리 복원(업데이트 후 초기화 방지)
 
@@ -96,6 +97,8 @@ public partial class App : Application
         // 업데이트: 시작 직후 1회(네트워크 대기 후) + 6시간마다 조용히 확인. 새 버전이 있을 때만 안내.
         var updates = _services.GetRequiredService<UpdateCoordinator>();
         updates.RestartRequested += Shutdown;
+        // 새 버전: 창이 열려 있으면 안내 띠로 충분하고, 트레이에만 있으면 알림(누르면 관리 창 — 띠에서 바로 업데이트).
+        updates.Found += version => { if (_window is not { IsVisible: true }) Notify(L["UpdTitle"], L.Tr("UpdBannerTitle", version)); };
         updates.StartPeriodic();
     }
 
@@ -258,18 +261,17 @@ public partial class App : Application
         _tray.ForceCreate();
     }
 
-    /// <summary>트레이 컨텍스트 메뉴를 현재 프로필 목록으로 다시 구성. 툴팁도 활성 계정/잔량으로 갱신.</summary>
+    /// <summary>
+    /// 트레이 메뉴를 현재 계정 목록으로 다시 만든다. 순서는 자주 쓰는 것부터: 관리 창 → 계정 전환(기본 계정은 ✓) →
+    /// 새 창 ▸ 계정 ▸ 최근 폴더 → 최근 대화 → 설정·업데이트 → 종료. 켜고 끄는 설정은 설정 창에만 둔다(메뉴를 짧게).
+    /// 툴팁도 기본 계정/잔량으로 갱신.
+    /// </summary>
     private void RebuildMenu()
     {
         _store.RefreshAll();
         _menu.Items.Clear();
 
         var active = _store.Active;
-        _menu.Items.Add(new MenuItem
-        {
-            Header = active is null ? L["TrayNoActive"] : $"{L["TrayActivePrefix"]}{Label(active)}{UsageSuffix(active)}",
-            IsEnabled = false,
-        });
 
         // claude 가 없으면 무엇을 해도 실행되지 않는다 → 맨 위에 설치 항목을 둔다.
         var cli = _services.GetRequiredService<ClaudeCliService>();
@@ -278,9 +280,14 @@ public partial class App : Application
             MenuItem install = new() { Header = L["TrayInstallCli"], FontWeight = FontWeights.SemiBold, IsEnabled = !cli.IsInstalling };
             install.Click += (_, _) => _ = cli.InstallAsync();
             _menu.Items.Add(install);
+            _menu.Items.Add(new Separator());
         }
+
+        _menu.Items.Add(Item(L["TrayOpen"], ShowWindow, bold: true));
         _menu.Items.Add(new Separator());
 
+        // 계정 전환: 작은 머리글 + 계정들. 기본 계정은 ✓ 로 표시(눌러도 그대로), 로그인이 안 된 계정은 흐리게.
+        _menu.Items.Add(new MenuItem { Header = L["TraySwitchCaption"], IsEnabled = false, FontSize = 11 });
         if (_store.Data.Profiles.Count == 0)
             _menu.Items.Add(new MenuItem { Header = L["TrayNoProfiles"], IsEnabled = false });
 
@@ -291,27 +298,32 @@ public partial class App : Application
             bool hasCreds = _store.HasCredentials(p);
             MenuItem item = new()
             {
-                Header = (isActive ? "● " : "") + Label(p) + (hasCreds ? UsageSuffix(p) : L["TrayNeedLogin"]),
-                IsEnabled = hasCreds && !isActive,
+                Header = Label(p) + (hasCreds ? UsageSuffix(p) : L["TrayNeedLogin"]),
+                IsChecked = isActive,
+                IsEnabled = hasCreds,
                 FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
             };
-            item.Click += (_, _) => QuickSwitch(p);
+            if (!isActive) item.Click += (_, _) => QuickSwitch(p);
             _menu.Items.Add(item);
         }
 
         _menu.Items.Add(new Separator());
 
-        // 새 창 실행 ▸ 계정 — 폴더를 골라 그 계정으로 바로 띄운다.
+        // 새 창 ▸ 계정 ▸ (최근 폴더 / 다른 폴더 선택…) — 폴더 선택 창 없이 자주 쓰는 폴더에서 바로 띄운다.
         MenuItem launch = new() { Header = L["TrayLaunch"], IsEnabled = signedIn.Count > 0 };
         foreach (var p in signedIn)
         {
             MenuItem li = new() { Header = Label(p) };
-            li.Click += (_, _) => _ = _mainVm.DoLaunchAsync(p);
+            li.Items.Add(new MenuItem { Header = L["CtxLoading"], IsEnabled = false });
+            li.SubmenuOpened += (_, args) =>
+            {
+                if (ReferenceEquals(args.OriginalSource, li)) FillLaunchFolders(li, p);
+            };
             launch.Items.Add(li);
         }
         _menu.Items.Add(launch);
 
-        // 최근 세션 이어하기 ▸ (전 계정 통합, 열 때 비동기로 채움)
+        // 최근 대화 이어하기 ▸ (전 계정 통합, 열 때 비동기로 채움)
         MenuItem recent = new() { Header = L["TrayRecentSessions"], IsEnabled = signedIn.Count > 0 };
         recent.Items.Add(new MenuItem { Header = L["CtxLoading"], IsEnabled = false });
         recent.SubmenuOpened += async (_, args) =>
@@ -321,28 +333,6 @@ public partial class App : Application
         _menu.Items.Add(recent);
 
         _menu.Items.Add(new Separator());
-
-        _menu.Items.Add(Item(L["TrayOpen"], ShowWindow, bold: true));
-
-        MenuItem autostart = new() { Header = L["TrayAutostart"], IsCheckable = true, IsChecked = _store.Data.RunAtStartup ?? AutoStart.IsEnabled() };
-        autostart.Click += (_, _) =>
-        {
-            _store.Data.RunAtStartup = autostart.IsChecked;
-            AutoStart.Set(autostart.IsChecked);
-            _store.Save();
-        };
-        _menu.Items.Add(autostart);
-
-        MenuItem explorer = new() { Header = L["TrayExplorer"], IsCheckable = true, IsChecked = _store.Data.ExplorerMenu ?? ExplorerMenu.IsInstalled() };
-        explorer.Click += (_, _) =>
-        {
-            _store.Data.ExplorerMenu = explorer.IsChecked;
-            if (explorer.IsChecked) ExplorerMenu.Install(_store.Data.Profiles);
-            else ExplorerMenu.Uninstall();
-            _store.Save();
-        };
-        _menu.Items.Add(explorer);
-
         _menu.Items.Add(Item(L["TraySettings"], () => Dialogs.ShowSettings()));
         _menu.Items.Add(Item(L["TrayCheckUpdate"], () => _ = _services.GetRequiredService<UpdateCoordinator>().CheckAsync(manual: true)));
         _menu.Items.Add(new Separator());
@@ -356,6 +346,23 @@ public partial class App : Application
             mi.Click += (_, _) => onClick();
             return mi;
         }
+    }
+
+    /// <summary>트레이 "새 창 ▸ 계정" 서브메뉴: 최근 작업 폴더 + "다른 폴더 선택…".</summary>
+    private void FillLaunchFolders(MenuItem menu, Profile p)
+    {
+        menu.Items.Clear();
+        foreach (string dir in _services.GetRequiredService<LaunchService>().RecentFolders())
+        {
+            var row = SessionMenuEntry.ForFolder(dir, new RelayCommand(() => { }));
+            MenuItem mi = new() { Header = row.Header, InputGestureText = row.Gesture, ToolTip = row.Tip };
+            mi.Click += (_, _) => _ = _mainVm.LaunchInFolderAsync(p, dir);
+            menu.Items.Add(mi);
+        }
+        if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+        MenuItem pick = new() { Header = L["CtxLaunchPick"] };
+        pick.Click += (_, _) => _ = _mainVm.DoLaunchAsync(p);
+        menu.Items.Add(pick);
     }
 
     /// <summary>트레이 "최근 세션 이어하기" 서브메뉴를 전 계정의 최근 세션으로 채운다(열릴 때마다 새로).</summary>
@@ -503,7 +510,7 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu] [--height &lt;DIP&gt;] [--no-cli]</c>: 해당 창을 띄워 렌더링한 뒤
+    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu|keepalive|skip|confirm|input] [--height &lt;DIP&gt;] [--no-cli]</c>: 해당 창을 띄워 렌더링한 뒤
     /// PNG 로 저장하고 종료한다. --no-cli 는 claude 가 설치돼 있지 않은 것처럼 그린다.
     /// 사람이 보지 않고도(에이전트·CI) UI 변경을 확인하기 위한 개발용 모드. 처리했으면 true.
     /// </summary>
@@ -529,6 +536,18 @@ public partial class App : Application
         {
             "settings" => new SettingsWindow { DataContext = _services.GetRequiredService<SettingsViewModel>() },
             "sessions" => new SessionBrowserWindow { DataContext = _services.GetRequiredService<SessionBrowserViewModel>() },
+            "keepalive" => new KeepAliveDialog { DataContext = SampleKeepAlive() },
+            "skip" => new SkipPermissionsDialog { DataContext = new SkipPermissionsDialogViewModel { ProfileName = _store.Data.Profiles.FirstOrDefault()?.Name ?? "Claude" } },
+            "confirm" => new MessageDialog
+            {
+                DataContext = new MessageDialogViewModel
+                {
+                    Title = L["SessResumeTitle"], Kind = MessageDialogKind.Question, OkTextOverride = L["SessReplaceUseSelected"],
+                    CancelTextOverride = L.Tr("SessReplaceKeep", "회사"),
+                    Message = L.Tr("SessReplaceAsk", "회사", DateTime.Now.AddHours(-2).ToString("g"), DateTime.Now.AddDays(-1).ToString("g")),
+                },
+            },
+            "input" => new InputDialog { DataContext = new InputDialogViewModel { Title = L["CtxRename"], Message = L["ColName"], Hint = L["TipRename"] } },
             _ => _services.GetRequiredService<MainWindow>(),
         };
         window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -552,6 +571,13 @@ public partial class App : Application
             }
         });
         return true;
+    }
+
+    private static KeepAliveDialogViewModel SampleKeepAlive()
+    {
+        KeepAliveDialogViewModel vm = new() { ProfileName = "Claude" };
+        vm.LoadFrom(true, new KeepAliveSchedule { FirstResetAt = new TimeSpan(11, 0, 0), WindowsPerDay = 3 });
+        return vm;
     }
 
     /// <summary>첫 행의 우클릭 메뉴를 열어 렌더하고, "최근 세션" 서브메뉴를 열어 로딩 결과를 함께 저장한다(검증용).</summary>

@@ -26,12 +26,13 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Source: account selector (or loaded bundle file) + import button -->
+        <!-- 위: 대화를 볼 계정(또는 연 파일·백업) · 검색 · [가져오기 ▾] -->
         <Grid
             Grid.Row="0"
             Margin="0 0 0 12"
             >
             <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -48,39 +49,68 @@
                 />
             <ComboBox
                 Grid.Column="1"
-                Width="340"
+                Width="300"
                 ItemsSource="{Binding SourceAccounts}"
                 SelectedItem="{Binding SelectedSource, Mode=TwoWay}"
                 DisplayMemberPath="Display"
                 />
 
-            <!-- Loaded-from-file indicator (import mode) -->
-            <TextBlock
+            <!-- 파일·백업을 열어 본 상태: 무엇을 보고 있는지 + 계정 목록으로 돌아가기 -->
+            <StackPanel
                 Grid.Column="2"
-                Margin="12 0 8 0"
-                VerticalAlignment="Center"
-                TextTrimming="CharacterEllipsis"
-                Foreground="{DynamicResource SageMistBrush}"
-                Text="{Binding FileSourceName, StringFormat=📄 {0}}"
-                ToolTip="{Binding FileSourceName}"
+                Margin="10 0 0 0"
+                Orientation="Horizontal"
                 Visibility="{Binding IsFileSource, Converter={StaticResource BoolToVisibility}}"
-                />
+                >
+                <Border Style="{DynamicResource ChipStyle}" Background="{DynamicResource AzureBrushOpacity20}">
+                    <TextBlock
+                        MaxWidth="200"
+                        FontSize="11"
+                        TextTrimming="CharacterEllipsis"
+                        Foreground="{DynamicResource AzureMistBrush}"
+                        Text="{Binding FileSourceName}"
+                        ToolTip="{Binding FileSourceName}"
+                        />
+                </Border>
+                <Button
+                    Margin="6 0 0 0"
+                    Style="{DynamicResource LinkButtonStyle}"
+                    FontSize="12"
+                    Content="{loc:Loc SessBackToAccount}"
+                    Command="{Binding BackToAccountCommand}"
+                    />
+            </StackPanel>
+
+            <TextBox
+                x:Name="Search"
+                Grid.Column="4"
+                Width="230"
+                Margin="12 0 8 0"
+                Style="{DynamicResource SearchBoxStyle}"
+                Tag="{loc:Loc SessSearchHint}"
+                Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                >
+                <TextBox.InputBindings>
+                    <KeyBinding Key="Escape" Command="{Binding ClearSearchCommand}" />
+                </TextBox.InputBindings>
+            </TextBox>
 
             <Button
-                Grid.Column="3"
-                Margin="0 0 6 0"
-                Content="{loc:Loc SessBackupBtn}"
-                Padding="12 6"
-                Command="{Binding ShowBackupsCommand}"
-                ToolTip="{loc:Loc SessBackupTip}"
-                />
-            <Button
-                Grid.Column="4"
-                Content="{loc:Loc SessImportBtn}"
-                Padding="12 6"
-                Command="{Binding ImportFromFileCommand}"
+                Grid.Column="5"
                 ToolTip="{loc:Loc SessImportTip}"
-                />
+                b:MenuBehaviors.IsDropDown="True"
+                >
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{loc:Loc SessImportMenu}" VerticalAlignment="Center" />
+                    <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" Margin="6 1 0 0" VerticalAlignment="Center" />
+                </StackPanel>
+                <Button.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="{loc:Loc SessImportBtn}" ToolTip="{loc:Loc SessImportTip}" Command="{Binding ImportFromFileCommand}" />
+                        <MenuItem Header="{loc:Loc SessBackupBtn}" ToolTip="{loc:Loc SessBackupTip}" Command="{Binding ShowBackupsCommand}" />
+                    </ContextMenu>
+                </Button.ContextMenu>
+            </Button>
         </Grid>
 
         <!-- Session list + busy/empty overlay -->
@@ -101,11 +131,36 @@
                     SelectedItem="{Binding SelectedSession, Mode=TwoWay}"
                     b:ListViewSelectedItemsBehavior.BoundSelection="{Binding SelectedSessions}"
                     >
+                    <ListView.InputBindings>
+                        <KeyBinding Key="Return" Command="{Binding ResumeCommand}" />
+                    </ListView.InputBindings>
+                    <!-- 더블클릭 = 이어하기 -->
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListViewItem}}">
+                            <Setter Property="b:DoubleClickCommandBehavior.Command"
+                                    Value="{Binding DataContext.ResumeCommand, RelativeSource={RelativeSource AncestorType=ListView}}" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
                     <ListView.View>
                         <GridView>
                             <GridViewColumn
+                                Header="{loc:Loc SessColName}"
+                                Width="260"
+                                >
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock
+                                            Text="{Binding Name}"
+                                            ToolTip="{Binding Name}"
+                                            TextTrimming="CharacterEllipsis"
+                                            Foreground="{DynamicResource WhiteBrush}"
+                                            />
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <GridViewColumn
                                 Header="{loc:Loc SessColProject}"
-                                Width="150"
+                                Width="140"
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
@@ -120,23 +175,9 @@
                                                 Text="{Binding Project}"
                                                 ToolTip="{Binding Cwd}"
                                                 TextTrimming="CharacterEllipsis"
+                                                Foreground="{DynamicResource SageMistBrush}"
                                                 />
                                         </StackPanel>
-                                    </DataTemplate>
-                                </GridViewColumn.CellTemplate>
-                            </GridViewColumn>
-                            <GridViewColumn
-                                Header="{loc:Loc SessColName}"
-                                Width="210"
-                                >
-                                <GridViewColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <TextBlock
-                                            Text="{Binding Name}"
-                                            ToolTip="{Binding Name}"
-                                            TextTrimming="CharacterEllipsis"
-                                            Foreground="{DynamicResource WhiteBrush}"
-                                            />
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
@@ -163,7 +204,7 @@
                             </GridViewColumn>
                             <GridViewColumn
                                 Header="{loc:Loc SessColPreview}"
-                                Width="290"
+                                Width="300"
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
@@ -198,7 +239,7 @@
                     />
 
                 <TextBlock
-                    Text="{loc:Loc SessEmpty}"
+                    Text="{Binding EmptyText}"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     TextWrapping="Wrap"
@@ -236,13 +277,25 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
+            <!-- 내보내기 ▾: 고른 것만 / 전체. (목록을 열면 첫 줄이 골라져 있어 "고른 것"만으로는 전체를 내보낼 길이 안 보인다) -->
             <Button
                 Grid.Column="0"
-                Content="{loc:Loc SessExportBtn}"
-                Padding="12 6"
-                Command="{Binding ExportCommand}"
+                Style="{DynamicResource SubtleButtonStyle}"
                 ToolTip="{loc:Loc SessExportTip}"
-                />
+                b:MenuBehaviors.IsDropDown="True"
+                >
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xEDE1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0 0 7 0" />
+                    <TextBlock Text="{loc:Loc SessExportTitle}" VerticalAlignment="Center" />
+                    <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" Margin="6 1 0 0" VerticalAlignment="Center" />
+                </StackPanel>
+                <Button.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="{Binding ExportSelectedText}" Command="{Binding ExportSelectedCommand}" />
+                        <MenuItem Header="{Binding ExportAllText}" Command="{Binding ExportAllCommand}" />
+                    </ContextMenu>
+                </Button.ContextMenu>
+            </Button>
 
             <TextBlock
                 Grid.Column="2"

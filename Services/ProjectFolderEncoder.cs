@@ -12,7 +12,28 @@ namespace ClaudeAccountSwitcher.Services;
 /// </summary>
 public static partial class ProjectFolderEncoder
 {
-    public static string Encode(string cwd) => NonAlphaNum().Replace(cwd, "-");
+    // claude 는 200자를 넘는 이름을 200자로 자르고 "-<해시>"를 붙인다(경로 길이 제한 대비). 해시는 cwd 문자열의
+    // 31 곱셈 해시(32비트)의 절댓값을 36진수로 쓴 것 — 긴 작업 폴더에서 claude 가 만든 폴더명과 같아야 resume 가 찾는다.
+    private const int MaxLength = 200;
+
+    public static string Encode(string cwd)
+    {
+        string s = NonAlphaNum().Replace(cwd, "-");
+        if (s.Length <= MaxLength) return s;
+
+        int h = 0;
+        foreach (char c in cwd) h = unchecked((h * 31) + c);
+        return s[..MaxLength] + "-" + ToBase36(Math.Abs((long)h));
+    }
+
+    private static string ToBase36(long value)
+    {
+        const string digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+        if (value == 0) return "0";
+        System.Text.StringBuilder sb = new();
+        while (value > 0) { sb.Insert(0, digits[(int)(value % 36)]); value /= 36; }
+        return sb.ToString();
+    }
 
     [GeneratedRegex("[^a-zA-Z0-9]")]
     private static partial Regex NonAlphaNum();

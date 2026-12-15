@@ -126,12 +126,13 @@
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                           SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
                 </Border>
+                <!-- 선택은 옅은 Azure 로: 행 안의 강조 버튼([전환])·색 뱃지가 선택된 행에서도 묻히지 않게 -->
                 <ControlTemplate.Triggers>
                     <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Lst_Bd" Property="Background" Value="{StaticResource DeepAzureBrushOpacity50}" />
+                        <Setter TargetName="Lst_Bd" Property="Background" Value="{StaticResource CharcoalAshBrushOpacity50}" />
                     </Trigger>
                     <Trigger Property="IsSelected" Value="True">
-                        <Setter TargetName="Lst_Bd" Property="Background" Value="{StaticResource AzureBrush}" />
+                        <Setter TargetName="Lst_Bd" Property="Background" Value="{StaticResource AzureBrushOpacity30}" />
                         <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
                     </Trigger>
                     <MultiTrigger>
@@ -139,7 +140,7 @@
                             <Condition Property="IsSelected" Value="True" />
                             <Condition Property="Selector.IsSelectionActive" Value="False" />
                         </MultiTrigger.Conditions>
-                        <Setter TargetName="Lst_Bd" Property="Background" Value="{StaticResource AzureBrushOpacity30}" />
+                        <Setter TargetName="Lst_Bd" Property="Background" Value="{StaticResource AzureBrushOpacity20}" />
                     </MultiTrigger>
                     <Trigger Property="IsEnabled" Value="False">
                         <Setter TargetName="Lst_Bd" Property="Opacity" Value="0.45" />

@@ -5,7 +5,12 @@ using System.Text.Json.Nodes;
 namespace ClaudeAccountSwitcher.Services;
 
 /// <summary>oauthAccount 에서 뽑은 계정 식별 정보. Raw 는 전환 시 ~/.claude.json 에 그대로 써넣을 원본 JSON.</summary>
-public sealed record OAuthAccountInfo(string Raw, string? Email, string? DisplayName, string? OrganizationName, string? PlanDisplayName);
+/// <remarks>
+/// <see cref="OrganizationType"/>(claude_pro / claude_max …)·<see cref="OrganizationRateLimitTier"/> 는 claude 가 서버에서 주기적으로
+/// 다시 받아 두는 값이라(<see cref="FetchedAt"/>), 로그인 때 굳은 자격증명의 subscriptionType 보다 최신이다.
+/// </remarks>
+public sealed record OAuthAccountInfo(string Raw, string? Email, string? DisplayName, string? OrganizationName, string? PlanDisplayName,
+    string? OrganizationType = null, string? OrganizationRateLimitTier = null, DateTime? FetchedAt = null);
 
 /// <summary>
 /// Claude Code 의 계정 정보(oauthAccount)를 다룬다.
@@ -48,7 +53,11 @@ public static class ClaudeConfig
         Str(oa, "emailAddress"),
         Str(oa, "displayName"),
         Str(oa, "organizationName"),
-        Str(oa, "planDisplayName"));
+        Str(oa, "planDisplayName"),
+        Str(oa, "organizationType"),
+        Str(oa, "organizationRateLimitTier"),
+        oa.TryGetProperty("profileFetchedAt", out var f) && f.ValueKind == JsonValueKind.Number && f.TryGetInt64(out long ms)
+            ? DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime : null);
 
     private static string? Str(JsonElement obj, string name) =>
         obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

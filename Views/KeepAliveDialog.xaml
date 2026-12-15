@@ -14,65 +14,35 @@
     Style="{DynamicResource ThemedWindowStyle}"
     b:DialogResultBehavior.Result="{Binding DialogResult}"
     >
+    <ctrl:ThemedWindow.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+    </ctrl:ThemedWindow.Resources>
     <StackPanel Margin="24 20">
-        <!-- Mode: always (restart the moment the window resets) -->
-        <RadioButton
-            GroupName="KeepAliveMode"
-            Content="{loc:Loc KaModeAlways}"
-            FontWeight="SemiBold"
-            IsChecked="{Binding IsAlways, Mode=TwoWay}"
-            />
+        <!-- 방식: 끄기 | 항상 | 시간표 — 고른 방식의 설명은 바로 아래 한 줄 -->
+        <Border Style="{DynamicResource SegmentedPanelStyle}">
+            <StackPanel Orientation="Horizontal">
+                <RadioButton GroupName="KeepAliveMode" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc KaModeOff}" IsChecked="{Binding IsOff, Mode=TwoWay}" />
+                <RadioButton GroupName="KeepAliveMode" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc KaModeAlways}" IsChecked="{Binding IsAlways, Mode=TwoWay}" />
+                <RadioButton GroupName="KeepAliveMode" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc KaModeSchedule}" IsChecked="{Binding IsSchedule, Mode=TwoWay}" />
+            </StackPanel>
+        </Border>
         <TextBlock
-            Text="{loc:Loc KaModeAlwaysDesc}"
-            Margin="22 4 0 0"
+            Text="{Binding ModeDescription}"
+            Margin="2 10 0 0"
             TextWrapping="Wrap"
+            LineHeight="19"
             Foreground="{DynamicResource SageMistBrush}"
             />
 
-        <!-- Mode: schedule (align windows to the reset time you want) -->
-        <RadioButton
-            GroupName="KeepAliveMode"
-            Content="{loc:Loc KaModeSchedule}"
-            FontWeight="SemiBold"
-            Margin="0 16 0 0"
-            IsChecked="{Binding IsSchedule, Mode=TwoWay}"
-            />
-        <TextBlock
-            Text="{loc:Loc KaModeScheduleDesc}"
-            Margin="22 4 0 0"
-            TextWrapping="Wrap"
-            Foreground="{DynamicResource SageMistBrush}"
-            />
-
-        <Grid
-            Margin="22 12 0 0"
-            IsEnabled="{Binding IsSchedule}"
-            >
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-
-            <TextBlock
-                Grid.Row="0"
-                Grid.Column="0"
-                Text="{loc:Loc KaFirstReset}"
-                VerticalAlignment="Center"
-                Margin="0 0 10 0"
-                Foreground="{DynamicResource WhiteBrush}"
-                />
-            <StackPanel
-                Grid.Row="0"
-                Grid.Column="1"
-                Orientation="Horizontal"
-                >
+        <!-- 시간표: 첫 리셋 시각 + 하루 몇 번 + 24시간 띠 미리보기 -->
+        <StackPanel Margin="0 14 0 0" Visibility="{Binding IsSchedule, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock
+                    Text="{loc:Loc KaFirstReset}"
+                    VerticalAlignment="Center"
+                    Margin="0 0 10 0"
+                    Foreground="{DynamicResource WhiteBrush}"
+                    />
                 <ComboBox
                     Width="66"
                     ItemsSource="{Binding Hours}"
@@ -91,37 +61,68 @@
                     DisplayMemberPath="Label"
                     SelectedItem="{Binding SelectedMinute, Mode=TwoWay}"
                     />
+                <TextBlock
+                    Text="{loc:Loc KaWindowsPerDay}"
+                    VerticalAlignment="Center"
+                    Margin="24 0 10 0"
+                    Foreground="{DynamicResource WhiteBrush}"
+                    />
+                <ComboBox
+                    Width="66"
+                    ItemsSource="{Binding Counts}"
+                    DisplayMemberPath="Label"
+                    SelectedItem="{Binding SelectedCount, Mode=TwoWay}"
+                    />
             </StackPanel>
 
-            <TextBlock
-                Grid.Row="0"
-                Grid.Column="2"
-                Text="{loc:Loc KaWindowsPerDay}"
-                VerticalAlignment="Center"
-                Margin="24 0 10 0"
-                Foreground="{DynamicResource WhiteBrush}"
-                />
-            <ComboBox
-                Grid.Row="0"
-                Grid.Column="3"
-                Width="66"
-                ItemsSource="{Binding Counts}"
-                DisplayMemberPath="Label"
-                SelectedItem="{Binding SelectedCount, Mode=TwoWay}"
-                />
+            <!-- 24시간 띠: 5시간 칸이 하루 중 어디를 덮는지(나머지는 쉬는 시간) -->
+            <Grid Margin="0 16 0 0" Width="488" HorizontalAlignment="Left">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Border Grid.Row="0" Height="14" CornerRadius="3" Background="{DynamicResource CharcoalAshBrush}" />
+                <ItemsControl Grid.Row="0" ItemsSource="{Binding Timeline}" Height="14">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <Canvas />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemContainerStyle>
+                        <Style TargetType="ContentPresenter">
+                            <Setter Property="Canvas.Left" Value="{Binding Left}" />
+                        </Style>
+                    </ItemsControl.ItemContainerStyle>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Height="14" Width="{Binding Width}" CornerRadius="3" Background="{DynamicResource AzureBrush}"
+                                    BorderBrush="{DynamicResource WindowBackgroundBrush}" BorderThickness="1 0" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Grid Grid.Row="1" Margin="0 4 0 0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="0" FontSize="10" Foreground="{DynamicResource SageMistBrush}" />
+                    <TextBlock Grid.Column="1" Text="6" FontSize="10" Foreground="{DynamicResource SageMistBrush}" />
+                    <TextBlock Grid.Column="2" Text="12" FontSize="10" Foreground="{DynamicResource SageMistBrush}" />
+                    <TextBlock Grid.Column="3" Text="18" FontSize="10" Foreground="{DynamicResource SageMistBrush}" />
+                    <TextBlock Grid.Column="3" Text="24" FontSize="10" HorizontalAlignment="Right" Foreground="{DynamicResource SageMistBrush}" />
+                </Grid>
+            </Grid>
 
-            <!-- Live preview of the day's schedule -->
             <TextBlock
-                Grid.Row="1"
-                Grid.Column="0"
-                Grid.ColumnSpan="5"
                 Text="{Binding Preview}"
                 Margin="0 10 0 0"
                 TextWrapping="Wrap"
                 FontWeight="SemiBold"
                 Foreground="{DynamicResource AzureMistBrush}"
                 />
-        </Grid>
+        </StackPanel>
 
         <TextBlock
             Text="{loc:Loc KaNote}"

@@ -68,6 +68,202 @@
             Padding="20 18 20 0"
             >
             <StackPanel>
+                <!-- 일반 -->
+                <Border Style="{StaticResource SectionCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetGeneralHeader}" />
+                        <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Content="{loc:Loc TrayAutostart}"
+                            IsChecked="{Binding RunAtStartup, Mode=TwoWay}"
+                            />
+                        <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Content="{loc:Loc TrayExplorer}"
+                            IsChecked="{Binding ExplorerMenuEnabled, Mode=TwoWay}"
+                            />
+                        <!-- Windows 11 새 메뉴(스파스 패키지). 지원되는 빌드·OS 에서만 보이고, 등록은 명령이 비동기로 처리한다.
+                             탐색기 메뉴의 하위 옵션이라 왼쪽에 가는 선을 두고 들여 쓴다. -->
+                        <Border
+                            Margin="2 8 0 0"
+                            Padding="14 0 0 2"
+                            BorderBrush="{DynamicResource CharcoalAshBrush}"
+                            BorderThickness="2 0 0 0"
+                            >
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding ModernMenuSupported}" Value="True" />
+                                                <Condition Binding="{Binding ExplorerMenuEnabled}" Value="True" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <CheckBox
+                                    Style="{StaticResource ToggleRow}"
+                                    Margin="0 4 0 0"
+                                    Content="{loc:Loc SetModernMenu}"
+                                    IsChecked="{Binding ModernMenuEnabled, Mode=OneWay}"
+                                    Command="{Binding ToggleModernMenuCommand}"
+                                    />
+                                <TextBlock
+                                    Style="{StaticResource Hint}"
+                                    Text="{loc:Loc SetModernMenuDesc}"
+                                    />
+                                <!-- 진행·결과 한 줄("적용 중…" → "등록했습니다"). 문구가 없으면 자리도 차지하지 않는다. -->
+                                <TextBlock
+                                    Margin="0 6 0 0"
+                                    TextWrapping="Wrap"
+                                    Foreground="{DynamicResource AzureMistBrush}"
+                                    Text="{Binding ModernMenuStatus}"
+                                    >
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ModernMenuStatus}" Value="">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+                        <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Content="{loc:Loc SetStatusLine}"
+                            IsChecked="{Binding StatusLineEnabled, Mode=TwoWay}"
+                            />
+                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetStatusLineDesc}" />
+                        <Grid Margin="0 14 0 0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Grid.Column="0"
+                                Text="{loc:Loc SetLangHeader}"
+                                VerticalAlignment="Center"
+                                Margin="0 0 12 0"
+                                Foreground="{DynamicResource WhiteBrush}"
+                                />
+                            <ComboBox
+                                Grid.Column="1"
+                                Width="220"
+                                HorizontalAlignment="Left"
+                                ItemsSource="{Binding Languages}"
+                                DisplayMemberPath="Display"
+                                SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
+                                />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- 실행: 셸 · 관리자 권한 · Claude 의 권한 확인 -->
+                <Border Style="{StaticResource SectionCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetShellHeader}" />
+                        <TextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetShellDesc}" />
+                        <ComboBox
+                            Width="220"
+                            HorizontalAlignment="Left"
+                            ItemsSource="{Binding Shells}"
+                            DisplayMemberPath="Display"
+                            SelectedItem="{Binding SelectedShell, Mode=TwoWay}"
+                            />
+                        <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Margin="0 14 0 0"
+                            Content="{loc:Loc SetShellAdmin}"
+                            IsChecked="{Binding RunAsAdmin, Mode=TwoWay}"
+                            />
+                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetShellAdminDesc}" />
+
+                        <!-- 권한 확인: 세 칸 중 하나(실행할 때 고르기 / 확인받기 / 확인 없이) -->
+                        <Border
+                            Margin="0 14 0 0"
+                            Padding="0 12 0 0"
+                            BorderBrush="{DynamicResource CharcoalAshBrush}"
+                            BorderThickness="0 1 0 0"
+                            >
+                            <StackPanel>
+                                <TextBlock Foreground="{DynamicResource WhiteBrush}" Text="{loc:Loc SetPermHeader}" />
+                                <TextBlock Style="{StaticResource Hint}" Margin="0 2 0 8" Text="--dangerously-skip-permissions" />
+                                <Border Style="{DynamicResource SegmentedPanelStyle}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton GroupName="Perm" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetPermAsk}" IsChecked="{Binding PermAsk, Mode=TwoWay}" />
+                                        <RadioButton GroupName="Perm" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetPermConfirm}" IsChecked="{Binding PermConfirm, Mode=TwoWay}" />
+                                        <RadioButton GroupName="Perm" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetPermSkip}" IsChecked="{Binding PermSkip, Mode=TwoWay}" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Style="{StaticResource Hint}" Margin="0 8 0 0" Text="{Binding PermDescription}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- 대화 기록 보관: Claude Code 가 오래된 대화를 지우는 기간(cleanupPeriodDays)을 모든 계정에 맞춘다 -->
+                <Border Style="{StaticResource SectionCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetHistoryHeader}" />
+                        <TextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetHistoryDesc}" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Grid.Column="0"
+                                Margin="0 0 12 0"
+                                VerticalAlignment="Center"
+                                Foreground="{DynamicResource WhiteBrush}"
+                                Text="{loc:Loc SetHistoryPeriod}"
+                                />
+                            <ComboBox
+                                Grid.Column="1"
+                                Width="220"
+                                HorizontalAlignment="Left"
+                                ItemsSource="{Binding RetentionOptions}"
+                                DisplayMemberPath="Display"
+                                SelectedItem="{Binding SelectedRetention, Mode=TwoWay}"
+                                />
+                        </Grid>
+                        <TextBlock
+                            Style="{StaticResource Hint}"
+                            Margin="0 8 0 0"
+                            Text="{loc:Loc SetHistoryHint}"
+                            />
+                        <TextBlock
+                            Margin="0 6 0 0"
+                            TextWrapping="Wrap"
+                            Foreground="{DynamicResource AzureMistBrush}"
+                            Text="{Binding RetentionStatus}"
+                            >
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding RetentionStatus}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock
+                            Margin="0 6 0 0"
+                            FontSize="11"
+                            Foreground="{DynamicResource SageMistBrush}"
+                            Text="{Binding HistoryUsageText}"
+                            />
+                    </StackPanel>
+                </Border>
+
                 <!-- Claude Code(CLI): 설치 상태·버전·위치 + 설치/폴더 열기/다시 확인, Git for Windows 안내 -->
                 <Border Style="{StaticResource SectionCard}">
                     <StackPanel>
@@ -127,14 +323,10 @@
                                 />
                             <Button
                                 Margin="0 0 8 6"
+                                Style="{DynamicResource SubtleButtonStyle}"
                                 Content="{loc:Loc SetCliOpenFolder}"
                                 Command="{Binding OpenCliFolderCommand}"
                                 Visibility="{Binding Cli.IsInstalled, Converter={StaticResource BoolToVisibility}}"
-                                />
-                            <Button
-                                Margin="0 0 8 6"
-                                Content="{loc:Loc SetCliRecheck}"
-                                Command="{Binding RecheckCliCommand}"
                                 />
                         </WrapPanel>
                         <!-- 실행 직전 자동 업데이트: 새 창이 최신 버전으로 열려 "다시 시작하면 적용" 안내가 뜨지 않게 -->
@@ -214,202 +406,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 대화 기록 보관: Claude Code 가 오래된 대화를 지우는 기간(cleanupPeriodDays)을 모든 계정에 맞춘다 -->
-                <Border Style="{StaticResource SectionCard}">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetHistoryHeader}" />
-                        <TextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetHistoryDesc}" />
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock
-                                Grid.Column="0"
-                                Margin="0 0 12 0"
-                                VerticalAlignment="Center"
-                                Foreground="{DynamicResource WhiteBrush}"
-                                Text="{loc:Loc SetHistoryPeriod}"
-                                />
-                            <ComboBox
-                                Grid.Column="1"
-                                Width="220"
-                                HorizontalAlignment="Left"
-                                ItemsSource="{Binding RetentionOptions}"
-                                DisplayMemberPath="Display"
-                                SelectedItem="{Binding SelectedRetention, Mode=TwoWay}"
-                                />
-                        </Grid>
-                        <TextBlock
-                            Style="{StaticResource Hint}"
-                            Margin="0 8 0 0"
-                            Text="{loc:Loc SetHistoryHint}"
-                            />
-                        <TextBlock
-                            Margin="0 6 0 0"
-                            TextWrapping="Wrap"
-                            Foreground="{DynamicResource AzureMistBrush}"
-                            Text="{Binding RetentionStatus}"
-                            >
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding RetentionStatus}" Value="">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                        <TextBlock
-                            Margin="0 6 0 0"
-                            FontSize="11"
-                            Foreground="{DynamicResource SageMistBrush}"
-                            Text="{Binding HistoryUsageText}"
-                            />
-                    </StackPanel>
-                </Border>
-
-                <!-- 일반 -->
-                <Border Style="{StaticResource SectionCard}">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetGeneralHeader}" />
-                        <CheckBox
-                            Style="{StaticResource ToggleRow}"
-                            Content="{loc:Loc TrayAutostart}"
-                            IsChecked="{Binding RunAtStartup, Mode=TwoWay}"
-                            />
-                        <CheckBox
-                            Style="{StaticResource ToggleRow}"
-                            Content="{loc:Loc TrayExplorer}"
-                            IsChecked="{Binding ExplorerMenuEnabled, Mode=TwoWay}"
-                            />
-                        <!-- Windows 11 새 메뉴(스파스 패키지). 지원되는 빌드·OS 에서만 보이고, 등록은 명령이 비동기로 처리한다.
-                             탐색기 메뉴의 하위 옵션이라 왼쪽에 가는 선을 두고 들여 쓴다. -->
-                        <Border
-                            Margin="2 8 0 0"
-                            Padding="14 0 0 2"
-                            BorderBrush="{DynamicResource CharcoalAshBrush}"
-                            BorderThickness="2 0 0 0"
-                            Visibility="{Binding ModernMenuSupported, Converter={StaticResource BoolToVisibility}}"
-                            >
-                            <StackPanel>
-                                <CheckBox
-                                    Style="{StaticResource ToggleRow}"
-                                    Margin="0 4 0 0"
-                                    Content="{loc:Loc SetModernMenu}"
-                                    IsChecked="{Binding ModernMenuEnabled, Mode=OneWay}"
-                                    IsEnabled="{Binding ExplorerMenuEnabled}"
-                                    Command="{Binding ToggleModernMenuCommand}"
-                                    />
-                                <TextBlock
-                                    Style="{StaticResource Hint}"
-                                    Text="{loc:Loc SetModernMenuDesc}"
-                                    />
-                                <!-- 진행·결과 한 줄("적용 중…" → "등록했습니다"). 문구가 없으면 자리도 차지하지 않는다. -->
-                                <TextBlock
-                                    Margin="0 6 0 0"
-                                    TextWrapping="Wrap"
-                                    Foreground="{DynamicResource AzureMistBrush}"
-                                    Text="{Binding ModernMenuStatus}"
-                                    >
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding ModernMenuStatus}" Value="">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </StackPanel>
-                        </Border>
-                        <CheckBox
-                            Style="{StaticResource ToggleRow}"
-                            Content="{loc:Loc SetStatusLine}"
-                            IsChecked="{Binding StatusLineEnabled, Mode=TwoWay}"
-                            />
-                        <Grid Margin="0 14 0 0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock
-                                Grid.Column="0"
-                                Text="{loc:Loc SetLangHeader}"
-                                VerticalAlignment="Center"
-                                Margin="0 0 12 0"
-                                Foreground="{DynamicResource WhiteBrush}"
-                                />
-                            <ComboBox
-                                Grid.Column="1"
-                                Width="220"
-                                HorizontalAlignment="Left"
-                                ItemsSource="{Binding Languages}"
-                                DisplayMemberPath="Display"
-                                SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}"
-                                />
-                        </Grid>
-                    </StackPanel>
-                </Border>
-
-                <!-- 실행 -->
-                <Border Style="{StaticResource SectionCard}">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetShellHeader}" />
-                        <TextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetShellDesc}" />
-                        <ComboBox
-                            Width="220"
-                            HorizontalAlignment="Left"
-                            ItemsSource="{Binding Shells}"
-                            SelectedItem="{Binding SelectedShell, Mode=TwoWay}"
-                            />
-                        <CheckBox
-                            Style="{StaticResource ToggleRow}"
-                            Margin="0 14 0 0"
-                            Content="{loc:Loc SetShellAdmin}"
-                            IsChecked="{Binding RunAsAdmin, Mode=TwoWay}"
-                            />
-                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetShellAdminDesc}" />
-                    </StackPanel>
-                </Border>
-
-                <!-- 권한 건너뛰기 -->
-                <Border Style="{StaticResource SectionCard}">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetSkipHeader}" />
-                        <TextBlock Style="{StaticResource SectionDesc}">
-                            <Run Text="{loc:Loc SetSkipCurrent}" /><Run FontWeight="SemiBold" Foreground="{DynamicResource WhiteBrush}" Text="{Binding SkipPermissionsState, Mode=OneWay}" />
-                        </TextBlock>
-                        <Button
-                            Content="{loc:Loc SetSkipReset}"
-                            HorizontalAlignment="Left"
-                            Command="{Binding ResetSkipPermissionsCommand}"
-                            IsEnabled="{Binding CanResetSkipPermissions}"
-                            />
-                    </StackPanel>
-                </Border>
-
-                <!-- 업데이트 -->
-                <Border Style="{StaticResource SectionCard}">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetUpdateHeader}" />
-                        <CheckBox
-                            Style="{StaticResource ToggleRow}"
-                            Margin="0 10 0 12"
-                            Content="{loc:Loc SetAutoUpdate}"
-                            IsChecked="{Binding AutoUpdateCheck, Mode=TwoWay}"
-                            />
-                        <Button
-                            Content="{loc:Loc SetCheckNow}"
-                            HorizontalAlignment="Left"
-                            Command="{Binding CheckUpdatesCommand}"
-                            />
-                    </StackPanel>
-                </Border>
-
-                <!-- 정보 -->
+                <!-- 정보 · 업데이트 -->
                 <Border Style="{StaticResource SectionCard}">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -426,27 +423,47 @@
                             Source="pack://application:,,,/Resources/app.png"
                             />
                         <StackPanel Grid.Column="1">
-                            <TextBlock Style="{StaticResource SectionTitle}" Text="Claude Account Switcher" />
-                            <TextBlock
-                                Margin="0 2 0 0"
-                                Foreground="{DynamicResource SageMistBrush}"
-                                Text="{Binding VersionText, Mode=OneWay}"
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Style="{StaticResource SectionTitle}" Text="Claude Account Switcher" />
+                                    <TextBlock
+                                        Margin="0 2 0 0"
+                                        Foreground="{DynamicResource SageMistBrush}"
+                                        Text="{Binding VersionText, Mode=OneWay}"
+                                        />
+                                </StackPanel>
+                                <Button
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    Content="{loc:Loc SetCheckNow}"
+                                    Command="{Binding CheckUpdatesCommand}"
+                                    />
+                            </Grid>
+                            <CheckBox
+                                Style="{StaticResource ToggleRow}"
+                                Content="{loc:Loc SetAutoUpdate}"
+                                IsChecked="{Binding AutoUpdateCheck, Mode=TwoWay}"
                                 />
                             <TextBlock
-                                Margin="0 6 0 10"
+                                Margin="0 12 0 6"
                                 TextWrapping="Wrap"
                                 Foreground="{DynamicResource SageMistBrush}"
                                 Text="{loc:Loc SetAboutDesc}"
                                 />
                             <WrapPanel>
                                 <Button
+                                    Style="{DynamicResource SubtleButtonStyle}"
                                     Content="{loc:Loc SetGitHub}"
-                                    Margin="0 0 8 6"
+                                    Margin="-10 0 4 0"
                                     Command="{Binding OpenRepositoryCommand}"
                                     />
                                 <Button
+                                    Style="{DynamicResource SubtleButtonStyle}"
                                     Content="{loc:Loc SetOpenData}"
-                                    Margin="0 0 8 6"
                                     Command="{Binding OpenDataFolderCommand}"
                                     />
                             </WrapPanel>

@@ -30,13 +30,17 @@ public sealed partial class MainViewModel : ObservableObject
     // 로그인 창을 띄워 두고 결과를 기다리는 프로필(새 계정 추가·다시 로그인). 자격증명이 생기면 토스트로 알리고 뺀다.
     private readonly HashSet<string> _pendingLogins = [];
 
+    // 이름을 아직 정하지 않은 새 계정(로그인이 끝나면 계정 정보로 이름을 붙인다).
+    private readonly HashSet<string> _autoName = [];
+
     private int _usageGen;
     private CancellationTokenSource? _toastCts;
 
     private static LocalizationManager L => LocalizationManager.Instance;
 
-    public MainViewModel(ProfileStore store, IDialogService dialogs, UsageService usage, SessionStore sessions, LaunchService launch, ClaudeCliService cli)
+    public MainViewModel(ProfileStore store, IDialogService dialogs, UsageService usage, SessionStore sessions, LaunchService launch, ClaudeCliService cli, UpdateCoordinator updates)
     {
+        Updates = updates;
         _store = store;
         _dialogs = dialogs;
         _usage = usage;
@@ -46,6 +50,15 @@ public sealed partial class MainViewModel : ObservableObject
         cli.Installed += version => ShowToast(L.Tr("ToastCliInstalled", version ?? ""));
         cli.Updated += version => ShowToast(L.Tr("ToastCliUpdated", version));
     }
+
+    /// <summary>앱 업데이트(목록 위 안내 띠: 새 버전이 있으면 [업데이트] [이 버전 건너뛰기]).</summary>
+    public UpdateCoordinator Updates { get; }
+
+    [RelayCommand]
+    private Task InstallUpdate() => Updates.InstallAsync();
+
+    [RelayCommand]
+    private void SkipUpdate() => Updates.SkipAvailable();
 
     /// <summary>Claude Code CLI 설치 상태(목록 위 안내 띠: 없으면 [지금 설치]).</summary>
     public ClaudeCliService Cli { get; }
@@ -103,32 +116,87 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _store.RefreshAll();
         string? selectedId = SelectedProfile?.Profile.Id;
-        Profiles.Clear();
         string? activeId = _store.Data.ActiveProfileId;
+
+        // 같은 계정의 행은 재사용하고 값만 맞춘다 — 창을 다시 볼 때마다 목록을 통째로 갈아엎으면 스크롤·열린 메뉴·
+        // 이름 편집이 끊기고 진행줄이 깜빡인다. (Load 로 프로필 객체 자체가 바뀌었으면 새 행을 만든다)
+        var existing = Profiles.ToDictionary(r => r.Profile.Id);
+        List<ProfileItemViewModel> ordered = [];
         foreach (var p in _store.Data.Profiles)
         {
             bool isActive = p.Id == activeId;
             bool hasCreds = _store.HasCredentials(p);
             var (kind, status) = ResolveStatus(hasCreds, isActive, p.NeedsRelogin);
             var (kaSummary, kaTip) = DescribeKeepAlive(p);
-            ProfileItemViewModel item = new()
-            {
-                Profile = p, Owner = this, IsActive = isActive, HasCredentials = hasCreds,
-                StatusKind = kind, Status = status, EditName = p.Name,
-                KeepAlive = p.KeepSessionAlive, KeepAliveSummary = kaSummary, KeepAliveTip = kaTip,
-            };
-            // 마지막 조회값이 있으면 즉시 보여주고, 없으면 로딩/미표시 상태로 시작
-            if (hasCreds) ApplyUsage(item, p.LastUsage, loading: p.LastUsage is null);
-            else ApplyUsage(item, null, loading: false);
-            Profiles.Add(item);
+
+            bool isNew = !(existing.TryGetValue(p.Id, out var item) && ReferenceEquals(item.Profile, p));
+            if (isNew) item = new ProfileItemViewModel { Profile = p, Owner = this };
+            item!.Sync(isActive, hasCreds, kind, status, p.KeepSessionAlive, kaSummary, kaTip);
+
+            // 마지막 조회값이 있으면 즉시 보여주고, 처음 보는 행은 로딩/미표시 상태로 시작
+            if (!hasCreds) ApplyUsage(item, null, loading: false);
+            else if (p.LastUsage is not null || isNew) ApplyUsage(item, p.LastUsage, loading: p.LastUsage is null);
+            ordered.Add(item);
         }
+
+        for (int i = Profiles.Count - 1; i >= 0; i--)
+            if (!ordered.Contains(Profiles[i])) Profiles.RemoveAt(i);
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            int at = Profiles.IndexOf(ordered[i]);
+            if (at < 0) Profiles.Insert(i, ordered[i]);
+            else if (at != i) Profiles.Move(at, i);
+        }
+
         IsEmpty = Profiles.Count == 0;
-        // 이전 선택을 유지하고, 처음 열렸으면 활성 계정을 기본 선택한다(버튼 활성 상태가 곧바로 의미를 가지게).
+        // 이전 선택을 유지하고, 처음 열렸으면 기본 계정을 선택한다.
         SelectedProfile = Profiles.FirstOrDefault(r => r.Profile.Id == selectedId) ?? Profiles.FirstOrDefault(r => r.IsActive);
 
+        UpdateHomeLogin();
         Cli.Refresh();
         AnnounceCompletedLogins();
         _ = RefreshUsageAsync(forceUsage);
+    }
+
+    /// <summary>
+    /// 이 PC 의 기본 로그인(~/.claude)이 목록에 없는 계정이면 안내 띠로 알린다 — "캡처"라는 개념을 몰라도
+    /// [목록에 추가] 한 번으로 등록되게. 사용자가 [무시]한 이메일은 다시 묻지 않는다.
+    /// </summary>
+    private void UpdateHomeLogin()
+    {
+        string? email = File.Exists(AppPaths.ClaudeCredentials) ? ClaudeConfig.FromClaudeJson(ClaudeConfig.HomeConfigPath)?.Email : null;
+        HomeLoginEmail = email;
+        HasHomeLogin = File.Exists(AppPaths.ClaudeCredentials);
+        bool listed = email is not null && _store.Data.Profiles.Any(p => string.Equals(p.Email, email, StringComparison.OrdinalIgnoreCase));
+        ShowUnlistedHomeLogin = email is not null && !listed
+            && !string.Equals(_store.Data.IgnoredHomeEmail, email, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>기본 로그인(~/.claude)의 이메일(없으면 null). 빈 목록의 [가져오기] 버튼과 안내 띠에 쓴다.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UnlistedHomeLoginText), nameof(CaptureButtonText))]
+    private string? _homeLoginEmail;
+
+    /// <summary>~/.claude 에 로그인 정보가 있는지(빈 목록에서 [가져오기]를 주 버튼으로 둘지).</summary>
+    [ObservableProperty]
+    private bool _hasHomeLogin;
+
+    /// <summary>기본 로그인이 목록에 없는 계정이라 안내 띠를 보일지.</summary>
+    [ObservableProperty]
+    private bool _showUnlistedHomeLogin;
+
+    public string UnlistedHomeLoginText => L.Tr("HomeUnlistedTitle", HomeLoginEmail ?? "");
+
+    /// <summary>빈 목록의 [가져오기] 버튼 문구("akon@… 가져오기" / 이메일을 모르면 "로그인된 계정 가져오기").</summary>
+    public string CaptureButtonText => HomeLoginEmail is { Length: > 0 } e ? L.Tr("BtnCaptureEmail", e) : L["BtnCapture"];
+
+    /// <summary>안내 띠의 [무시]: 이 이메일은 다시 묻지 않는다.</summary>
+    [RelayCommand]
+    private void IgnoreHomeLogin()
+    {
+        _store.Data.IgnoredHomeEmail = HomeLoginEmail;
+        _store.Save();
+        ShowUnlistedHomeLogin = false;
     }
 
     /// <summary>
@@ -142,6 +210,14 @@ public sealed partial class MainViewModel : ObservableObject
             if (_store.Data.Profiles.FirstOrDefault(x => x.Id == id) is not { } p) { _pendingLogins.Remove(id); continue; }
             if (!_store.HasCredentials(p)) continue;
             _pendingLogins.Remove(id);
+
+            if (_autoName.Remove(id) && p.Name == L["NewAccountName"])
+            {
+                _store.Rename(p, SuggestName(p.Email, p.OrganizationName));
+                Find(p)?.Sync(p.Id == _store.Data.ActiveProfileId, true, AccountStatus.SignedIn, L["StatusSignedIn"],
+                    p.KeepSessionAlive, DescribeKeepAlive(p).Summary, DescribeKeepAlive(p).Tip);
+                Changed?.Invoke();
+            }
 
             var duplicate = string.IsNullOrEmpty(p.Email) ? null
                 : _store.Data.Profiles.FirstOrDefault(o => o.Id != p.Id && string.Equals(o.Email, p.Email, StringComparison.OrdinalIgnoreCase));
@@ -170,7 +246,8 @@ public sealed partial class MainViewModel : ObservableObject
         int gen = ++_usageGen;
         var items = Profiles.ToList();
         string? activeId = _store.Data.ActiveProfileId;
-        IsRefreshing = true;
+        _ = ShowRefreshingLaterAsync(gen);
+        bool planChanged = false;
 
         var tasks = items.Select(async item =>
         {
@@ -194,15 +271,38 @@ public sealed partial class MainViewModel : ObservableObject
 
             p.LastUsage = result.Usage;
             ApplyUsage(item, result.Usage, loading: false);
+
+            // 함께 받은 지금의 플랜(업그레이드·다운그레이드 즉시 반영). 바뀌었으면 저장하고 트레이·상태줄도 새 이름으로.
+            if (result.Plan is { } plan && _store.ApplyLivePlan(p, plan))
+            {
+                planChanged = true;
+                item.Sync(item.IsActive, item.HasCredentials, item.StatusKind, item.Status, item.KeepAlive, item.KeepAliveSummary, item.KeepAliveTip);
+            }
         });
 
+        _usageDone = false;
         try { await Task.WhenAll(tasks); } catch { /* 개별 실패는 "—"로 처리됨 */ }
+        if (planChanged)
+        {
+            _store.Save();
+            Changed?.Invoke();
+        }
         if (gen == _usageGen)
         {
+            _usageDone = true;
             IsRefreshing = false;
             UsageUpdated?.Invoke();
         }
     }
+
+    /// <summary>조회가 0.3초 넘게 걸릴 때만 진행줄을 보인다(캐시로 바로 끝나는 새로고침마다 깜빡이지 않게).</summary>
+    private async Task ShowRefreshingLaterAsync(int gen)
+    {
+        await Task.Delay(300);
+        if (gen == _usageGen && !_usageDone) IsRefreshing = true;
+    }
+
+    private bool _usageDone;
 
     /// <summary>사용량 결과를 행 표시로 옮긴다. 주간 소진 시 0% + 주간 리셋, 세션 창이 없는 플랜은 주간 값을 주 표시로.</summary>
     private static void ApplyUsage(ProfileItemViewModel item, SessionUsage? u, bool loading)
@@ -237,19 +337,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void SavePlacement() => _store.Save();
 
-    /// <summary>세션 자동 유지 토글(체크박스)을 프로필에 반영하고 저장한다. 감시자는 다음 틱에 새 값을 본다.</summary>
-    [RelayCommand]
-    private void ToggleKeepAlive(ProfileItemViewModel? item)
-    {
-        if (item is null) return;
-        item.Profile.KeepSessionAlive = item.KeepAlive;
-        _store.Save();
-    }
-
-    /// <summary>
-    /// 세션 유지 방식(항상 / 시간표) 설정 다이얼로그. 확인하면 저장하고 토글도 켠다
-    /// (방식을 정했다는 건 쓰겠다는 뜻이므로 체크까지 따로 하게 하지 않는다). 감시자는 다음 틱에 새 값을 본다.
-    /// </summary>
+    /// <summary>세션 자동 유지 방식(끄기 / 항상 / 시간표) 다이얼로그. 목록의 알약을 누르면 열린다. 감시자는 다음 틱에 새 값을 본다.</summary>
     [RelayCommand]
     private void KeepAliveSettings(ProfileItemViewModel? item)
     {
@@ -257,8 +345,8 @@ public sealed partial class MainViewModel : ObservableObject
         var p = item.Profile;
         if (_dialogs.ShowKeepAliveSettings(p) is not { } result) return; // 취소
 
-        p.KeepAliveSchedule = result.Schedule;
-        p.KeepSessionAlive = true;
+        p.KeepSessionAlive = result.Enabled;
+        if (result.Enabled) p.KeepAliveSchedule = result.Schedule; // 끌 때는 시간표를 남겨 다시 켤 때 그대로
         _store.Save();
         ReloadFromStore();
     }
@@ -269,10 +357,11 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     private static (string Summary, string Tip) DescribeKeepAlive(Profile p)
     {
+        if (!p.KeepSessionAlive) return (L["KeepAliveOff"], L["KaTipOff"]);
         if (p.KeepAliveSchedule is not { } s) return (L["KeepAliveAlways"], L["KaTipAlways"]);
 
         var n = s.Normalized();
-        string summary = $"{KeepAliveScheduler.FormatTime(n.FirstResetAt)} ×{n.WindowsPerDay}";
+        string summary = L.Tr("KeepAliveScheduleSummary", KeepAliveScheduler.FormatTime(n.FirstResetAt), n.WindowsPerDay);
         string tip = L.Tr("KaTipSchedule",
             KeepAliveScheduler.FormatTime(KeepAliveScheduler.FirstStartOf(n)),
             KeepAliveScheduler.FormatResetTimes(n),
@@ -301,13 +390,17 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>명령 인자(행 메뉴) 또는 현재 선택(버튼) 중 대상을 정한다.</summary>
     private ProfileItemViewModel? Target(ProfileItemViewModel? item) => item ?? SelectedProfile;
 
+    /// <summary>
+    /// 이 PC 의 기본 로그인(~/.claude)을 목록에 가져온다. 이름은 묻지 않고 계정 정보로 정한다(나중에 F2로 바꾼다) —
+    /// 모달 하나를 줄이고, 무엇을 가져왔는지는 토스트로 알린다.
+    /// </summary>
     [RelayCommand]
     private void Capture()
     {
         if (!File.Exists(AppPaths.ClaudeCredentials))
         {
-            // 캡처할 로그인이 없다 → 새 계정 추가(격리 로그인)로 바로 이어갈지 묻는다(CLI 가 없으면 그 흐름이 설치부터 한다).
-            if (_dialogs.Confirm(L["MsgCaptureTitle"], L["MsgCaptureNoLoginAsk"])) _ = AddNewAsync();
+            // 가져올 로그인이 없다 → 새 계정 추가(격리 로그인)로 바로 이어간다(CLI 가 없으면 그 흐름이 설치부터 한다).
+            _ = AddNewAsync();
             return;
         }
 
@@ -315,30 +408,44 @@ public sealed partial class MainViewModel : ObservableObject
 
         // 같은 계정(이메일)이 이미 등록돼 있으면 중복 추가하지 않는다.
         if (acct?.Email is { Length: > 0 } email
-            && _store.Data.Profiles.Any(p => string.Equals(p.Email, email, StringComparison.OrdinalIgnoreCase)))
+            && _store.Data.Profiles.FirstOrDefault(p => string.Equals(p.Email, email, StringComparison.OrdinalIgnoreCase)) is { } dup)
         {
-            _dialogs.ShowInfo(L["MsgCaptureTitle"], L.Tr("MsgCaptureDuplicate", email));
+            ShowToast(L.Tr("MsgCaptureDuplicate", email, dup.Name), ToastKind.Info);
             return;
         }
 
-        string suggest = acct?.DisplayName is { Length: > 0 } dn ? dn
-            : acct?.Email is { Length: > 0 } em ? em
-            : L.Tr("DefaultAccountName", _store.Data.Profiles.Count + 1);
-        string msg = string.IsNullOrEmpty(acct?.Email)
-            ? L["MsgCaptureNamePrompt"]
-            : L.Tr("MsgCaptureNamePromptEmail", acct.Email);
-
-        string? name = _dialogs.ShowInput(L["MsgCaptureTitle"], msg, suggest);
-        if (string.IsNullOrWhiteSpace(name)) return;
-
         try
         {
-            _store.CaptureCurrent(name);
+            var p = _store.CaptureCurrent(SuggestName(acct?.Email, acct?.OrganizationName));
             ReloadFromStore();
             Changed?.Invoke();
-            ShowToast(L.Tr("ToastCaptured", name));
+            ShowToast(L.Tr("ToastCaptured", p.Name), ToastKind.Success, L["CtxRename"], new RelayCommand(() => BeginRename(Find(p))));
         }
         catch (Exception ex) { _dialogs.ShowError(ex.Message); }
+    }
+
+    /// <summary>
+    /// 계정 이름 제안: 회사·팀 조직명이 있으면 그것, 아니면 이메일의 @ 앞부분. 둘 다 모르면 "계정 N".
+    /// 개인 계정의 조직명("…'s Organization")은 이름으로 쓰기 어색해 건너뛴다.
+    /// </summary>
+    private string SuggestName(string? email, string? organization)
+    {
+        if (organization is { Length: > 0 } org && !org.EndsWith("'s Organization", StringComparison.OrdinalIgnoreCase)
+            && !org.Contains('@'))
+            return org;
+        if (email is { Length: > 0 } && email.IndexOf('@') is > 0 and var at) return email[..at];
+        return L.Tr("DefaultAccountName", _store.Data.Profiles.Count + 1);
+    }
+
+    private ProfileItemViewModel? Find(Profile p) => Profiles.FirstOrDefault(r => r.Profile.Id == p.Id);
+
+    /// <summary>행 이름 칸을 편집 모드로("이름 바꾸기" 메뉴·토스트). F2 는 ListView 동작이 직접 처리한다.</summary>
+    [RelayCommand]
+    private void BeginRename(ProfileItemViewModel? item)
+    {
+        if (Target(item) is not { } row) return;
+        SelectedProfile = row;
+        row.IsRenameRequested = true;
     }
 
     /// <summary>
@@ -348,12 +455,11 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private async Task AddNewAsync()
     {
-        if (!await Cli.EnsureInstalledAsync()) return; // 이름부터 묻고 나서 설치를 거절하면 빈 프로필만 남는다
+        if (!await Cli.EnsureInstalledAsync()) return;
 
-        string? name = _dialogs.ShowInput(L["MsgAddTitle"], L["MsgAddNamePrompt"], L.Tr("DefaultAccountName", _store.Data.Profiles.Count + 1));
-        if (string.IsNullOrWhiteSpace(name)) return;
-
-        var p = _store.CreateForLogin(name);
+        // 이름은 묻지 않는다 — 로그인이 끝나면 계정 정보(조직명·이메일)로 정하고, 그 전까지는 "새 계정"으로 보인다.
+        var p = _store.CreateForLogin(L["NewAccountName"]);
+        _autoName.Add(p.Id);
         try
         {
             // 평범한 claude 대신 `claude auth login` 으로 띄운다 — 로그인 화면이 곧바로 열린다.
@@ -375,7 +481,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (Target(item)?.Profile is not { } p) return;
         if (!await Cli.EnsureInstalledAsync()) return; // 자격증명을 비우기 전에 확인(설치를 거절하면 아무것도 바뀌지 않게)
-        if (!_dialogs.Confirm(L["MsgReloginTitle"], L.Tr("MsgReloginConfirm", p.Name))) return;
+        if (!_dialogs.Confirm(L["MsgReloginTitle"], L.Tr("MsgReloginConfirm", p.Name), L["StatusReloginAction"])) return;
 
         try
         {
@@ -401,14 +507,20 @@ public sealed partial class MainViewModel : ObservableObject
         if (!_store.HasCredentials(p)) { _dialogs.ShowInfo(L["MsgSwitchTitle"], L["MsgSwitchNeedLogin"]); return false; }
         if (p.Id == _store.Data.ActiveProfileId) { _dialogs.ShowInfo(L["MsgSwitchTitle"], L["MsgSwitchAlready"]); return false; }
 
-        if (IsClaudeRunning() && !_dialogs.Confirm(L["WarnTitle"], L["RunningSwitchWarn"])) return false;
-
+        // 묻지 않고 바로 바꾸고, 되돌리기를 준다(전환은 언제든 되돌릴 수 있는 동작이다).
+        // 이미 떠 있는 기본 claude 창은 시작할 때의 계정을 계속 쓰므로, 그런 창이 있으면 그 사실을 함께 알린다.
+        var previous = _store.Active;
+        bool running = IsClaudeRunning();
         try
         {
             _store.SwitchTo(p);
             ReloadFromStore();
             Changed?.Invoke();
-            ShowToast(L.Tr("ToastSwitched", p.Name));
+            string text = L.Tr(running ? "ToastSwitchedRunning" : "ToastSwitched", p.Name);
+            if (previous is not null && previous.Id != p.Id && _store.HasCredentials(previous))
+                ShowToast(text, running ? ToastKind.Info : ToastKind.Success, L["ToastUndo"], new RelayCommand(() => DoSwitch(previous)));
+            else
+                ShowToast(text, running ? ToastKind.Info : ToastKind.Success);
             return true;
         }
         catch (Exception ex)
@@ -428,6 +540,30 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (!_store.HasCredentials(p)) { _dialogs.ShowInfo(L["MsgLaunchTitle"], L["MsgLaunchNeedLogin"]); return; }
         try { await _launch.LaunchNewWindowAsync(p); }
+        catch (Exception ex) { _dialogs.ShowError(ex.Message); }
+    }
+
+    /// <summary>
+    /// [새 창 ▾] 메뉴를 채운다: 최근 작업 폴더(있는 것만) + "다른 폴더 선택…". 폴더를 고르면 묻지 않고 바로 그 폴더에서 띄운다
+    /// — 매번 폴더 선택 창을 거치지 않게.
+    /// </summary>
+    public void FillLaunchMenu(ProfileItemViewModel item)
+    {
+        var p = item.Profile;
+        item.LaunchMenu.Clear();
+        foreach (string dir in _launch.RecentFolders())
+            item.LaunchMenu.Add(SessionMenuEntry.ForFolder(dir, new AsyncRelayCommand(() => LaunchInFolderAsync(p, dir))));
+        item.LaunchMenu.Add(SessionMenuEntry.Action(L["CtxLaunchPick"], new AsyncRelayCommand(() => DoLaunchAsync(p))));
+    }
+
+    /// <summary>지정 폴더에서 이 계정으로 새 창을 띄운다(최근 폴더 메뉴·트레이).</summary>
+    public async Task LaunchInFolderAsync(Profile p, string folder)
+    {
+        if (!_store.HasCredentials(p)) { _dialogs.ShowInfo(L["MsgLaunchTitle"], L["MsgLaunchNeedLogin"]); return; }
+        try
+        {
+            if (await _launch.LaunchNewWindowAsync(p, folder)) ShowToast(L.Tr("ToastLaunched", p.Name, Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder));
+        }
         catch (Exception ex) { _dialogs.ShowError(ex.Message); }
     }
 
@@ -453,17 +589,27 @@ public sealed partial class MainViewModel : ObservableObject
 
     private bool CanDelete(ProfileItemViewModel? item) => Target(item) is not null;
 
-    /// <summary>각 행의 X 버튼/메뉴에서 호출. 인자가 없으면 선택된 행을 삭제한다.</summary>
+    /// <summary>행 메뉴·Delete 키에서 호출. 인자가 없으면 선택된 행을 삭제한다(토스트의 [되돌리기]로 복원).</summary>
     [RelayCommand(CanExecute = nameof(CanDelete))]
     private void DeleteProfile(ProfileItemViewModel? item)
     {
         if (Target(item)?.Profile is not { } p) return;
-        if (!_dialogs.Confirm(L["MsgDeleteTitle"], L.Tr("MsgDeleteConfirm", p.Name))) return;
 
-        _store.Delete(p);
+        // 묻지 않고 지우되 되돌릴 수 있다: 폴더(로그인 정보·대화 기록)는 backups\deleted 로 옮겨 30일 보관한다.
+        var deleted = _store.Delete(p);
         ReloadFromStore();
         Changed?.Invoke();
-        ShowToast(L.Tr("ToastDeleted", p.Name));
+        ShowToast(L.Tr("ToastDeleted", p.Name), ToastKind.Info, L["ToastUndo"], new RelayCommand(() =>
+        {
+            try
+            {
+                _store.Restore(deleted);
+                ReloadFromStore();
+                Changed?.Invoke();
+                ShowToast(L.Tr("ToastRestored", p.Name));
+            }
+            catch (Exception ex) { _dialogs.ShowError(ex.Message); }
+        }));
     }
 
     [RelayCommand]
@@ -560,9 +706,9 @@ public sealed partial class MainViewModel : ObservableObject
         catch (OperationCanceledException) { /* 새 토스트로 교체됨 */ }
     }
 
-    internal static bool IsClaudeRunning()
-    {
-        try { return Process.GetProcessesByName("claude").Length > 0; }
-        catch { return false; }
-    }
+    /// <summary>
+    /// 기본 로그인(~/.claude)을 쓰는 claude 가 떠 있는지. 격리 창(새 창)·세션 유지 한마디는 다른 설정 폴더를 쓰므로 세지 않는다
+    /// — 예전처럼 claude.exe 를 모두 세면 거의 매번 "실행 중인 claude 가 있다"가 떠 경고가 의미를 잃었다.
+    /// </summary>
+    internal static bool IsClaudeRunning() => ClaudeSessions.LiveCount(AppPaths.ClaudeHome) > 0;
 }

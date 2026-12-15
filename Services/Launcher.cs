@@ -9,7 +9,7 @@ namespace ClaudeAccountSwitcher.Services;
 /// 프로필의 격리 설정(CLAUDE_CONFIG_DIR)으로 새 터미널에서 claude를 실행한다.
 /// 셸(PowerShell/cmd) · --dangerously-skip-permissions 부여 여부 · 관리자 권한 승격을 선택할 수 있다.
 /// </summary>
-public static class Launcher
+public static partial class Launcher
 {
     /// <summary>
     /// 세션 자동 유지가 headless 로 보내는 한마디. 이 프롬프트로 시작된 sdk 트랜스크립트는 세션 브라우저에서 숨긴다
@@ -17,7 +17,12 @@ public static class Launcher
     /// </summary>
     public const string KeepAlivePrompt = "hi";
 
-    public static void LaunchInProfile(Profile p, string? workingDir, ShellKind shell, bool skipPermissions, bool statusLine, string? resumeSessionId = null, bool runAsAdmin = false)
+    /// <param name="allowAccountSwitch">
+    /// 다른 계정에서 시작된 대화를 이어할 때 true. Claude Code 2.1.341+ 는 대화마다 시작한 계정(session-owner)을 적어 두고,
+    /// 다른 계정으로 이어하면 확인을 받거나(대화형) 멈춘다(-p). 앱이 이미 확인을 받았으므로 <c>--allow-account-switch</c> 로
+    /// 같은 대화를 그대로 잇는다(지원하지 않는 버전이면 붙이지 않는다).
+    /// </param>
+    public static void LaunchInProfile(Profile p, string? workingDir, ShellKind shell, bool skipPermissions, bool statusLine, string? resumeSessionId = null, bool runAsAdmin = false, bool allowAccountSwitch = false)
     {
         Directory.CreateDirectory(p.ConfigDir);
         // 이 계정으로 띄운 claude 하단의 계정 상태줄: 설정이 켜져 있으면 설치/갱신, 꺼져 있으면 우리 것 제거.
@@ -26,7 +31,11 @@ public static class Launcher
         string cwd = workingDir is not null && Directory.Exists(workingDir) ? workingDir : AppPaths.UserHome;
         string command = skipPermissions ? "claude --dangerously-skip-permissions" : "claude";
         // 특정 세션 이어하기(--resume <id>): 세션 파일은 호출 측에서 이 프로필 폴더로 복사해 둔다.
-        if (!string.IsNullOrEmpty(resumeSessionId)) command += " --resume " + resumeSessionId;
+        if (!string.IsNullOrEmpty(resumeSessionId))
+        {
+            command += " --resume " + resumeSessionId;
+            if (allowAccountSwitch) command += " --allow-account-switch";
+        }
 
         Start(p, cwd, shell, command, "Claude: " + p.Name, runAsAdmin);
     }
@@ -40,8 +49,15 @@ public static class Launcher
     public static void LaunchLogin(Profile p, ShellKind shell)
     {
         Directory.CreateDirectory(p.ConfigDir);
-        Start(p, AppPaths.UserHome, shell, "claude auth login", "Claude login: " + p.Name, runAsAdmin: false);
+        // 다시 로그인이면 원래 이메일을 미리 채워 다른 계정으로 잘못 로그인하는 일을 막는다(--email, 로그인 화면에서 바꿀 수 있다).
+        string command = "claude auth login";
+        if (p.Email is { Length: > 0 } email && EmailRegex().IsMatch(email)) command += " --email " + email;
+        Start(p, AppPaths.UserHome, shell, command, "Claude login: " + p.Name, runAsAdmin: false);
     }
+
+    // 셸 명령줄에 그대로 들어가므로 따옴표·공백·셸 메타문자가 없는 평범한 주소만 넘긴다.
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+$")]
+    private static partial System.Text.RegularExpressions.Regex EmailRegex();
 
     /// <summary>
     /// 격리 설정(CLAUDE_CONFIG_DIR)을 건 새 셸 창에서 명령을 실행한다.
@@ -106,7 +122,10 @@ public static class Launcher
         try
         {
             // 창 없이(CreateNoWindow) 사용자 홈에서(이미 신뢰된 폴더라 폴더 신뢰 프롬프트가 끼어들지 않는다).
-            var psi = ClaudeCli.StartInfo(claude, $"-p \"{KeepAlivePrompt}\"");
+            // --no-session-persistence: 대화 기록을 남기지 않는다(예전엔 한마디마다 작은 기록이 쌓였다).
+            // --safe-mode: 훅·플러그인·MCP 를 띄우지 않는다(로그인은 그대로). --model haiku: 모델별 주간 한도를 아낀다.
+            // (--bare 는 claude.ai 로그인을 쓰지 않아 안 된다.)
+            var psi = ClaudeCli.StartInfo(claude, $"-p --no-session-persistence --safe-mode --model haiku \"{KeepAlivePrompt}\"");
 
             // 라이브(~/.claude) 자격증명을 쓸 때만 오버라이드하지 않는다(앱 자체가 격리 폴더를 물려받았어도 지운다).
             if (useHome) psi.Environment.Remove("CLAUDE_CONFIG_DIR");

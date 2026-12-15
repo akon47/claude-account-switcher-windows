@@ -11,12 +11,24 @@
                    WindowStartupLocation="CenterOwner"
                    Style="{DynamicResource ThemedWindowStyle}"
                    b:DialogResultBehavior.Result="{Binding DialogResult}">
-    <StackPanel Margin="20">
+    <StackPanel Margin="22,20">
         <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,0,0,10"
                    Foreground="{DynamicResource WhiteBrush}" />
         <TextBox FontSize="14"
                  b:FocusOnLoadBehavior.IsEnabled="True"
                  Text="{Binding Input, UpdateSourceTrigger=PropertyChanged}" />
+        <TextBlock Text="{Binding Hint}" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SageMistBrush}">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Hint}" Value="">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
             <Button Content="{loc:Loc DlgOk}" Width="84" Height="30" IsDefault="True" Command="{Binding AcceptCommand}"
                     Margin="0,0,8,0" Style="{DynamicResource AccentButtonStyle}" />

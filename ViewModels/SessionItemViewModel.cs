@@ -57,6 +57,13 @@ public sealed class SessionItemViewModel
 
     private const int ExpiringSoonDays = 7;
 
+    /// <summary>검색어 한 낱말이 이름·프로젝트·미리보기·작업 폴더 중 어디든 들어 있는지(대소문자 무시).</summary>
+    public bool Matches(string word) =>
+        Name.Contains(word, StringComparison.CurrentCultureIgnoreCase)
+        || Project.Contains(word, StringComparison.CurrentCultureIgnoreCase)
+        || Preview.Contains(word, StringComparison.CurrentCultureIgnoreCase)
+        || Cwd.Contains(word, StringComparison.CurrentCultureIgnoreCase);
+
     public static string ProjectNameOf(SessionEntry e) =>
         string.IsNullOrEmpty(e.Cwd)
             ? e.ProjectFolder

@@ -232,7 +232,7 @@ public sealed partial class ClaudeCliService : ObservableObject
         if (_installTask is { IsCompleted: false } running) return await running;
         if (await RefreshAsync()) return true;
         if (_installTask is { IsCompleted: false } started) return await started; // 확인하는 사이 설치가 시작됐다
-        if (!_dialogs.Confirm(L["CliMissingTitle"], L["CliMissingAsk"])) return false;
+        if (!_dialogs.Confirm(L["CliMissingTitle"], L["CliMissingAsk"], L["CliBannerInstall"], L["UpdLater"])) return false;
         return await InstallAsync();
     }
 

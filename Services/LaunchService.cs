@@ -41,6 +41,27 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         return true;
     }
 
+    private const int MaxRecentFolders = 8;
+
+    /// <summary><c>--allow-account-switch</c> 를 알아듣는 첫 버전.</summary>
+    private static readonly Version AccountSwitchMinVersion = new(2, 1, 341);
+
+    /// <summary>최근 작업 폴더(최근 순, 지금 있는 폴더만). 예전 버전의 마지막 폴더(LastWorkingDir)도 포함한다.</summary>
+    public IReadOnlyList<string> RecentFolders()
+    {
+        IEnumerable<string> all = store.Data.RecentWorkingDirs;
+        if (store.Data.LastWorkingDir is { } last) all = all.Append(last);
+        return all.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists).Take(MaxRecentFolders).ToList();
+    }
+
+    private void RememberFolder(string dir)
+    {
+        var list = store.Data.RecentWorkingDirs;
+        list.RemoveAll(d => string.Equals(d, dir, StringComparison.OrdinalIgnoreCase));
+        list.Insert(0, dir);
+        if (list.Count > MaxRecentFolders) list.RemoveRange(MaxRecentFolders, list.Count - MaxRecentFolders);
+    }
+
     /// <summary>작업 폴더를 묻고 이 계정으로 새 창을 띄운다. 어느 단계에서든 취소하면 false.</summary>
     public async Task<bool> LaunchNewWindowAsync(Profile p)
     {
@@ -60,6 +81,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         EnsureRetention(p);
         Launcher.LaunchInProfile(p, workingDir, store.Data.Shell, skip, store.Data.StatusLine, runAsAdmin: store.Data.RunAsAdmin);
         store.Data.LastWorkingDir = workingDir;
+        RememberFolder(workingDir);
         p.LastUsed = DateTime.Now;
         store.Save();
         return true;
@@ -80,7 +102,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
 
         // 다른 계정으로 이어하면 이후 대화는 대상 계정 사본에 쌓인다(원본 보존). 한 번 확인.
         bool crossAccount = dest.Id != entry.ProfileId;
-        if (crossAccount && !dialogs.Confirm(L["SessResumeTitle"], L.Tr("SessResumeConfirm", entry.ProfileName, dest.Name)))
+        if (crossAccount && !dialogs.Confirm(L["SessResumeTitle"], L.Tr("SessResumeConfirm", entry.ProfileName, dest.Name), L["SessResume"]))
             return false;
 
         if (ResolveSkipPermissions(dest.Name) is not { } skip) return false;
@@ -89,9 +111,14 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         // 대상에 같은 세션의 사본이 이미 있고 양쪽이 갈라졌을 때만 물어본다(한쪽만 진행됐으면 자동으로 최신 쪽).
         string id = sessions.ImportInto(entry, dest, projectFolder,
             c => dialogs.Confirm(L["SessResumeTitle"],
-                L.Tr("SessReplaceAsk", dest.Name, c.SourceModified.ToString("g"), c.DestModified.ToString("g"))));
+                L.Tr("SessReplaceAsk", dest.Name, c.SourceModified.ToString("g"), c.DestModified.ToString("g")),
+                L["SessReplaceUseSelected"], L.Tr("SessReplaceKeep", dest.Name)));
         EnsureRetention(dest);
-        Launcher.LaunchInProfile(dest, cwd, store.Data.Shell, skip, store.Data.StatusLine, resumeSessionId: id, runAsAdmin: store.Data.RunAsAdmin);
+        // 대화는 시작한 계정을 기억한다(2.1.341+). 다른 계정에서 온 대화면 claude 가 다시 묻거나 멈추므로, 앱에서 이미 확인받은
+        // 이어하기에는 "지금 계정으로 계속"을 붙인다. 예전에 복사해 온 대화일 수도 있어 같은 계정이어도 붙인다(해가 없다).
+        bool allowSwitch = ClaudeCli.ParseVersion(cli.Version) is { } v && v >= AccountSwitchMinVersion;
+        Launcher.LaunchInProfile(dest, cwd, store.Data.Shell, skip, store.Data.StatusLine, resumeSessionId: id, runAsAdmin: store.Data.RunAsAdmin,
+            allowAccountSwitch: allowSwitch);
         dest.LastUsed = DateTime.Now;
         store.Save();
         return true;
@@ -112,7 +139,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         if (entry.BundleWorkdirPath is { Length: > 0 } bundled && Directory.Exists(bundled))
         {
             string folderName = FolderNameOf(entry.Cwd);
-            if (dialogs.Confirm(L["SessResumeTitle"], L.Tr("SessRestoreFolderAsk", folderName)))
+            if (dialogs.Confirm(L["SessResumeTitle"], L.Tr("SessRestoreFolderAsk", folderName), L["SessRestoreOk"], L["SessRestoreOther"]))
             {
                 string? parent = dialogs.PickFolder(L["SessRestoreParentTitle"], AppPaths.UserHome);
                 if (string.IsNullOrEmpty(parent)) return null;
@@ -127,7 +154,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
 
         // (B) 폴더가 안 담겼거나 복원을 원치 않음 → 이어할 폴더를 직접 고르게 안내.
         string shown = string.IsNullOrEmpty(entry.Cwd) ? "?" : entry.Cwd;
-        if (!dialogs.Confirm(L["SessResumeTitle"], L.Tr("SessPickFolderAsk", shown))) return null;
+        if (!dialogs.Confirm(L["SessResumeTitle"], L.Tr("SessPickFolderAsk", shown), L["SessPickFolderOk"])) return null;
 
         string? folder = dialogs.PickFolder(L["SessPickFolderTitle"], AppPaths.UserHome);
         return string.IsNullOrEmpty(folder) ? null : (folder, ProjectFolderEncoder.Encode(folder));

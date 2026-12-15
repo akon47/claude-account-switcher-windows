@@ -13,13 +13,21 @@ namespace ClaudeAccountSwitcher.Services;
 /// </summary>
 public sealed class DialogService(IServiceProvider services) : IDialogService
 {
-    public string? ShowInput(string title, string message, string defaultValue = "")
+    public string? ShowInput(string title, string message, string defaultValue = "", string hint = "")
     {
-        InputDialogViewModel vm = new() { Title = title, Message = message, Input = defaultValue };
+        InputDialogViewModel vm = new() { Title = title, Message = message, Input = defaultValue, Hint = hint };
         return Show(new InputDialog { DataContext = vm }) ? vm.Input.Trim() : null;
     }
 
-    public bool Confirm(string title, string message) => ShowMessage(title, message, MessageDialogKind.Question);
+    public bool Confirm(string title, string message, string? okText = null, string? cancelText = null, bool danger = false) =>
+        Show(new MessageDialog
+        {
+            DataContext = new MessageDialogViewModel
+            {
+                Title = title, Message = message, Kind = MessageDialogKind.Question,
+                OkTextOverride = okText, CancelTextOverride = cancelText, IsDanger = danger,
+            },
+        });
 
     public void ShowInfo(string title, string message) => ShowMessage(title, message, MessageDialogKind.Info);
 
@@ -37,8 +45,8 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
     public KeepAliveSettingsResult? ShowKeepAliveSettings(Profile profile)
     {
         KeepAliveDialogViewModel vm = new() { ProfileName = profile.Name };
-        vm.LoadFrom(profile.KeepAliveSchedule);
-        return Show(new KeepAliveDialog { DataContext = vm }) ? new KeepAliveSettingsResult(vm.Result) : null;
+        vm.LoadFrom(profile.KeepSessionAlive, profile.KeepAliveSchedule);
+        return Show(new KeepAliveDialog { DataContext = vm }) ? new KeepAliveSettingsResult(vm.Result.Enabled, vm.Result.Schedule) : null;
     }
 
     public void ShowSessionBrowser() =>

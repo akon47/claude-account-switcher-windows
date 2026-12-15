@@ -31,6 +31,38 @@ public sealed class EditableTextBlock : Control
     public static readonly DependencyProperty AcceptCommandParameterProperty = DependencyProperty.Register(
         nameof(AcceptCommandParameter), typeof(object), typeof(EditableTextBlock), new PropertyMetadata(null));
 
+    /// <summary>더블클릭으로 편집을 시작할지(기본 true). 관리 창 목록은 행 더블클릭이 전환이라 끄고 F2·메뉴로만 편집한다.</summary>
+    public static readonly DependencyProperty EditOnDoubleClickProperty = DependencyProperty.Register(
+        nameof(EditOnDoubleClick), typeof(bool), typeof(EditableTextBlock), new PropertyMetadata(true));
+
+    /// <summary>true 가 되면 편집을 시작하고 스스로 false 로 되돌린다(VM 의 "이름 바꾸기" 메뉴가 켠다).</summary>
+    public static readonly DependencyProperty IsEditRequestedProperty = DependencyProperty.Register(
+        nameof(IsEditRequested), typeof(bool), typeof(EditableTextBlock),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, OnIsEditRequestedChanged));
+
+    public bool EditOnDoubleClick
+    {
+        get => (bool)GetValue(EditOnDoubleClickProperty);
+        set => SetValue(EditOnDoubleClickProperty, value);
+    }
+
+    public bool IsEditRequested
+    {
+        get => (bool)GetValue(IsEditRequestedProperty);
+        set => SetValue(IsEditRequestedProperty, value);
+    }
+
+    private static void OnIsEditRequestedChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not EditableTextBlock etb || e.NewValue is not true) return;
+        // 메뉴가 닫히며 포커스가 돌아온 뒤에 편집을 시작해야 TextBox 가 포커스를 잃고 곧바로 확정되지 않는다.
+        etb.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            etb.BeginEdit();
+            etb.SetCurrentValue(IsEditRequestedProperty, false);
+        });
+    }
+
     private TextBox? _textBox;
     private string? _originalText;
 
@@ -82,7 +114,7 @@ public sealed class EditableTextBlock : Control
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        if (e.ClickCount == 2 && !IsEditing)
+        if (e.ClickCount == 2 && !IsEditing && EditOnDoubleClick)
         {
             e.Handled = true;
             BeginEdit();

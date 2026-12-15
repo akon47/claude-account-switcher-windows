@@ -42,6 +42,11 @@
                                  Visibility="Hidden" />
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <!-- 더블클릭 편집을 끈 곳(관리 창 목록)에서는 "더블클릭해 이름 바꾸기" 손 모양·툴팁을 보이지 않는다 -->
+                        <Trigger Property="EditOnDoubleClick" Value="False">
+                            <Setter TargetName="PART_TextBlock" Property="Cursor" Value="{x:Null}" />
+                            <Setter TargetName="PART_TextBlock" Property="ToolTip" Value="{x:Null}" />
+                        </Trigger>
                         <Trigger Property="IsEditing" Value="True">
                             <Setter TargetName="PART_TextBlock" Property="Visibility" Value="Hidden" />
                             <Setter TargetName="PART_TextBox" Property="Visibility" Value="Visible" />

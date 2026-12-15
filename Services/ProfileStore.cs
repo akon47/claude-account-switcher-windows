@@ -1,8 +1,12 @@
 using System.IO;
 using System.Text.Json;
+using ClaudeAccountSwitcher.Localization;
 using ClaudeAccountSwitcher.Models;
 
 namespace ClaudeAccountSwitcher.Services;
+
+/// <summary>지운 계정(되돌리기용): 목록 자리·기본 계정 여부와, 폴더를 옮겨 둔 곳(옮기지 못했으면 null).</summary>
+public sealed record DeletedProfile(Profile Profile, int Index, bool WasActive, string? ArchivedDir);
 
 /// <summary>프로필 저장소 + 핵심 동작(캡처/전환/삭제). UI 에 의존하지 않는다.</summary>
 public sealed class ProfileStore
@@ -101,7 +105,14 @@ public sealed class ProfileStore
         {
             p.SubscriptionType = meta.SubscriptionType;
             p.RateLimitTier = meta.RateLimitTier;
+            p.LoginExpiresAt = meta.LoginExpiresAt;
         }
+        else p.LoginExpiresAt = null;
+
+        // 기본 계정이면 ~/.claude 의 로그인이 더 나중에 끝날 수 있다(그쪽에서 다시 로그인한 경우) → 둘 중 늦은 쪽.
+        if (p.Id == Data.ActiveProfileId && HomeBelongsTo(p) && CredentialsReader.Read(AppPaths.ClaudeCredentials)?.LoginExpiresAt is { } home
+            && (p.LoginExpiresAt is null || home > p.LoginExpiresAt))
+            p.LoginExpiresAt = home;
 
         // 계정 정보: 격리 로그인 폴더의 .claude.json 우선, 없으면 저장해 둔 oauthAccount.json
         StoreAccount(p, ClaudeConfig.FromClaudeJson(p.ClaudeJsonPath) ?? ClaudeConfig.FromObjectFile(p.OAuthAccountPath));
@@ -114,13 +125,38 @@ public sealed class ProfileStore
         p.Email = info.Email;
         p.DisplayName = info.DisplayName;
         p.OrganizationName = info.OrganizationName;
-        p.PlanDisplayName = info.PlanDisplayName;
+        // 플랜은 더 최근에 서버에서 받은 쪽을 쓴다(앱이 직접 조회한 값이 claude 의 캐시보다 새로우면 덮지 않는다).
+        if (info.OrganizationType is { Length: > 0 } && (p.PlanCheckedAt is null || info.FetchedAt > p.PlanCheckedAt))
+        {
+            p.PlanType = info.OrganizationType;
+            p.PlanTier = info.OrganizationRateLimitTier;
+            p.PlanDisplayName = info.PlanDisplayName;
+            p.PlanCheckedAt = info.FetchedAt ?? DateTime.MinValue;
+        }
+        else if (p.PlanType is null)
+        {
+            p.PlanDisplayName = info.PlanDisplayName;
+        }
         try
         {
             if (File.Exists(p.OAuthAccountPath) && File.ReadAllText(p.OAuthAccountPath) == info.Raw) return;
             File.WriteAllText(p.OAuthAccountPath, info.Raw);
         }
         catch { /* best effort */ }
+    }
+
+    /// <summary>
+    /// 앱이 서버(oauth/profile)에서 방금 받은 플랜을 반영한다. 표시 라벨이 바뀌었으면 true(저장·화면 갱신이 필요하다).
+    /// </summary>
+    public bool ApplyLivePlan(Profile p, PlanInfo plan)
+    {
+        if (string.IsNullOrEmpty(plan.OrganizationType)) return false;
+        string before = p.PlanLabel;
+        p.PlanType = plan.OrganizationType;
+        p.PlanTier = plan.RateLimitTier;
+        p.PlanDisplayName = plan.DisplayName;
+        p.PlanCheckedAt = DateTime.UtcNow;
+        return p.PlanLabel != before;
     }
 
     public void RefreshAll()
@@ -133,8 +169,7 @@ public sealed class ProfileStore
     {
         if (!File.Exists(AppPaths.ClaudeCredentials))
         {
-            throw new InvalidOperationException(
-                "현재 로그인된 Claude 계정이 없습니다. 먼저 터미널에서 'claude'로 로그인하세요.");
+            throw new InvalidOperationException(LocalizationManager.Instance["ErrNoHomeLogin"]);
         }
 
         Profile p = new() { Name = name };
@@ -204,8 +239,7 @@ public sealed class ProfileStore
 
         if (!File.Exists(target.CredentialsPath))
         {
-            throw new InvalidOperationException(
-                $"'{target.Name}' 프로필에 저장된 로그인 정보가 없습니다. 먼저 이 프로필로 로그인하세요.");
+            throw new InvalidOperationException(LocalizationManager.Instance.Tr("ErrNoSavedLogin", target.Name));
         }
 
         // 2) 현재 ~/.claude 자격증명 백업
@@ -240,17 +274,65 @@ public sealed class ProfileStore
         Save();
     }
 
-    public void Delete(Profile p)
+    private const string DeletedFolder = "deleted";
+    private static readonly TimeSpan DeletedKeep = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// 계정을 목록에서 빼고, 폴더(로그인 정보·대화 기록)는 지우지 않고 backups\deleted 로 옮긴다 — 토스트의 [되돌리기]로
+    /// 그대로 되살릴 수 있고, 30일이 지나면 시작할 때 정리된다. 옮길 수 없으면(파일이 잠김 등) 예전처럼 지운다.
+    /// </summary>
+    public DeletedProfile Delete(Profile p)
+    {
+        int index = Data.Profiles.IndexOf(p);
+        string? archived = null;
+        try
+        {
+            if (Directory.Exists(p.ConfigDir))
+            {
+                string dir = Path.Combine(AppPaths.BackupsDir, DeletedFolder);
+                Directory.CreateDirectory(dir);
+                archived = Path.Combine(dir, $"{p.Id}-{DateTime.Now:yyyyMMdd-HHmmss}");
+                Directory.Move(p.ConfigDir, archived);
+            }
+        }
+        catch
+        {
+            archived = null;
+            try { if (Directory.Exists(p.ConfigDir)) Directory.Delete(p.ConfigDir, recursive: true); }
+            catch { /* best effort */ }
+        }
+
+        bool wasActive = Data.ActiveProfileId == p.Id;
+        Data.Profiles.Remove(p);
+        if (wasActive) Data.ActiveProfileId = null;
+        Save();
+        return new DeletedProfile(p, index, wasActive, archived);
+    }
+
+    /// <summary>지운 계정을 되살린다(폴더를 제자리로, 목록의 원래 자리로, 기본 계정이었으면 다시 기본으로).</summary>
+    public void Restore(DeletedProfile d)
+    {
+        if (d.ArchivedDir is { } src && Directory.Exists(src) && !Directory.Exists(d.Profile.ConfigDir))
+            Directory.Move(src, d.Profile.ConfigDir);
+        if (!Data.Profiles.Contains(d.Profile))
+            Data.Profiles.Insert(Math.Clamp(d.Index, 0, Data.Profiles.Count), d.Profile);
+        if (d.WasActive && Data.ActiveProfileId is null) Data.ActiveProfileId = d.Profile.Id;
+        Save();
+    }
+
+    /// <summary>30일이 지난 삭제 보관 폴더를 지운다(시작할 때).</summary>
+    public static void PurgeDeleted()
     {
         try
         {
-            if (Directory.Exists(p.ConfigDir)) Directory.Delete(p.ConfigDir, recursive: true);
+            string dir = Path.Combine(AppPaths.BackupsDir, DeletedFolder);
+            if (!Directory.Exists(dir)) return;
+            foreach (var d in new DirectoryInfo(dir).GetDirectories().Where(d => d.CreationTimeUtc < DateTime.UtcNow - DeletedKeep))
+            {
+                try { d.Delete(recursive: true); } catch { /* 잠김 — 다음 시작 때 다시 */ }
+            }
         }
         catch { /* best effort */ }
-
-        Data.Profiles.Remove(p);
-        if (Data.ActiveProfileId == p.Id) Data.ActiveProfileId = null;
-        Save();
     }
 
     /// <summary>자격증명 파일을 backups\ 에 타임스탬프 사본으로 남기고 오래된 것은 정리한다(20개 보관).</summary>

@@ -13,10 +13,10 @@ public enum AccountStatus
     /// <summary>저장된 자격증명이 아예 없다.</summary>
     NeedLogin,
 
-    /// <summary>자격증명 보관 중(비활성 계정).</summary>
+    /// <summary>자격증명 보관 중(기본 계정이 아님).</summary>
     SignedIn,
 
-    /// <summary>현재 ~/.claude 에 적용된 계정.</summary>
+    /// <summary>현재 ~/.claude 에 적용된 계정(터미널의 claude 가 쓰는 기본 계정).</summary>
     Active,
 
     /// <summary>자격증명은 있지만 토큰이 만료·폐기됐다 → 다시 로그인해야 한다.</summary>
@@ -26,26 +26,43 @@ public enum AccountStatus
 /// <summary>남은 한도 색 구간. Unknown = 미조회/해당없음.</summary>
 public enum SessionLevel { Unknown, High, Medium, Low }
 
-/// <summary>ListView 표시용 프로필 행. 스토어 상태로 목록을 다시 그릴 때마다 생성된다. 행 메뉴의 명령은 <see cref="Owner"/> 에 위임한다.</summary>
+/// <summary>
+/// ListView 표시용 프로필 행. 목록을 다시 읽을 때 같은 계정의 행은 버리지 않고 <see cref="Sync"/> 로 값만 바꾼다
+/// (스크롤·선택·열린 메뉴·이름 편집이 창을 다시 볼 때마다 끊기지 않게). 행 메뉴의 명령은 <see cref="Owner"/> 에 위임한다.
+/// </summary>
 public sealed partial class ProfileItemViewModel : ObservableObject
 {
     private static LocalizationManager L => LocalizationManager.Instance;
+
+    private string _syncedName = "";
 
     public required Profile Profile { get; init; }
 
     /// <summary>행 컨텍스트 메뉴/버튼이 호출하는 명령의 소유자(메인 VM).</summary>
     public required MainViewModel Owner { get; init; }
 
-    public bool IsActive { get; init; }
+    /// <summary>기본 계정(~/.claude 에 적용된 계정)인지.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSwitch))]
+    private bool _isActive;
 
     /// <summary>자격증명이 저장돼 있는지(전환/실행/세션 메뉴 활성 조건).</summary>
-    public bool HasCredentials { get; init; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSwitch))]
+    private bool _hasCredentials;
+
+    /// <summary>행의 [전환] 버튼을 보일지: 로그인된 다른 계정일 때만(기본 계정 행은 상태 칸이 "기본 계정"이라 버튼이 필요 없다).</summary>
+    public bool CanSwitch => HasCredentials && !IsActive && StatusKind != AccountStatus.Expired;
 
     public string Name => Profile.Name;
 
     /// <summary>인라인 이름 편집 버퍼. 확정 시 RenameProfile 이 이 값으로 프로필 이름을 바꾼다.</summary>
     [ObservableProperty]
     private string _editName = "";
+
+    /// <summary>true 가 되면 이름 칸이 편집 모드로 들어간다("이름 바꾸기" 메뉴·F2).</summary>
+    [ObservableProperty]
+    private bool _isRenameRequested;
 
     public string Email => string.IsNullOrEmpty(Profile.Email) ? "—" : Profile.Email;
 
@@ -57,12 +74,39 @@ public sealed partial class ProfileItemViewModel : ObservableObject
 
     /// <summary>상태 표시등 종류. 사용량 조회에서 토큰 만료가 확인되면 Expired 로 바뀐다.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanKeepAlive), nameof(KeepAliveTipEffective))]
+    [NotifyPropertyChangedFor(nameof(CanKeepAlive), nameof(KeepAliveTipEffective), nameof(NeedsLoginAction), nameof(LoginActionText), nameof(CanSwitch), nameof(IsLoginExpiringSoon))]
     private AccountStatus _statusKind;
 
-    /// <summary>상태 텍스트(활성 / 로그인됨 / 로그인 필요 / 다시 로그인 필요).</summary>
+    /// <summary>상태 텍스트(기본 계정 / 로그인됨 / 로그인 필요 / 다시 로그인 필요).</summary>
     [ObservableProperty]
     private string _status = "";
+
+    /// <summary>로그인이 필요한 상태면 상태 칸에 글 대신 바로 누를 수 있는 링크("로그인하기" / "다시 로그인")를 둔다.</summary>
+    public bool NeedsLoginAction => StatusKind is AccountStatus.NeedLogin or AccountStatus.Expired;
+
+    public string LoginActionText => L[StatusKind == AccountStatus.Expired ? "StatusReloginAction" : "StatusLoginAction"];
+
+    private const int LoginWarnDays = 10;
+
+    /// <summary>로그인이 끝나기까지 남은 날(올림). 모르면 null.</summary>
+    public int? LoginDaysLeft => Profile.LoginExpiresAt is { } at
+        ? Math.Max(0, (int)Math.Ceiling((at - DateTime.Now).TotalDays))
+        : null;
+
+    /// <summary>
+    /// 로그인이 곧 끝난다(10일 이내) — 상태 칸 아래에 주황 "로그인 N일 남음" 링크(누르면 다시 로그인).
+    /// Claude Code 를 써도 로그인 만료일은 늘어나지 않으므로 미리 알려 준다.
+    /// </summary>
+    public bool IsLoginExpiringSoon => HasCredentials && !NeedsLoginAction && LoginDaysLeft is <= LoginWarnDays;
+
+    public string LoginExpiryText => LoginDaysLeft switch
+    {
+        null => "",
+        0 => L["LoginEndsToday"],
+        { } d => L.Tr("LoginEndsIn", d),
+    };
+
+    public string LoginExpiryTip => Profile.LoginExpiresAt is { } at ? L.Tr("LoginEndsTip", at.ToString("g")) : "";
 
     /// <summary>행 전체 툴팁: 이메일·조직·플랜·마지막 사용.</summary>
     public string RowTip
@@ -74,13 +118,14 @@ public sealed partial class ProfileItemViewModel : ObservableObject
             if (!string.IsNullOrEmpty(Profile.OrganizationName)) lines.Add(L.Tr("TipOrg", Profile.OrganizationName));
             if (PlanLabel != "—") lines.Add(L.Tr("TipPlan", PlanLabel));
             lines.Add(L.Tr("TipLastUsed", Profile.LastUsed is { } t ? t.ToString("g") : L["TipNever"]));
+            if (Profile.LoginExpiresAt is { } exp) lines.Add(L.Tr("TipLoginEnds", exp.ToString("d")));
             return string.Join('\n', lines);
         }
     }
 
     // ---------------- 세션 자동 유지 ----------------
 
-    /// <summary>세션 자동 유지 토글(체크박스). 변경 시 MainViewModel.ToggleKeepAlive 가 프로필에 반영·저장한다.</summary>
+    /// <summary>세션 자동 유지가 켜져 있는지(알약이 "꺼짐"인지 방식 요약인지).</summary>
     [ObservableProperty]
     private bool _keepAlive;
 
@@ -92,11 +137,14 @@ public sealed partial class ProfileItemViewModel : ObservableObject
     /// <summary>로그인된 계정이고 5시간 창이 있는 플랜일 때만 자동 유지 가능.</summary>
     public bool CanKeepAlive => StatusKind != AccountStatus.NeedLogin && HasSessionWindow != false;
 
-    /// <summary>세션 유지 방식 요약("항상" 또는 "11:00 ×4" = 첫 리셋 시각 × 하루 창 수). 라벨 버튼에 표시, 누르면 설정.</summary>
-    public string KeepAliveSummary { get; init; } = "";
+    /// <summary>알약 글자: 꺼져 있으면 "꺼짐", 켜져 있으면 방식 요약("항상" / "11:00부터 4번").</summary>
+    [ObservableProperty]
+    private string _keepAliveSummary = "";
 
     /// <summary>세션 유지 방식 상세 툴팁(시간표면 창 시작·리셋 시각과 다음 시작 예정).</summary>
-    public string? KeepAliveTip { get; init; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(KeepAliveTipEffective))]
+    private string? _keepAliveTip;
 
     /// <summary>실제 툴팁: 5시간 창이 없는 플랜이면 그 설명으로 대체한다.</summary>
     public string? KeepAliveTipEffective => HasSessionWindow == false ? L["TipKeepAliveNoSession"] : KeepAliveTip;
@@ -136,11 +184,45 @@ public sealed partial class ProfileItemViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasUsageWarning;
 
-    // ---------------- 최근 세션 메뉴 ----------------
+    // ---------------- 메뉴 ----------------
 
-    /// <summary>행 메뉴의 "최근 세션 이어하기" 항목. 메뉴가 열릴 때 <see cref="LoadRecentSessionsCommand"/> 가 채운다.</summary>
+    /// <summary>행 메뉴의 "최근 대화 이어하기" 항목. 메뉴가 열릴 때 <see cref="LoadRecentSessionsCommand"/> 가 채운다.</summary>
     public ObservableCollection<SessionMenuEntry> RecentSessions { get; } = [];
+
+    /// <summary>[새 창 ▾] 메뉴: 최근 작업 폴더 + "다른 폴더 선택…". 열릴 때 <see cref="LoadLaunchMenuCommand"/> 가 채운다.</summary>
+    public ObservableCollection<SessionMenuEntry> LaunchMenu { get; } = [];
 
     [RelayCommand]
     private Task LoadRecentSessions() => Owner.LoadRecentSessionsAsync(this);
+
+    [RelayCommand]
+    private void LoadLaunchMenu() => Owner.FillLaunchMenu(this);
+
+    /// <summary>
+    /// 스토어의 최신 상태를 행에 옮긴다(새 행이면 처음 채우고, 있던 행이면 바뀐 값만). 사용자가 이름을 편집하는 중이면
+    /// (편집 버퍼가 마지막으로 맞춘 이름과 다르면) 이름은 건드리지 않는다.
+    /// </summary>
+    public void Sync(bool isActive, bool hasCredentials, AccountStatus kind, string status, bool keepAlive, string keepAliveSummary, string? keepAliveTip)
+    {
+        IsActive = isActive;
+        HasCredentials = hasCredentials;
+        StatusKind = kind;
+        Status = status;
+        KeepAlive = keepAlive;
+        KeepAliveSummary = keepAliveSummary;
+        KeepAliveTip = keepAliveTip;
+
+        if (EditName == _syncedName) EditName = Profile.Name;
+        _syncedName = Profile.Name;
+
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(Email));
+        OnPropertyChanged(nameof(PlanLabel));
+        OnPropertyChanged(nameof(PlanKind));
+        OnPropertyChanged(nameof(RowTip));
+        OnPropertyChanged(nameof(LoginActionText));
+        OnPropertyChanged(nameof(IsLoginExpiringSoon));
+        OnPropertyChanged(nameof(LoginExpiryText));
+        OnPropertyChanged(nameof(LoginExpiryTip));
+    }
 }

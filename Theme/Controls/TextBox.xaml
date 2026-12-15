@@ -143,4 +143,56 @@
         </Setter.Value>
     </Setter>
 </Style>
+<!-- ===================== Search box (KEYED) =====================
+     왼쪽 돋보기 + 비었을 때 흐린 안내 글(Tag). 지우기는 Esc(뷰의 KeyBinding). -->
+<Style x:Key="SearchBoxStyle" TargetType="{x:Type TextBox}" BasedOn="{StaticResource {x:Type TextBox}}">
+    <Setter Property="Padding" Value="28,4,6,4" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Template">
+        <Setter.Value>
+            <ControlTemplate TargetType="{x:Type TextBox}">
+                <Grid>
+                    <Border x:Name="Tb_Border"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="4"
+                            SnapsToDevicePixels="True">
+                        <ScrollViewer x:Name="PART_ContentHost"
+                                      Margin="{TemplateBinding Padding}"
+                                      Padding="0"
+                                      VerticalContentAlignment="Center"
+                                      Focusable="False"
+                                      BorderThickness="0"
+                                      Background="Transparent" />
+                    </Border>
+                    <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
+                               Margin="9,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                               Foreground="{StaticResource SageMistBrush}" IsHitTestVisible="False" />
+                    <TextBlock x:Name="Tb_Placeholder" Text="{TemplateBinding Tag}" Margin="29,0,6,0"
+                               VerticalAlignment="Center" FontSize="{TemplateBinding FontSize}" TextTrimming="CharacterEllipsis"
+                               Foreground="{StaticResource SageMistBrush}" IsHitTestVisible="False" Visibility="Collapsed" />
+                    <Border x:Name="Tb_FocusBorder"
+                            BorderBrush="{StaticResource AzureBrush}"
+                            BorderThickness="1.5"
+                            CornerRadius="4"
+                            IsHitTestVisible="False"
+                            Opacity="0"
+                            SnapsToDevicePixels="True" />
+                </Grid>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="Text" Value="">
+                        <Setter TargetName="Tb_Placeholder" Property="Visibility" Value="Visible" />
+                    </Trigger>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Tb_Border" Property="BorderBrush" Value="{StaticResource AzureMistBrush}" />
+                    </Trigger>
+                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                        <Setter TargetName="Tb_FocusBorder" Property="Opacity" Value="1" />
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+        </Setter.Value>
+    </Setter>
+</Style>
 </ResourceDictionary>

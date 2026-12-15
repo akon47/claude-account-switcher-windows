@@ -12,17 +12,21 @@ public sealed record SkipPermissionsResult(bool SkipPermissions, bool Remember);
 /// </summary>
 public sealed record ProgressReport(string Status, double? Percent = null, string? Detail = null, bool CanCancel = true);
 
-/// <summary>세션 유지 방식 다이얼로그 결과. Schedule 이 null 이면 "항상" 모드. (취소하면 결과 자체가 null)</summary>
-public sealed record KeepAliveSettingsResult(KeepAliveSchedule? Schedule);
+/// <summary>세션 유지 방식 다이얼로그 결과. Enabled=false 면 끄기, Schedule 이 null 이면 "항상" 모드. (취소하면 결과 자체가 null)</summary>
+public sealed record KeepAliveSettingsResult(bool Enabled, KeepAliveSchedule? Schedule);
 
 /// <summary>테마가 적용된 다이얼로그를 띄우는 서비스. ViewModel은 WPF 창을 직접 참조하지 않는다.</summary>
 public interface IDialogService
 {
     /// <summary>텍스트 입력. 취소하면 null.</summary>
-    string? ShowInput(string title, string message, string defaultValue = "");
+    string? ShowInput(string title, string message, string defaultValue = "", string hint = "");
 
-    /// <summary>예/아니오 확인. 예면 true.</summary>
-    bool Confirm(string title, string message);
+    /// <summary>
+    /// 확인 질문. 확인(<paramref name="okText"/>, 기본 "확인")이면 true. 버튼에는 "예/아니오" 대신 실제로 일어날 일을 적는다.
+    /// 메시지의 첫 문단(빈 줄 앞)은 굵은 제목으로, 나머지는 흐린 본문으로 보인다.
+    /// <paramref name="danger"/> 면 확인 버튼이 빨강이고 Enter 로는 눌리지 않는다(실수로 위험한 동작을 고르지 않게).
+    /// </summary>
+    bool Confirm(string title, string message, string? okText = null, string? cancelText = null, bool danger = false);
 
     void ShowInfo(string title, string message);
 

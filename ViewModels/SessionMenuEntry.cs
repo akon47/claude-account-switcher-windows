@@ -60,6 +60,20 @@ public sealed class SessionMenuEntry
         };
     }
 
+    /// <summary>[새 창 ▾] 의 최근 폴더 한 줄: 폴더 이름 + 오른쪽에 상위 경로. 툴팁은 전체 경로.</summary>
+    public static SessionMenuEntry ForFolder(string path, IRelayCommand command)
+    {
+        string trimmed = path.TrimEnd('\\', '/');
+        string name = System.IO.Path.GetFileName(trimmed) is { Length: > 0 } n ? n : path;
+        string parent = System.IO.Path.GetDirectoryName(trimmed) ?? "";
+        if (parent.Length > 40) parent = "…" + parent[^39..];
+        return new SessionMenuEntry { Kind = SessionMenuEntryKind.Session, Header = name, Gesture = parent, Tip = path, Command = command };
+    }
+
+    /// <summary>메뉴 끝의 동작 한 줄(예: "다른 폴더 선택…"). 강조색으로 보인다.</summary>
+    public static SessionMenuEntry Action(string header, IRelayCommand command) =>
+        new() { Kind = SessionMenuEntryKind.Browse, Header = header, Command = command };
+
     public static SessionMenuEntry Placeholder(SessionMenuEntryKind kind) => new()
     {
         Kind = kind,

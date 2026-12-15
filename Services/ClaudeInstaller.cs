@@ -59,7 +59,9 @@ public static partial class ClaudeInstaller
         string platform = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "win32-arm64" : "win32-x64";
 
         progress.Report(new(CliInstallStage.Resolving));
-        string version = (await GetStringAsync($"{ReleasesUrl}/latest", ct)).Trim();
+        // 사용자가 고른 채널(latest/stable)을 따른다 — `claude install <채널>` 은 그 채널을 설정으로도 저장한다.
+        string channel = ClaudeCli.UpdateChannel();
+        string version = (await GetStringAsync($"{ReleasesUrl}/{channel}", ct)).Trim();
         // 지역 제한 등으로 HTML 오류 페이지가 오면 버전 모양이 아니다.
         if (!VersionRegex().IsMatch(version)) throw new ClaudeInstallException(L["CliErrUnavailable"]);
 
@@ -74,7 +76,7 @@ public static partial class ClaudeInstaller
             await DownloadAsync($"{ReleasesUrl}/{version}/{platform}/claude.exe", binary, checksum, size, version, progress, ct);
 
             progress.Report(new(CliInstallStage.Installing, version));
-            var (exit, output) = await ClaudeCli.RunAsync(binary, "install latest", InstallTimeout, CancellationToken.None);
+            var (exit, output) = await ClaudeCli.RunAsync(binary, "install " + channel, InstallTimeout, CancellationToken.None);
             if (exit != 0) throw new ClaudeInstallException(L.Tr("CliErrInstall", exit) + Tail(output));
         }
         finally

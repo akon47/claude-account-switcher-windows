@@ -61,8 +61,11 @@ public enum UsageState
     Unavailable,
 }
 
-/// <summary>사용량 조회 결과. Usage 는 State == Ok 일 때만 채워진다.</summary>
-public sealed record UsageResult(SessionUsage? Usage, UsageState State)
+/// <summary>서버(oauth/profile)가 알려 준 지금의 플랜: organization_type(claude_pro / claude_max …)·등급·표시 이름.</summary>
+public sealed record PlanInfo(string? OrganizationType, string? RateLimitTier, string? DisplayName);
+
+/// <summary>사용량 조회 결과. Usage 는 State == Ok 일 때만 채워진다. Plan 은 함께 받은 지금의 플랜(못 받았으면 null).</summary>
+public sealed record UsageResult(SessionUsage? Usage, UsageState State, PlanInfo? Plan = null)
 {
     public static readonly UsageResult Unauthorized = new(null, UsageState.Unauthorized);
     public static readonly UsageResult Unavailable = new(null, UsageState.Unavailable);
@@ -81,9 +84,12 @@ public sealed class UsageService
 {
     private const string UsageUrl = "https://api.anthropic.com/api/oauth/usage";
 
-    // 토큰 갱신 엔드포인트. console.anthropic.com/v1/oauth/token 은 404(이전됨) —
-    // 잘못된 주소로 보내면 갱신이 조용히 실패해 토큰이 그대로 만료된다.
-    private const string TokenUrl = "https://api.anthropic.com/v1/oauth/token";
+    // 계정·조직 정보(지금의 플랜). claude 도 이 값으로 플랜을 보여 준다 — 자격증명의 subscriptionType 은 로그인 때 값에 머문다.
+    private const string ProfileUrl = "https://api.anthropic.com/api/oauth/profile";
+
+    // 토큰 갱신 엔드포인트. 지금 claude 는 platform.claude.com 을 쓰고, api.anthropic.com 도 아직 같은 응답을 준다(2026-12 확인).
+    // 앞의 것이 404 면(옮겨 갔으면) 다음 것으로. console.anthropic.com/v1/oauth/token 은 404 — 그리로 보내면 갱신이 조용히 실패한다.
+    private static readonly string[] TokenUrls = ["https://platform.claude.com/v1/oauth/token", "https://api.anthropic.com/v1/oauth/token"];
     private const string ClientId = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
     private const string BetaHeader = "oauth-2025-04-20";
 
@@ -173,11 +179,16 @@ public sealed class UsageService
             var (token, refresh, expiresAt) = ReadTokens(credentialsPath);
             if (token is null) return UsageResult.Unauthorized; // 자격증명 파일에 토큰이 없다
 
+            // 이 로그인을 쓰는 claude 가 돌고 있으면 갱신은 그쪽에 맡긴다 — 같은 리프레시 토큰으로 동시에 갱신하면
+            // 한쪽이 거부돼 멀쩡한 계정이 "다시 로그인 필요"로 보이거나, 더 새 토큰을 덮어쓸 수 있다.
+            bool claudeOwnsRefresh = Path.GetDirectoryName(credentialsPath) is { } configDir && ClaudeSessions.LiveCount(configDir) > 0;
+
             // 만료(또는 임박)면 먼저 갱신
             bool nearExpiry = expiresAt is null || expiresAt <= DateTimeOffset.UtcNow.AddMinutes(1);
             if (nearExpiry)
             {
                 if (refresh is null) return UsageResult.Unauthorized; // 만료됐는데 갱신 수단이 없다
+                if (claudeOwnsRefresh) return UsageResult.Unavailable; // 곧 claude 가 갱신해 파일에 쓴다(다음 조회 때 반영)
 
                 var (tokens, rejected) = await TryRefreshAsync(refresh);
                 if (tokens is { } r1)
@@ -194,18 +205,19 @@ public sealed class UsageService
             }
 
             var (usage, unauthorized) = await FetchUsageAsync(token);
-            if (usage is not null) return new(usage, UsageState.Ok);
+            if (usage is not null) return new(usage, UsageState.Ok, await FetchPlanAsync(token));
             if (!unauthorized) return UsageResult.Unavailable; // 429·오프라인·무료 플랜 등
 
             // 토큰이 (예상과 달리) 거부됨 → 한 번 더 갱신 재시도
             if (refresh is null) return UsageResult.Unauthorized;
+            if (claudeOwnsRefresh) return UsageResult.Unavailable;
 
             var (retry, retryRejected) = await TryRefreshAsync(refresh);
             if (retry is not { } r2) return retryRejected ? UsageResult.Unauthorized : UsageResult.Unavailable;
 
             WriteTokens(credentialsPath, r2);
             var (usage2, unauthorized2) = await FetchUsageAsync(r2.Access);
-            if (usage2 is not null) return new(usage2, UsageState.Ok);
+            if (usage2 is not null) return new(usage2, UsageState.Ok, await FetchPlanAsync(r2.Access));
             return unauthorized2 ? UsageResult.Unauthorized : UsageResult.Unavailable;
         }
         catch { return UsageResult.Unavailable; }
@@ -228,6 +240,25 @@ public sealed class UsageService
             return (Parse(await resp.Content.ReadAsStringAsync()), false);
         }
         catch { return (null, false); }
+    }
+
+    /// <summary>oauth/profile 에서 지금의 플랜을 읽는다. 실패하면 null(사용량 표시에는 영향 없음).</summary>
+    private static async Task<PlanInfo?> FetchPlanAsync(string token)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, ProfileUrl);
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            AddCliHeaders(req);
+            using var resp = await Http.SendAsync(req);
+            if (!resp.IsSuccessStatusCode) return null;
+
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            if (!doc.RootElement.TryGetProperty("organization", out var org) || org.ValueKind != JsonValueKind.Object) return null;
+            string? Str(string name) => org.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            return new PlanInfo(Str("organization_type"), Str("rate_limit_tier"), Str("plan_display_name"));
+        }
+        catch { return null; }
     }
 
     /// <summary>
@@ -307,13 +338,20 @@ public sealed class UsageService
                 ["client_id"] = ClientId,
             }.ToJsonString();
 
-            using var req = new HttpRequestMessage(HttpMethod.Post, TokenUrl)
+            HttpResponseMessage? resp = null;
+            foreach (string url in TokenUrls)
             {
-                Content = new StringContent(body, Encoding.UTF8, "application/json"),
-            };
-            AddCliHeaders(req); // User-Agent 가 없으면 Cloudflare 가 1010(403)으로 막는다
-
-            using var resp = await Http.SendAsync(req);
+                resp?.Dispose();
+                using var req = new HttpRequestMessage(HttpMethod.Post, url)
+                {
+                    Content = new StringContent(body, Encoding.UTF8, "application/json"),
+                };
+                AddCliHeaders(req); // User-Agent 가 없으면 Cloudflare 가 1010(403)으로 막는다
+                resp = await Http.SendAsync(req);
+                if (resp.StatusCode != HttpStatusCode.NotFound) break; // 404 = 이 주소는 이제 없다 → 다음 주소
+            }
+            using var _ = resp;
+            if (resp is null) return (null, false);
             if (!resp.IsSuccessStatusCode)
             {
                 // 상태코드만으로 판단하지 않는다 — 404(엔드포인트 이전)·403(WAF)·5xx·429 를 "재로그인 필요"로
@@ -399,7 +437,10 @@ public sealed class UsageService
             o["accessToken"] = tokens.Access;
             o["refreshToken"] = tokens.Refresh;
             o["expiresAt"] = tokens.ExpiresAtMs;
-            File.WriteAllText(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            // 임시 파일에 쓴 뒤 바꿔 끼운다(claude 와 같은 방식) — 쓰는 도중에 claude 가 읽어 반쪽 파일을 보지 않게.
+            string tmp = path + ".cas-tmp";
+            File.WriteAllText(tmp, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            File.Replace(tmp, path, null, ignoreMetadataErrors: true);
         }
         catch { /* best effort: 실패해도 화면 표시만 영향 */ }
     }

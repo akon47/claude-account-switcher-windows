@@ -14,8 +14,20 @@ public sealed class Profile
     public string? SubscriptionType { get; set; }
     public string? RateLimitTier { get; set; }
 
-    /// <summary>서버가 준 플랜 표시 이름(oauthAccount.planDisplayName, 예: "Ultra"). 없으면 등급으로 추정한다.</summary>
+    /// <summary>서버가 준 플랜 표시 이름(예: "Ultra"). 없으면 등급으로 추정한다. <see cref="PlanType"/> 과 같은 출처의 값이다.</summary>
     public string? PlanDisplayName { get; set; }
+
+    /// <summary>
+    /// 서버가 알려 준 지금의 플랜 종류(organization_type: claude_pro / claude_max …)와 등급. 로그인 때 자격증명에 굳은
+    /// subscriptionType 은 업그레이드·다운그레이드 뒤에도 그대로라, 이 값이 있으면 이것을 쓴다(claude 자신도 서버 값으로 보여 준다).
+    /// 출처는 앱이 직접 조회한 oauth/profile 이나 claude 가 받아 둔 oauthAccount 중 <see cref="PlanCheckedAt"/> 이 더 최근인 쪽.
+    /// </summary>
+    public string? PlanType { get; set; }
+
+    public string? PlanTier { get; set; }
+
+    /// <summary><see cref="PlanType"/> 을 서버에서 받은 시각(UTC).</summary>
+    public DateTime? PlanCheckedAt { get; set; }
 
     public DateTime? LastUsed { get; set; }
 
@@ -54,7 +66,13 @@ public sealed class Profile
 
     /// <summary>표시용 플랜 라벨("Pro" / "Max" / "Ultra" …).</summary>
     [JsonIgnore]
-    public string PlanLabel => PlanFormatter.Format(SubscriptionType, RateLimitTier, PlanDisplayName);
+    public string PlanLabel => PlanType is { Length: > 0 }
+        ? PlanFormatter.Format(PlanType, PlanTier, PlanDisplayName)
+        : PlanFormatter.Format(SubscriptionType, RateLimitTier, PlanDisplayName);
+
+    /// <summary>로그인이 끝나는 시각(자격증명의 refreshTokenExpiresAt, 현지 시각). 모르면 null. 시작할 때 파일에서 다시 읽는다.</summary>
+    [JsonIgnore]
+    public DateTime? LoginExpiresAt { get; set; }
 
     /// <summary>마지막 사용량 조회 결과. 네트워크 조회 결과의 메모리 캐시(영속 안 함). null = 미조회/실패.</summary>
     [JsonIgnore]

@@ -40,7 +40,8 @@
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="FontSize" Value="12" />
-    <Setter Property="FontWeight" Value="Bold" />
+    <!-- 12px 한글은 Bold 면 뭉개져 보인다 → SemiBold -->
+    <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Padding" Value="12,6" />
     <Setter Property="MinWidth" Value="80" />
     <Setter Property="SnapsToDevicePixels" Value="True" />
@@ -308,5 +309,127 @@
             </ControlTemplate>
         </Setter.Value>
     </Setter>
+</Style>
+<!-- ===================================================================
+     Subtle Button (KEYED) - 3단계 버튼(보조 동작: 위치 열기·GitHub·내보내기 등).
+     바탕·테두리 없이 글자만, 호버/눌림 덧칠은 기본 버튼과 같은 애니메이션. 주 동작(강조)·일반 동작과 무게가 구분된다.
+     ==================================================================== -->
+<Style x:Key="SubtleButtonStyle"
+       BasedOn="{StaticResource {x:Type Button}}"
+       TargetType="{x:Type Button}">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{StaticResource SoftAshBrush}" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Padding" Value="10,6" />
+</Style>
+
+<!-- Danger Button (KEYED) - 되돌릴 수 없는 위험한 동작(권한 확인 생략 등). Vermilion 바탕. Enter 기본 버튼으로 쓰지 않는다. -->
+<Style x:Key="DangerButtonStyle"
+       BasedOn="{StaticResource AccentButtonStyle}"
+       TargetType="{x:Type Button}">
+    <Setter Property="Background" Value="{StaticResource VermilionBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource VermilionBrush}" />
+</Style>
+
+<!-- Compact Accent (KEYED) - 목록 행 안의 작은 주 동작(전환). 행 높이에 맞춰 낮고 좁다. -->
+<Style x:Key="CompactAccentButtonStyle"
+       BasedOn="{StaticResource AccentButtonStyle}"
+       TargetType="{x:Type Button}">
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="FontSize" Value="11" />
+</Style>
+
+<!-- Compact (KEYED) - 목록 행 안의 작은 일반 동작(새 창 ▾). -->
+<Style x:Key="CompactButtonStyle"
+       BasedOn="{StaticResource {x:Type Button}}"
+       TargetType="{x:Type Button}">
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="FontSize" Value="11" />
+</Style>
+
+<!-- ===================================================================
+     Segmented control (KEYED, RadioButton) - "매번 묻기 | 항상 확인 | 확인 생략" 처럼 몇 개 중 하나를 고르는 칸.
+     같은 GroupName 의 RadioButton 들을 SegmentedPanel(Border) 안에 나란히 둔다. 골라진 칸은 Azure 채움 + 흰 글자.
+     ==================================================================== -->
+<Style x:Key="SegmentedPanelStyle" TargetType="{x:Type Border}">
+    <Setter Property="Background" Value="{StaticResource CharcoalGrayBrush}" />
+    <Setter Property="BorderBrush" Value="{StaticResource CharcoalAshBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="2" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="SnapsToDevicePixels" Value="True" />
+</Style>
+<Style x:Key="SegmentedRadioStyle" TargetType="{x:Type RadioButton}">
+    <Setter Property="Foreground" Value="{StaticResource SageMistBrush}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Padding" Value="12,5" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template">
+        <Setter.Value>
+            <ControlTemplate TargetType="{x:Type RadioButton}">
+                <Grid>
+                    <Border x:Name="Seg_Bg" Background="{TemplateBinding Background}" CornerRadius="4" SnapsToDevicePixels="True">
+                        <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          RecognizesAccessKey="False" />
+                    </Border>
+                    <Border x:Name="Btn_HoverOverlay" Background="{StaticResource WhiteBrush}" CornerRadius="4" IsHitTestVisible="False" Opacity="0" />
+                    <Border x:Name="Seg_Focus" BorderBrush="{StaticResource AzureMistBrush}" BorderThickness="1" CornerRadius="4" IsHitTestVisible="False" Opacity="0" />
+                </Grid>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                        <Trigger.EnterActions><BeginStoryboard Storyboard="{StaticResource Btn_HoverIn}" /></Trigger.EnterActions>
+                        <Trigger.ExitActions><BeginStoryboard Storyboard="{StaticResource Btn_HoverOut}" /></Trigger.ExitActions>
+                    </Trigger>
+                    <Trigger Property="IsChecked" Value="True">
+                        <Setter TargetName="Seg_Bg" Property="Background" Value="{StaticResource AzureBrush}" />
+                        <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                    </Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Setter TargetName="Seg_Focus" Property="Opacity" Value="1" />
+                    </Trigger>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Opacity" Value="0.4" />
+                        <Setter Property="Cursor" Value="Arrow" />
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+        </Setter.Value>
+    </Setter>
+</Style>
+
+<!-- Hyperlink (IMPLICIT) - 어두운 바탕에서 읽히는 AzureMist, 호버하면 흰색 + 밑줄. 기본 파랑(#0066CC)은 대비가 모자라다. -->
+<Style TargetType="{x:Type Hyperlink}">
+    <Setter Property="Foreground" Value="{StaticResource AzureMistBrush}" />
+    <Setter Property="TextDecorations" Value="{x:Null}" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+            <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+            <Setter Property="TextDecorations" Value="Underline" />
+        </Trigger>
+        <Trigger Property="IsEnabled" Value="False">
+            <Setter Property="Foreground" Value="{StaticResource SageMistBrush}" />
+        </Trigger>
+    </Style.Triggers>
+</Style>
+
+<!-- Chip (KEYED, Border) - 작은 상태 알약("꺼짐"·"항상"). 글자는 안쪽 TextBlock 이 정한다. -->
+<Style x:Key="ChipStyle" TargetType="{x:Type Border}">
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Padding" Value="8,2" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="SnapsToDevicePixels" Value="True" />
+    <Setter Property="Background" Value="{StaticResource DimGrayBrushOpacity30}" />
 </Style>
 </ResourceDictionary>

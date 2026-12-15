@@ -23,6 +23,9 @@ public static partial class PlanFormatter
         if (string.IsNullOrWhiteSpace(subscriptionType)) return "—";
 
         string sub = subscriptionType.Trim();
+        // 서버의 organization_type 은 "claude_max" 처럼 앞에 claude_ 가 붙는다.
+        if (sub.StartsWith("claude_", StringComparison.OrdinalIgnoreCase)) sub = sub["claude_".Length..];
+        if (sub.Length == 0) return "—";
         string? mult = ExtractMultiplier(rateLimitTier);
         return sub.ToLowerInvariant() switch
         {
