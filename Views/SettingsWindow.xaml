@@ -214,6 +214,62 @@
                     </StackPanel>
                 </Border>
 
+                <!-- 대화 기록 보관: Claude Code 가 오래된 대화를 지우는 기간(cleanupPeriodDays)을 모든 계정에 맞춘다 -->
+                <Border Style="{StaticResource SectionCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetHistoryHeader}" />
+                        <TextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetHistoryDesc}" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Grid.Column="0"
+                                Margin="0 0 12 0"
+                                VerticalAlignment="Center"
+                                Foreground="{DynamicResource WhiteBrush}"
+                                Text="{loc:Loc SetHistoryPeriod}"
+                                />
+                            <ComboBox
+                                Grid.Column="1"
+                                Width="220"
+                                HorizontalAlignment="Left"
+                                ItemsSource="{Binding RetentionOptions}"
+                                DisplayMemberPath="Display"
+                                SelectedItem="{Binding SelectedRetention, Mode=TwoWay}"
+                                />
+                        </Grid>
+                        <TextBlock
+                            Style="{StaticResource Hint}"
+                            Margin="0 8 0 0"
+                            Text="{loc:Loc SetHistoryHint}"
+                            />
+                        <TextBlock
+                            Margin="0 6 0 0"
+                            TextWrapping="Wrap"
+                            Foreground="{DynamicResource AzureMistBrush}"
+                            Text="{Binding RetentionStatus}"
+                            >
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding RetentionStatus}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock
+                            Margin="0 6 0 0"
+                            FontSize="11"
+                            Foreground="{DynamicResource SageMistBrush}"
+                            Text="{Binding HistoryUsageText}"
+                            />
+                    </StackPanel>
+                </Border>
+
                 <!-- 일반 -->
                 <Border Style="{StaticResource SectionCard}">
                     <StackPanel>

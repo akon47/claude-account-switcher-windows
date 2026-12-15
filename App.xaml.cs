@@ -169,6 +169,13 @@ public partial class App : Application
 
             ReconcileShellPackage();
 
+            // 대화 기록 보관 기간: 앱이 관리 중이면 모든 설정 폴더에 다시 맞춘다(새 프로필·claude 가 설정을 다시 쓴 경우 대비).
+            if (data.SessionRetentionDays is { } days)
+            {
+                var profiles = data.Profiles.ToList();
+                _ = Task.Run(() => SessionRetention.Apply(profiles, days));
+            }
+
             _store.Save();
         }
         catch { /* best effort — 복원 실패해도 앱은 동작 */ }

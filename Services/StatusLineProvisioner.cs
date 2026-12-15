@@ -1,7 +1,5 @@
 using System.IO;
 using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using ClaudeAccountSwitcher.Localization;
 using ClaudeAccountSwitcher.Models;
@@ -29,12 +27,6 @@ public static class StatusLineProvisioner
 {
     private const string ScriptName = "cas-statusline.ps1";
 
-    // settings.json 은 사실상 JSONC 로 다뤄지는 경우가 많다 — 주석/후행 콤마를 허용해 파싱 실패로 영구 무동작이 되지 않게.
-    private static readonly JsonDocumentOptions ParseOpts = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
-
-    private static readonly JsonSerializerOptions IndentedRelaxed = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-    private static readonly JsonSerializerOptions CompactRelaxed = new() { WriteIndented = false, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-
     public static void Ensure(Profile p, bool enabled)
     {
         if (!enabled) { Remove(p); return; }
@@ -46,30 +38,22 @@ public static class StatusLineProvisioner
             // settings.local.json 이 settings.json 보다 우선한다 — 거기에 사용자 statusLine 이 있으면 존중하고 빠진다.
             if (HasForeignStatusLine(Path.Combine(p.ConfigDir, "settings.local.json"))) return;
 
-            string settingsPath = Path.Combine(p.ConfigDir, "settings.json");
-            JsonObject root = [];
-            bool indented = true;
-
-            if (File.Exists(settingsPath))
-            {
-                string text = File.ReadAllText(settingsPath);
-                if (TryParseObject(text) is not { } parsed) return; // 파싱 불가 → 사용자 파일 보존(절대 덮어쓰지 않음)
-                root = parsed;
-                indented = text.Contains('\n');
-
-                // 어떤 형태든(오브젝트/문자열…) 우리 것이 아니면 사용자 것 → 보존.
-                if (root["statusLine"] is { } sl && !IsOurs(sl)) return;
-            }
+            string settingsPath = ClaudeSettingsJson.PathIn(p.ConfigDir);
+            // 파싱 불가 → 사용자 파일 보존(절대 덮어쓰지 않음). 어떤 형태든(오브젝트/문자열…) 우리 것이 아니면 사용자 것 → 보존.
+            if (ClaudeSettingsJson.Read(settingsPath) is not { } current) return;
+            if (current["statusLine"] is { } existing && !IsOurs(existing)) return;
 
             string ps1 = Path.Combine(p.ConfigDir, ScriptName);
             WriteScript(ps1, BuildPrefix(p), LocalizationManager.Instance["SessionWeeklyLabel"]);
 
-            root["statusLine"] = new JsonObject
+            string command = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + ps1.Replace('\\', '/') + "\"";
+            ClaudeSettingsJson.Update(settingsPath, root =>
             {
-                ["type"] = "command",
-                ["command"] = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + ps1.Replace('\\', '/') + "\"",
-            };
-            File.WriteAllText(settingsPath, root.ToJsonString(indented ? IndentedRelaxed : CompactRelaxed));
+                if (root["statusLine"] is { } sl && !IsOurs(sl)) return false;
+                if (root["statusLine"] is JsonObject o && Str(o["type"]) == "command" && Str(o["command"]) == command) return false; // 이미 최신
+                root["statusLine"] = new JsonObject { ["type"] = "command", ["command"] = command };
+                return true;
+            });
         }
         catch { /* best effort — 상태줄 설치 실패해도 실행은 정상 동작 */ }
     }
@@ -79,17 +63,9 @@ public static class StatusLineProvisioner
     {
         try
         {
-            string settingsPath = Path.Combine(p.ConfigDir, "settings.json");
-            if (File.Exists(settingsPath))
-            {
-                string text = File.ReadAllText(settingsPath);
-                if (TryParseObject(text) is { } root && root["statusLine"] is { } sl && IsOurs(sl))
-                {
-                    root.Remove("statusLine");
-                    if (root.Count == 0) File.Delete(settingsPath);
-                    else File.WriteAllText(settingsPath, root.ToJsonString(text.Contains('\n') ? IndentedRelaxed : CompactRelaxed));
-                }
-            }
+            ClaudeSettingsJson.Update(ClaudeSettingsJson.PathIn(p.ConfigDir),
+                root => root["statusLine"] is { } sl && IsOurs(sl) && root.Remove("statusLine"),
+                deleteWhenEmpty: true);
 
             string ps1 = Path.Combine(p.ConfigDir, ScriptName);
             if (File.Exists(ps1)) File.Delete(ps1);
@@ -98,22 +74,14 @@ public static class StatusLineProvisioner
     }
 
     /// <summary>해당 파일이 '우리 것이 아닌' statusLine 을 정의하면 true(주석/후행 콤마 허용).</summary>
-    private static bool HasForeignStatusLine(string path)
-    {
-        if (!File.Exists(path)) return false;
-        try { return TryParseObject(File.ReadAllText(path))?["statusLine"] is { } sl && !IsOurs(sl); }
-        catch { return false; }
-    }
+    private static bool HasForeignStatusLine(string path) =>
+        File.Exists(path) && ClaudeSettingsJson.Read(path)?["statusLine"] is { } sl && !IsOurs(sl);
 
     /// <summary>statusLine 노드가 우리가 설치한 것(cas-statusline.ps1 참조)인지.</summary>
     private static bool IsOurs(JsonNode? statusLine) =>
-        (statusLine as JsonObject)?["command"] is JsonValue v && v.TryGetValue(out string? cmd) && cmd.Contains(ScriptName);
+        Str((statusLine as JsonObject)?["command"]) is { } cmd && cmd.Contains(ScriptName);
 
-    private static JsonObject? TryParseObject(string text)
-    {
-        try { return JsonNode.Parse(text, documentOptions: ParseOpts)?.AsObject(); }
-        catch { return null; }
-    }
+    private static string? Str(JsonNode? node) => node is JsonValue v && v.TryGetValue(out string? s) ? s : null;
 
     /// <summary>고정 앞부분 "👤 이메일 · 플랜 · 이름"(잔량은 ps1 이 동적으로 덧붙인다). 이메일 없으면 가진 것만.</summary>
     private static string BuildPrefix(Profile p)

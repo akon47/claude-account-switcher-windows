@@ -57,6 +57,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         if (ResolveSkipPermissions(p.Name) is not { } skip) return false;
 
         await cli.UpdateBeforeLaunchAsync(); // 새 버전이 있으면 먼저(새 창이 최신으로 열리게)
+        EnsureRetention(p);
         Launcher.LaunchInProfile(p, workingDir, store.Data.Shell, skip, store.Data.StatusLine, runAsAdmin: store.Data.RunAsAdmin);
         store.Data.LastWorkingDir = workingDir;
         p.LastUsed = DateTime.Now;
@@ -89,6 +90,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         string id = sessions.ImportInto(entry, dest, projectFolder,
             c => dialogs.Confirm(L["SessResumeTitle"],
                 L.Tr("SessReplaceAsk", dest.Name, c.SourceModified.ToString("g"), c.DestModified.ToString("g"))));
+        EnsureRetention(dest);
         Launcher.LaunchInProfile(dest, cwd, store.Data.Shell, skip, store.Data.StatusLine, resumeSessionId: id, runAsAdmin: store.Data.RunAsAdmin);
         dest.LastUsed = DateTime.Now;
         store.Save();
@@ -130,6 +132,12 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         string? folder = dialogs.PickFolder(L["SessPickFolderTitle"], AppPaths.UserHome);
         return string.IsNullOrEmpty(folder) ? null : (folder, ProjectFolderEncoder.Encode(folder));
     }
+
+    /// <summary>
+    /// 띄우기 직전에 이 계정 폴더의 대화 보관 기간을 맞춘다. claude 는 세션을 시작하자마자 오래된 대화를 지우므로
+    /// 시작 시 한 번 맞춘 뒤 새로 만든 프로필 폴더나 claude 가 다시 쓴 설정도 이 자리에서 바로잡힌다.
+    /// </summary>
+    private void EnsureRetention(Profile p) => SessionRetention.Ensure(p.ConfigDir, store.Data.SessionRetentionDays);
 
     /// <summary>작업 폴더 이름(cwd 의 마지막 구성요소). 복원 시 상위 폴더 아래 이 이름으로 만든다.</summary>
     private static string FolderNameOf(string cwd)

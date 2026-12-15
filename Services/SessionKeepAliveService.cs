@@ -96,7 +96,10 @@ public sealed class SessionKeepAliveService
                 // 단, 주간 한도가 소진됐으면 발동해도 어차피 못 쓰므로 건너뛴다(무의미한 재시도 방지).
                 bool noActiveWindow = usage is { HasSessionWindow: true, WeeklyExhausted: false, Session: { } win }
                     && (win.ResetsAt is null || win.ResetsAt <= DateTimeOffset.UtcNow);
-                if (noActiveWindow && Launcher.FireKeepAlive(p, useHome)) _lastFired[p.Id] = DateTime.UtcNow;
+                if (!noActiveWindow) continue;
+                // headless 실행도 Claude Code 의 오래된 대화 정리를 돌린다 → 그 전에 보관 기간을 맞춰 둔다.
+                SessionRetention.Ensure(useHome ? AppPaths.ClaudeHome : p.ConfigDir, _store.Data.SessionRetentionDays);
+                if (Launcher.FireKeepAlive(p, useHome)) _lastFired[p.Id] = DateTime.UtcNow;
             }
         }
         catch { /* best effort — 다음 틱에 다시 시도 */ }

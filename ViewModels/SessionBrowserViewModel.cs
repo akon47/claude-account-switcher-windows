@@ -93,7 +93,7 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
         bool isActive = p.Id == _store.Data.ActiveProfileId;
         try
         {
-            ReplaceSessions(await Task.Run(() => _sessions.ListForProfile(p, isActive)));
+            ReplaceSessions(await Task.Run(() => _sessions.ListForProfile(p, isActive)), fromAccount: true);
         }
         catch (Exception ex)
         {
@@ -105,11 +105,22 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
         }
     }
 
-    private void ReplaceSessions(IEnumerable<SessionEntry> list)
+    private void ReplaceSessions(IEnumerable<SessionEntry> list, bool fromAccount = false)
     {
         Sessions.Clear();
         SelectedSession = null;
-        foreach (var e in list) Sessions.Add(new SessionItemViewModel { Entry = e });
+        // 계정에서 읽은 세션은 그 폴더의 보관 기간으로 "N일 후 삭제" 를 계산한다(번들·백업은 Claude Code 가 지우지 않는다).
+        Dictionary<string, int> retention = new(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in list)
+        {
+            int? days = null;
+            if (fromAccount && SessionRetention.ConfigDirOf(e.FilePath) is { } dir)
+            {
+                if (!retention.TryGetValue(dir, out int d)) retention[dir] = d = SessionRetention.EffectiveDays(dir);
+                days = d;
+            }
+            Sessions.Add(new SessionItemViewModel { Entry = e, RetentionDays = days });
+        }
         ExportCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(IsEmpty));
     }
@@ -128,7 +139,7 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
         bool includeWorkdirs = false;
         var (folders, bytes) = await Task.Run(() => SessionBundle.ComputeWorkdirInfo(toExport));
         if (folders > 0)
-            includeWorkdirs = _dialogs.Confirm(L["SessExportTitle"], L.Tr("SessIncludeFolderAsk", folders, FormatSize(bytes)));
+            includeWorkdirs = _dialogs.Confirm(L["SessExportTitle"], L.Tr("SessIncludeFolderAsk", folders, SizeFormatter.Format(bytes)));
 
         string suggested = SuggestFileName(toExport.Count);
         string filter = $"{L["SessBundleFilter"]}|*{SessionBundle.FileExtension}";
@@ -174,6 +185,44 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 앱 백업 폴더에 남은 이전 사본을 목록에 띄운다(되살리기 모드). Claude Code 가 보관 기간이 지나 지운 대화도
+    /// 앱이 교체 전에 남겨 둔 사본이 있으면 여기서 다시 이어할 수 있다.
+    /// </summary>
+    [RelayCommand]
+    private async Task ShowBackups()
+    {
+        IReadOnlyList<SessionEntry> list = [];
+        IsBusy = true;
+        try { list = await Task.Run(() => _sessions.ListBackups(L["SessBackupSource"])); }
+        catch (Exception ex) { _dialogs.ShowError(ex.Message); }
+        finally { IsBusy = false; }
+
+        SelectedSource = null; // 계정 선택 해제 → 파일 모드
+        IsFileSource = true;
+        FileSourceName = L["SessBackupSource"];
+        ReplaceSessions(list);
+        if (Sessions.Count == 0) _dialogs.ShowInfo(L["SessBackupTitle"], L["SessBackupEmpty"]);
+    }
+
+    /// <summary>보관 기간이 짧을 때(1년 미만) 목록 아래에 "N일 지난 대화는 지워져요 · 보관 기간 변경" 안내를 띄운다.</summary>
+    public bool ShowRetentionHint => !IsFileSource && _store.Data.SessionRetentionDays is null or < 365;
+
+    public string RetentionHint => L.Tr("SessRetentionHint", _store.Data.SessionRetentionDays ?? SessionRetention.ClaudeDefaultDays);
+
+    partial void OnIsFileSourceChanged(bool value) => OnPropertyChanged(nameof(ShowRetentionHint));
+
+    /// <summary>설정 창을 열어 보관 기간을 바꾸게 하고, 돌아오면 안내와 "N일 후 삭제" 표시를 새 값으로 다시 계산한다.</summary>
+    [RelayCommand]
+    private async Task OpenRetentionSettings()
+    {
+        _dialogs.ShowSettings();
+        OnPropertyChanged(nameof(ShowRetentionHint));
+        OnPropertyChanged(nameof(RetentionHint));
+        await Task.Delay(300); // 설정 파일 적용(백그라운드)이 끝난 뒤 다시 읽는다
+        if (SelectedSource is { } src) await LoadAsync(src);
+    }
+
     private bool CanResume() => SelectedSession is not null;
 
     /// <summary>선택한 세션을 대상 계정으로 이어한다(폴더 결정·복사·실행은 LaunchService).</summary>
@@ -194,14 +243,4 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
     }
 
     private static string? AppVersion() => Assembly.GetExecutingAssembly().GetName().Version?.ToString();
-
-    /// <summary>바이트 크기를 사람이 읽기 좋은 단위로.</summary>
-    private static string FormatSize(long bytes)
-    {
-        string[] units = ["B", "KB", "MB", "GB", "TB"];
-        double v = bytes;
-        int i = 0;
-        while (v >= 1024 && i < units.Length - 1) { v /= 1024; i++; }
-        return $"{v:0.#} {units[i]}";
-    }
 }

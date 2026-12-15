@@ -30,6 +30,19 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty] private LanguageOption _selectedLanguage;
 
+    /// <summary>대화 기록 보관 기간 선택지(null = Claude 기본값).</summary>
+    public sealed record RetentionOption(int? Days, string Display);
+
+    [ObservableProperty] private RetentionOption[] _retentionOptions = [];
+
+    [ObservableProperty] private RetentionOption? _selectedRetention;
+
+    /// <summary>"모든 계정의 대화 118개 · 1.3 GB" — 지금 보관 중인 양(백그라운드로 계산, 계산 전엔 빈 문자열).</summary>
+    [ObservableProperty] private string _historyUsageText = "";
+
+    /// <summary>보관 기간을 바꾼 결과 한 줄("모든 계정에 적용했어요"). 비어 있으면 화면에 나오지 않는다.</summary>
+    [ObservableProperty] private string _retentionStatus = "";
+
     public SettingsViewModel(ProfileStore store, UpdateCoordinator updates, IDialogService dialogs, ClaudeCliService cli)
     {
         _store = store;
@@ -41,6 +54,55 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         Languages = LocalizationManager.Available.Select(a => new LanguageOption(a.Culture, a.Display)).ToArray();
         _selectedLanguage = Languages.FirstOrDefault(l => l.Culture == L.Culture) ?? Languages[0];
+
+        BuildRetentionOptions();
+        _ = MeasureHistoryAsync();
+    }
+
+    /// <summary>보관 기간 선택지를 현재 언어로 만든다(언어를 바꾸면 다시).</summary>
+    private void BuildRetentionOptions()
+    {
+        _suppressRetention = true;
+        RetentionOptions = SessionRetention.Choices.Select(d => new RetentionOption(d, RetentionLabel(d))).ToArray();
+        SelectedRetention = RetentionOptions.FirstOrDefault(o => o.Days == _store.Data.SessionRetentionDays)
+                            ?? new RetentionOption(_store.Data.SessionRetentionDays, RetentionLabel(_store.Data.SessionRetentionDays));
+        _suppressRetention = false;
+    }
+
+    private bool _suppressRetention;
+
+    private static string RetentionLabel(int? days) => days switch
+    {
+        null => L.Tr("RetentionDefault", SessionRetention.ClaudeDefaultDays),
+        SessionRetention.KeepDays => L["RetentionKeep"],
+        365 => L["RetentionYear"],
+        { } d => L.Tr("RetentionDays", d),
+    };
+
+    partial void OnSelectedRetentionChanged(RetentionOption? value)
+    {
+        if (_suppressRetention || value is null || value.Days == _store.Data.SessionRetentionDays) return;
+        int? previous = _store.Data.SessionRetentionDays;
+        _store.Data.SessionRetentionDays = value.Days;
+        _store.Save();
+
+        var profiles = _store.Data.Profiles.ToList();
+        RetentionStatus = L["SetApplying"];
+        _ = Task.Run(() => SessionRetention.Apply(profiles, value.Days, previous))
+            .ContinueWith(_ => RetentionStatus = L[value.Days is null ? "RetentionAppliedDefault" : "RetentionApplied"],
+                TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    /// <summary>모든 계정의 대화 기록 양을 백그라운드에서 센다.</summary>
+    private async Task MeasureHistoryAsync()
+    {
+        var profiles = _store.Data.Profiles.ToList();
+        try
+        {
+            var (sessions, bytes) = await Task.Run(() => SessionRetention.Measure(profiles));
+            HistoryUsageText = L.Tr("RetentionUsage", sessions, SizeFormatter.Format(bytes));
+        }
+        catch { HistoryUsageText = ""; }
     }
 
     /// <summary>Claude Code(CLI) 설치 상태(설정 카드: 버전·위치·설치/폴더 열기·Git 안내).</summary>
@@ -169,6 +231,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         _store.Data.Language = value.Culture;
         _store.Save();
         // 코드로 만든 표시 문자열은 수동 갱신
+        BuildRetentionOptions();
+        _ = MeasureHistoryAsync();
         OnPropertyChanged(nameof(SkipPermissionsState));
         OnPropertyChanged(nameof(VersionText));
     }

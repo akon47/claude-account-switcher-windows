@@ -43,4 +43,7 @@ public sealed class SessionEntry
     /// 가져오기 후 원본 cwd 가 이 PC 에 없으면 여기서 사용자가 고른 위치로 복원해 그 폴더에서 이어한다.
     /// </summary>
     public string? BundleWorkdirPath { get; init; }
+
+    /// <summary>앱의 백업 폴더(backups\sessions)에 남은 이전 사본인지. 이어하면 대상 계정에 되살린다.</summary>
+    public bool IsBackup { get; init; }
 }

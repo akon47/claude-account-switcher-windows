@@ -1,6 +1,7 @@
 using System.IO;
 using ClaudeAccountSwitcher.Localization;
 using ClaudeAccountSwitcher.Models;
+using ClaudeAccountSwitcher.Services;
 
 namespace ClaudeAccountSwitcher.ViewModels;
 
@@ -27,6 +28,34 @@ public sealed class SessionItemViewModel
 
     /// <summary>상대 시각(방금/N분 전/N시간 전/N일 전) — 최근 대화 파악용.</summary>
     public string When => RelativeTime(Entry.LastModified);
+
+    /// <summary>
+    /// 이 세션이 있는 계정 폴더의 대화 보관 기간(일). null 이면 Claude Code 가 지우지 않는 곳(번들·백업)이라 만료 표시가 없다.
+    /// </summary>
+    public int? RetentionDays { get; init; }
+
+    /// <summary>Claude Code 가 이 대화를 지우기까지 남은 날(보관 기간 − 마지막 사용 이후 경과, 올림). 만료 표시가 없으면 null.</summary>
+    public int? DaysLeft => RetentionDays is int days
+        ? Math.Max(0, (int)Math.Ceiling((SessionRetention.DeletesAt(Entry.LastModified, days) - DateTime.Now).TotalDays))
+        : null;
+
+    /// <summary>곧 지워진다(7일 이내) — 목록에서 주황 "N일 후 삭제" 로 알린다.</summary>
+    public bool IsExpiringSoon => DaysLeft is <= ExpiringSoonDays;
+
+    /// <summary>"3일 후 삭제" / "오늘 삭제" (곧 지워질 때만).</summary>
+    public string ExpiryText => DaysLeft switch
+    {
+        null or > ExpiringSoonDays => "",
+        0 => LocalizationManager.Instance["SessExpiresToday"],
+        { } d => LocalizationManager.Instance.Tr("SessExpiresIn", d),
+    };
+
+    /// <summary>마지막 사용 칸의 툴팁: 정확한 시각 + (보관 기간이 있으면) 언제 지워지는지.</summary>
+    public string WhenTip => RetentionDays is int days
+        ? LocalizationManager.Instance.Tr("SessWhenTip", Entry.LastModified.ToString("g"), SessionRetention.DeletesAt(Entry.LastModified, days).ToString("d"), days)
+        : Entry.LastModified.ToString("g");
+
+    private const int ExpiringSoonDays = 7;
 
     public static string ProjectNameOf(SessionEntry e) =>
         string.IsNullOrEmpty(e.Cwd)

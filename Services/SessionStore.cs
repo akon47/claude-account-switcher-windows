@@ -24,7 +24,9 @@ public sealed class SessionStore
     private const string ProjectsFolder = "projects";
     private const string SessionBackupsFolder = "sessions";
     private const int MaxScanLines = 120; // cwd/미리보기는 앞부분에 있음. 앞선 슬래시 명령·메타 메시지를 건너뛸 여유.
-    private const int MaxSessionBackups = 30;
+    // 백업은 "지워진 대화 되살리기"의 원본이기도 하다 → 개수가 아니라 나이로 정리하고, 개수는 넉넉한 상한만 둔다.
+    private const int MaxSessionBackups = 300;
+    private static readonly TimeSpan SessionBackupMaxAge = TimeSpan.FromDays(365);
 
     /// <summary>두 트랜스크립트 사본의 관계.</summary>
     private enum TranscriptRelation
@@ -153,6 +155,7 @@ public sealed class SessionStore
         else if (!File.Exists(destFile))
         {
             File.Copy(s.FilePath, destFile);
+            replaced = true;
         }
         else
         {
@@ -175,8 +178,58 @@ public sealed class SessionStore
             }
         }
 
+        // 복사본은 원본의 수정 시각을 물려받는다. 오래된 세션(백업에서 되살린 것 등)이면 claude 가 이어하자마자
+        // 보관 기간이 지났다며 지울 수 있으므로, 지금 이어한 것으로 시각을 맞춘다.
+        if (replaced) TouchNow(destFile);
+
         CopyLinkedSubAgents(s, destProjects, refresh: replaced);
         return s.SessionId;
+    }
+
+    private static void TouchNow(string file)
+    {
+        try { File.SetLastWriteTime(file, DateTime.Now); }
+        catch { /* best effort */ }
+    }
+
+    /// <summary>
+    /// 앱이 세션을 교체하기 전에 남겨 둔 사본(backups\sessions\&lt;id&gt;-&lt;시각&gt;.jsonl). Claude Code 의 보관 기간 정리는
+    /// 이 폴더를 보지 않으므로, 원본이 지워진 대화를 여기서 되살릴 수 있다. 같은 세션은 가장 최근 사본 하나만.
+    /// <paramref name="sourceName"/> 은 목록의 출처 표시("백업")다.
+    /// </summary>
+    public IReadOnlyList<SessionEntry> ListBackups(string sourceName)
+    {
+        string dir = Path.Combine(AppPaths.BackupsDir, SessionBackupsFolder);
+        if (!Directory.Exists(dir)) return [];
+
+        List<SessionEntry> result = [];
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in new DirectoryInfo(dir).GetFiles("*.jsonl").OrderByDescending(f => f.LastWriteTimeUtc))
+        {
+            if (f.Name.Length < 36 || !Guid.TryParse(f.Name[..36], out _)) continue;
+            string id = f.Name[..36];
+            if (!seen.Add(id)) continue;
+            try
+            {
+                var head = ScanHead(f.FullName);
+                if (head.IsSidechain || head.IsKeepAlive) continue;
+                result.Add(new SessionEntry
+                {
+                    SessionId = id,
+                    ProjectFolder = string.IsNullOrEmpty(head.Cwd) ? "" : ProjectFolderEncoder.Encode(head.Cwd),
+                    Cwd = head.Cwd ?? "",
+                    FilePath = f.FullName,
+                    ProfileId = "",
+                    ProfileName = sourceName,
+                    LastModified = f.LastWriteTime,
+                    Preview = head.Preview,
+                    Name = Clean(ReadLastAiTitle(f.FullName) ?? head.FirstTitle),
+                    IsBackup = true,
+                });
+            }
+            catch { /* 깨진 사본은 건너뛴다 */ }
+        }
+        return result;
     }
 
     /// <summary>
@@ -223,12 +276,10 @@ public sealed class SessionStore
             Directory.CreateDirectory(dir);
             File.Copy(file, Path.Combine(dir, $"{sessionId}-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl"), overwrite: true);
 
-            foreach (var f in new DirectoryInfo(dir).GetFiles("*.jsonl")
-                         .OrderByDescending(f => f.CreationTimeUtc)
-                         .Skip(MaxSessionBackups))
-            {
+            DateTime cutoff = DateTime.UtcNow - SessionBackupMaxAge;
+            var files = new DirectoryInfo(dir).GetFiles("*.jsonl").OrderByDescending(f => f.CreationTimeUtc).ToList();
+            foreach (var f in files.Where((f, i) => i >= MaxSessionBackups || f.CreationTimeUtc < cutoff))
                 f.Delete();
-            }
         }
         catch { /* best effort — 백업 실패가 이어하기를 막지는 않는다 */ }
     }

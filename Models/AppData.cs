@@ -60,6 +60,12 @@ public sealed class AppData
     /// </summary>
     public bool AutoUpdateCli { get; set; } = true;
 
+    /// <summary>
+    /// 대화 기록 보관 기간(일). Claude Code 의 cleanupPeriodDays 를 모든 계정 설정에 이 값으로 맞춘다.
+    /// null = Claude 기본값(30일)을 따르고 앱은 손대지 않는다. 자세한 규칙은 SessionRetention.
+    /// </summary>
+    public int? SessionRetentionDays { get; set; }
+
     /// <summary>관리 창의 마지막 위치/크기. 다음에 열 때 같은 자리에 복원한다.</summary>
     public WindowPlacement? MainWindowPlacement { get; set; }
 
