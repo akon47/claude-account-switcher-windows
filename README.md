@@ -43,7 +43,10 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
 - System-tray resident, dark themed UI, custom window chrome (Windows 11 snap layouts and rounded
   corners), per-monitor DPI, single instance (relaunching brings the existing window forward),
   remembered window placement.
-- Capture the currently logged-in account, add a new account (isolated login), switch, rename, delete.
+- Import the account signed in on this PC, add a new account (isolated login), switch, rename (F2), delete.
+  Fewer interruptions: accounts are named from their sign-in automatically, and switching or deleting happens right
+  away with an **Undo** button in the toast (a deleted account's folder is kept for 30 days). If this PC's sign-in
+  isn't in the list, a banner adds it in one click.
 - **Installs Claude Code for you** — no need to set up the CLI first. If `claude` isn't on the PC, adding an
   account (or launching one) offers to install the official native build: it's downloaded with a progress bar,
   verified against the release's SHA-256, installed, and `%USERPROFILE%\.local\bin` is added to your PATH
@@ -56,6 +59,13 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
   manually) in **Settings → Claude Code**. Native installs only — npm/winget installs are left to their package manager.
 - Launch a profile in a new terminal in a chosen folder. When you finish signing in to a new account, the list
   updates by itself and a toast offers to switch to it.
+- **Chat history retention** — Claude Code deletes conversations unused for 30 days by default (`cleanupPeriodDays`).
+  **Settings → Chat history** lets you pick 90 days / 180 days / 1 year / keep forever for every account at once, and shows
+  how many conversations (and how much disk) are kept. The chat history window marks conversations that will be deleted
+  within 7 days (**"Deleted in N d"**), and **Import → Restore from backup** reopens the copies the app kept before replacing them.
+- **The current plan and sign-in expiry** — the plan badge shows the server's current plan, not the one saved at sign-in,
+  so upgrades and downgrades show up right away. Claude sign-ins have a fixed end date that use doesn't extend; within
+  10 days the row shows **"Sign-in ends in N d"** — click it to sign in again (the email is pre-filled).
 - **Usage at a glance** — each account shows its remaining 5-hour session limit with a reset
   countdown. When the **weekly limit** is used up it shows **0%** with the time until the weekly
   reset (since a full 5-hour window can't be used while the weekly cap is exhausted). Plans without a
@@ -63,18 +73,22 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
   weekly and per-model limits. Plan badges follow the new names (Pro / Max / **Ultra**).
 - **Resume a recent session in one click** — the 🕘 button on an account row (or its right-click menu,
   or the tray menu) lists that account's latest conversations; pick one to resume it under the same
-  account. The row menu also gathers switch, launch, re-login, keep-alive, copy email, open profile
-  folder and delete, with F5 / F2 / Enter / Delete / Ctrl+N / Ctrl+L shortcuts.
+  account. Each row has **Switch · New window ▾ (open straight in one of your 8 recent folders) · 🕘 · ⋯**; the ⋯ /
+  right-click menu gathers rename, sign in again, auto start, copy email, open account folder and delete, with
+  F5 / F2 / Enter / Delete / Ctrl+N / Ctrl+L / Ctrl+H shortcuts.
 - **Keep session alive** (per-account toggle) — the moment an account's 5-hour window resets, the app
-  sends a tiny headless message so a fresh window starts right away. Runs while the tray app is resident.
-  Two modes per account: **Always** (restart around the clock) or a **Schedule** — pick the reset time
+  sends a tiny headless message so a fresh window starts right away (no transcript is saved). Runs while the tray app
+  is resident. Click the pill in the list to choose **Off**, **Always** (restart around the clock) or a **Schedule**
+  (previewed on a 24-hour strip) — pick the reset time
   you want (e.g. *first reset 11:00*) and how many back-to-back windows per day; the app starts the first
   window 5 hours earlier (06:00) and keeps the resets at 11:00 · 16:00 · 21:00 · 02:00, then pauses until
   the next day so the timetable stays the same every day. The list shows the mode and the next planned start.
 - **Resume sessions across accounts** — browse any account's past Claude Code conversations and
   continue one under a *different* account (opens a copy, so the original stays put). Going back and
   forth is safe: when you resume a session that the target account already has an older copy of, the
-  newer transcript wins (the old copy is backed up); if both copies diverged you're asked which to keep.
+  newer transcript wins (the old copy is backed up); if both copies diverged you're asked which to keep. Search,
+  double-click to continue, `/rename` titles, and /rewind history travel with the copy; the latest Claude Code's
+  account check is handled for you.
 - **Account status line** — when running an account concurrently, claude shows a bottom status line
   with the account email · plan · name · live session %.
 - **Re-login without losing the profile** — when a plan or subscription changes (or a token expires),
@@ -92,8 +106,9 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
   so the first time you enable it Windows asks for administrator approval (UAC) once to register the app's
   self-signed certificate. The uninstaller offers to remove that certificate again.
 - Start with Windows (autostart).
-- **Automatic updates** — checks GitHub Releases on startup (and on demand from the tray menu) and
-  offers to download & install a newer version.
+- **Automatic updates** — checks GitHub Releases at startup and every 6 hours (can be turned off). A new version is
+  announced without interrupting you: a banner at the top of the main window (**Update** / **Skip this version**) and a
+  tray notification. You can also check by hand from the tray menu or Settings.
 - **14 UI languages**, auto-detected from your Windows display language (English, 한국어, 日本語,
   简体中文, 繁體中文, Español, Français, Deutsch, Português, Русский, Italiano, Türkçe, Tiếng Việt,
   Bahasa Indonesia). Each is a self-describing `Localization/<culture>.json` discovered at runtime —

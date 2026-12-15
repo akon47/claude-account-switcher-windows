@@ -88,8 +88,9 @@ public sealed class UsageService
     private const string ProfileUrl = "https://api.anthropic.com/api/oauth/profile";
 
     // 토큰 갱신 엔드포인트. 지금 claude 는 platform.claude.com 을 쓰고, api.anthropic.com 도 아직 같은 응답을 준다(2026-12 확인).
-    // 앞의 것이 404 면(옮겨 갔으면) 다음 것으로. console.anthropic.com/v1/oauth/token 은 404 — 그리로 보내면 갱신이 조용히 실패한다.
-    private static readonly string[] TokenUrls = ["https://platform.claude.com/v1/oauth/token", "https://api.anthropic.com/v1/oauth/token"];
+    // 이 앱의 헤더로 검증된 api.anthropic.com 을 먼저 쓰고, 404(옮겨 감)·403(막힘)이면 platform.claude.com 으로 넘어간다.
+    // console.anthropic.com/v1/oauth/token 은 404 — 그리로 보내면 갱신이 조용히 실패한다.
+    private static readonly string[] TokenUrls = ["https://api.anthropic.com/v1/oauth/token", "https://platform.claude.com/v1/oauth/token"];
     private const string ClientId = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
     private const string BetaHeader = "oauth-2025-04-20";
 
@@ -348,7 +349,8 @@ public sealed class UsageService
                 };
                 AddCliHeaders(req); // User-Agent 가 없으면 Cloudflare 가 1010(403)으로 막는다
                 resp = await Http.SendAsync(req);
-                if (resp.StatusCode != HttpStatusCode.NotFound) break; // 404 = 이 주소는 이제 없다 → 다음 주소
+                // 404 = 이 주소는 이제 없다, 403 = 이 주소가 요청을 막는다 → 다음 주소(마지막 주소의 응답으로 판정)
+                if (resp.StatusCode is not (HttpStatusCode.NotFound or HttpStatusCode.Forbidden)) break;
             }
             using var _ = resp;
             if (resp is null) return (null, false);

@@ -37,10 +37,17 @@
   첫 실행 시 윈도우 UI 언어로 자동 선택.
 - **자동 업데이트**: `Services/UpdateService.cs` 가 GitHub `releases/latest` 태그를 현재 어셈블리 버전과
   비교 → 새 버전이면 `*Setup.exe` 자산을 받아 인스톨러 실행(시작 시 1회 + 트레이 "업데이트 확인" 메뉴).
-- **버전**: csproj `<Version>`(현재 0.14.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.15.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
-  `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max).
+  `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
+- **플랜은 서버 값으로(0.15.0)**: 자격증명의 `subscriptionType` 은 **로그인 때 값에 머문다** — Pro→Max 로 올려도 계속 pro
+  (사용자가 실제로 겪음). 그래서 사용량 조회 때 `GET api.anthropic.com/api/oauth/profile`(같은 토큰·헤더)의
+  `organization.organization_type`(claude_pro / claude_max …)·`rate_limit_tier` 를 함께 받아 `Profile.PlanType/PlanTier/PlanCheckedAt` 에
+  둔다(profiles.json). claude 가 받아 둔 `oauthAccount.organizationType`(+`profileFetchedAt`)은 더 최근일 때만 쓰는 차선.
+  `PlanLabel` = PlanType 이 있으면 그것, 없으면 자격증명. `account.has_claude_max/pro` 도 응답에 있다.
+- **로그인 만료일(0.15.0)**: `claudeAiOauth.refreshTokenExpiresAt`(ms) — **써도 늘어나지 않는다**(문서·바이너리 확인). 10일 안이면
+  목록 상태 칸 아래 "로그인 N일 남음"(누르면 다시 로그인). 다시 로그인은 `claude auth login --email <이메일>`(이메일 미리 채움).
 - **인증된 Ultra 는 5시간 세션 창이 없다**: usage 응답이 `five_hour: null` + `seven_day` 만 온다. `UsageService` 는
   이를 `SessionUsage.HasSessionWindow=false` 로 다루고(예전엔 통째로 버려 "—"만 보였음), 목록은 "주간 NN%"를 주 표시로,
   세션 자동 유지는 비활성(체크박스 잠금 + 감시자 스킵), 상태줄 ps1 도 `seven_day` 로 폴백한다.
@@ -59,6 +66,12 @@
   채널(`~/.claude/settings.json` 의 autoUpdatesChannel, 기본 latest) 최신 버전과 비교해 더 새것이 있으면 진행률 창과 함께
   `claude update` 를 먼저 돌린다 — 안 그러면 열자마자 claude 의 백그라운드 업데이트가 받아 놓고 "다시 시작하면 적용"을 띄운다.
   최신이면 10분간 다시 묻지 않고, 확인(4초 제한)·업데이트가 실패해도 실행은 막지 않는다. npm·winget 설치는 건드리지 않는다.
+- **대화 기록 보관 기간(0.15.0)**: Claude Code 는 세션을 시작할 때마다(대화형·`-p` 모두, `--bare` 만 제외) 백그라운드로
+  `cleanupPeriodDays`(기본 30, **최소 1 — 0 은 검증 실패**)보다 오래 쓰지 않은 대화·서브에이전트·file-history·plans 등을 지운다
+  (나이 = 파일 수정 시각). `SessionRetention` 이 고른 값(`AppData.SessionRetentionDays`, null=Claude 기본)을 ~/.claude 와 모든 프로필의
+  settings.json 에 쓰고(시작·실행 직전·세션 유지 직전), "계속 보관"은 문서가 권하는 3650. 기본값으로 되돌리면 **앱이 쓴 값과 같은 것만** 지운다.
+  사용자가 모르게 지워지는 걸 막으려 대화 기록 창에 "N일 후 삭제"와 안내 줄을 둔다. 백업(`backups\sessions`)은 이 정리 대상이 아니라
+  "백업에서 되살리기"의 원본이 된다(1년·300개 보관). 복사·되살린 대화는 수정 시각을 지금으로 맞춘다(안 그러면 곧바로 다시 지워짐).
 - **Windows 11 새 우클릭 메뉴(스파스 패키지)**: 2026-10 선택 업데이트(KB5127936)부터 "더 많은 옵션 표시"가 **기본 꺼짐**이라
   레지스트리 동사(클래식 메뉴)는 Shift+우클릭이나 Windows 설정 변경 없이는 안 보인다. 새 메뉴는 **패키지 ID 가 있는 앱의
   IExplorerCommand** 만 받으므로, 설치 폴더를 외부 위치로 삼는 스파스 패키지(`shell\Claude-Account-Switcher.msix`)와
@@ -72,9 +85,10 @@
 
 ```
 App.xaml(.cs)              합성 루트(DI). 단일 인스턴스(SingleInstance) + 전역 예외 처리(테마 오류창, 앱은 계속) + 트레이 상주
-                          + 트레이 메뉴(빠른 전환 / 새 창 실행▸계정 / 최근 세션 이어하기▸(전 계정, 열 때 비동기) / 자동실행 /
-                          탐색기 / 설정 / 업데이트 / 종료; 툴팁에 활성 계정·잔량). --launch <id> --dir <path>(탐색기 메뉴),
-                          --show, --autostart, --screenshot <png> [--page main|settings|sessions] [--height <DIP>](UI 검증용 렌더 후 종료),
+                          + 트레이 메뉴(관리 창 열기 / 기본 계정 바꾸기(✓ 기본 계정) / 새 창 열기▸계정▸최근 폴더·다른 폴더 /
+                          최근 대화 이어하기▸(전 계정, 열 때 비동기) / 설정 / 업데이트 / 종료 — 켜고 끄는 항목은 설정 창에만;
+                          툴팁에 기본 계정·잔량). --launch <id> --dir <path>(탐색기 메뉴),
+                          --show, --autostart, --screenshot <png> [--page main|settings|sessions|rowmenu|keepalive|skip|confirm|input] [--height <DIP>](UI 검증용 렌더 후 종료),
                           --trust-package-cert(관리자 권한으로 다시 띄워져 패키지 인증서만 신뢰 등록하고 종료).
                           관리 창 X = 트레이로 숨김(최초 1회 안내 풍선). 창은 DI로 resolve.
 app.manifest               PerMonitorV2 DPI + longPathAware + asInvoker.
@@ -82,19 +96,20 @@ Controls/InfoBar.cs        안내 띠(심각도 Info/Success/Warning/Error 아�
 Controls/ThemedWindow.cs   커스텀 다크 타이틀바 Window 베이스. SystemCommands 바인딩 + DWM 힌트(다크 프레임·둥근 모서리·테두리색)
                           + Win11 스냅 레이아웃(WM_NCHITTEST→HTMAXBUTTON, 호버/클릭 직접 처리) + 최대화 프레임 여백(ContentMargin, DPI).
                           P/Invoke 는 Controls/NativeMethods.cs 한곳에.
-Views/MainWindow.xaml(.cs) 관리 창(ThemedWindow). 프로필 목록(플랜 색뱃지/잔량 색/⚠ 모델별 한도/활성 녹색 표시등) + 캡처/추가/전환/
-                          실행/이름변경/삭제/새로고침/설정. 행 우클릭 메뉴(전환·새 창·최근 세션 이어하기▸·다시 로그인·세션 유지·
-                          이메일 복사·폴더 열기·삭제) + 행 끝 🕘 드롭다운(같은 목록). 빈 상태 안내, 조회 중 얇은 진행줄,
-                          토스트(전환/복사/삭제), 단축키(F5·F2·Enter·Delete·Ctrl+N·Ctrl+Shift+N·Ctrl+L·Ctrl+H·Ctrl+,).
-                          창 위치/크기 기억(WindowPlacementBehavior). 처음 열면 활성 계정이 기본 선택.
-                          이름칸 더블클릭=편집(EditableTextBlock이 셀 전체 더블클릭 처리·핸들드), 행 더블클릭=전환(이름칸 제외)
-Views/InputDialog          이름 입력 다이얼로그(테마)
-Views/MessageDialog        정보/오류/확인 다이얼로그(테마, 종류 아이콘 + 선택·복사 가능한 본문)
-Views/SkipPermissionsDialog --dangerously-skip-permissions 부여 여부 + "다시 묻지 않음"
-Views/SettingsWindow       설정(카드 섹션, 켜기·끄기는 토글 스위치 행): Claude Code(설치 상태·버전·위치·Git 안내) · 일반(자동실행/탐색기/상태줄/언어) · 실행 셸·관리자 권한 · 스킵권한 재설정 ·
-                          업데이트(자동 확인 토글 + 지금 확인) · 정보(버전/GitHub/데이터 폴더)
-Views/KeepAliveDialog      세션 유지 방식 다이얼로그: 항상(리셋 즉시) / 시간표(첫 리셋 시각 + 하루 창 개수, 미리보기).
-                          목록 "세션 유지" 칸의 라벨 버튼("항상" / "11:00 ×4")을 누르면 열림. 확인 시 토글도 켜짐
+Views/MainWindow.xaml(.cs) 관리 창(ThemedWindow). 안내 띠(Claude Code 설치 · 앱 새 버전 · 목록에 없는 이 PC 로그인) + 계정 목록
+                          (계정=이름+이메일 두 줄 / 플랜 색뱃지 / 잔량 색·⚠ / 상태: 표시등 또는 "로그인하기"·"다시 로그인" 링크, 아래에 "로그인 N일 남음" /
+                          자동 시작 알약 / 행 동작 [전환]·[새 창 ▾ 최근 폴더]·🕘 최근 대화·⋯ 행 메뉴) + 아래 [계정 추가 ▾](로그인 / 이 PC 로그인 가져오기).
+                          행 메뉴(우클릭·⋯ 같은 것, x:Shared=False): 기본 계정으로·새 창·최근 대화▸·이름 바꾸기 F2·다시 로그인·자동 시작·이메일 복사·
+                          폴더 열기·삭제. 빈 상태는 상황별 주 버튼(로그인돼 있으면 "<이메일> 가져오기"), 진행줄은 0.3초 넘을 때만, 토스트(종류 색·동작 버튼
+                          [전환]/[되돌리기]·호버 유지), 단축키(F5·F2·Enter·Delete·Ctrl+N·Ctrl+Shift+N·Ctrl+L·Ctrl+H·Ctrl+,). 행 어디든 더블클릭=전환
+                          (이름 칸은 EditOnDoubleClick=False — F2·메뉴로 편집). 목록은 ReloadFromStore 가 행을 재사용해 제자리 갱신(ProfileItemViewModel.Sync).
+Views/InputDialog          이름 입력 다이얼로그(테마, 빈 값이면 확인 잠금, 아래 도움말 한 줄)
+Views/MessageDialog        정보/오류/확인 다이얼로그(종류 아이콘 + 굵은 제목(첫 문단) + 흐린 본문, 버튼 문구 지정, 위험이면 빨강·Enter=취소)
+Views/SkipPermissionsDialog 권한 확인 건너뛸지(안전한 "확인받으며 실행"이 강조·기본, "확인 없이 실행"은 빨강) + "이 선택 기억하기"
+Views/SettingsWindow       설정(카드, 켜기·끄기는 토글 스위치 행): 일반(자동실행/탐색기(+Win11 새 메뉴는 켜져 있을 때만)/상태줄/언어) ·
+                          새 창(셸 이름·관리자·권한 확인 세 칸 세그먼트) · 대화 기록 보관 · Claude Code(상태·업데이트·Git) · 정보·업데이트(건너뛰기 포함)
+Views/KeepAliveDialog      자동 시작 다이얼로그: 끄기|항상|시간표 세그먼트 + 시간표면 첫 초기화 시각·하루 횟수·24시간 띠 미리보기.
+                          목록 "자동 시작" 칸의 알약("꺼짐"/"항상"/"11:00부터 4번")을 누르면 열림. 끄기는 시간표를 남겨 둔다
 Views/SessionBrowserWindow 세션 브라우저: 소스 계정 선택→세션 목록(프로젝트/이름/마지막사용/미리보기), 대상 계정 골라 이어하기(resume).
                           다중선택 후 "내보내기"로 번들(.claudesession) 저장 / "파일에서 가져오기"로 다른 PC 번들 열어 이어하기
 ViewModels/*               MainViewModel / InputDialog / MessageDialog / SkipPermissionsDialog / KeepAliveDialog / Settings / ProfileItem
@@ -109,7 +124,8 @@ Services/ClaudeCli.cs      claude 찾기(Locate)·버전(GetVersionAsync)·창 �
 Services/ClaudeInstaller.cs 네이티브 설치(공식 install.ps1 절차 + PATH). 내려받는 동안만 취소 가능, 요청 30초·무응답 45초 제한
 Services/ClaudeCliService.cs 설치 상태(Path/Version/IsInstalling/GitBashPath/StatusText, 관찰 가능) + 사용자 흐름(묻기→진행률 설치→
                           Installed 이벤트). 관리창 안내 띠·설정 카드·트레이 "Claude Code 설치…"가 같은 인스턴스(싱글턴)를 본다
-Services/UpdateCoordinator.cs  업데이트 흐름(확인→동의→진행률 다운로드→인스톨러→종료 요청). 시작 8초 후 1회 + 6시간마다(AutoUpdateCheck).
+Services/UpdateCoordinator.cs  업데이트 흐름(확인→진행률 다운로드→인스톨러→종료 요청). 시작 8초 후 1회 + 6시간마다(AutoUpdateCheck).
+                          자동 확인은 막는 창 대신 Available(관리 창 안내 띠 [업데이트]/[이 버전 건너뛰기]) + Found(트레이 알림). 수동은 바로 묻는다.
 Services/SingleInstance.cs 뮤텍스 + 이름 있는 이벤트. 두 번째 인스턴스는 첫 인스턴스에 "창 보여라" 신호만 보내고 종료.
 Services/UsageFormatter.cs 사용량 → 문자열(목록/트레이 "73%" 또는 "주간 85%", 리셋 카운트다운, 상세 툴팁). 목록·트레이가 공유.
 Services/ClipboardHelper.cs 클립보드 쓰기(잠김 재시도).
@@ -133,6 +149,10 @@ Services/SessionStore.cs   프로필별 대화 세션(트랜스크립트) 열거
                           세션 이름은 트랜스크립트의 `ai-title`(대화 진행 중 갱신 → 파일 꼬리에서 마지막 값 = 현재 이름; ReadLastAiTitle).
                           서브에이전트는 신구조 모두 복사: (신) 세션 사이드카 폴더 `<enc>\<id>\`(subagents 등) 통째 + (구) 평면 agent-*.jsonl(내부 sessionId==부모).
                           ImportInto(overrideProjectFolder): 다른 PC 로 옮겨 작업 폴더가 바뀌면 새 cwd 로 다시 인코딩한 enc 폴더로 복사(resume 가 찾게)
+Services/SessionRetention.cs 대화 기록 보관 기간(cleanupPeriodDays)을 모든 설정 폴더에 맞춤 + 보관 중인 양 계산 + 트랜스크립트→설정 폴더
+Services/ClaudeSettingsJson.cs settings.json 안전 편집(JSONC 허용, 못 읽으면 안 씀, 바뀐 게 없으면 안 씀). 상태줄·보관 기간이 공유
+Services/ClaudeSessions.cs 설정 폴더의 살아 있는 claude 수(`sessions\<pid>.json` 의 pid + procStart(FILETIME) 확인). 전환 경고·토큰 갱신 양보에 씀
+Services/SizeFormatter.cs  바이트 → "1.3 GB"
 Services/SessionBundle.cs  세션 내보내기/가져오기(단일 파일 `.claudesession`, 실체는 zip). 저장소 구조(projects\<enc>\)를 그대로 미러링
                           (본문 + 사이드카/서브에이전트) + manifest.json(id/enc/cwd/이름/미리보기/원본계정). Read 는 임시폴더에 풀어 ImportInto 가능.
                           선택 시 작업 폴더(cwd)도 workdirs\<enc>\ 로 담음(무거운/재생성 폴더 제외: node_modules·.git·bin/obj·dist 등).
@@ -164,8 +184,9 @@ ShellExtension/            별도 프로젝트(NativeAOT, 약 1.5MB DLL). IExplo
 Localization/              LocalizationManager(런타임 스캔) + LocExtension + <culture>.json 14개(_culture/_name 메타)
 Models/Profile.cs          프로필 모델(계산 속성). PlanDisplayName(서버 표시 이름) / PlanLabel / LastUsage(SessionUsage 메모리 캐시).
                           KeepSessionAlive(토글) + KeepAliveSchedule(null=항상 모드, 값 있으면 시간표 모드)
-Models/AppData.cs          profiles.json 영속 데이터(Profiles, ActiveProfileId, LastWorkingDir, Shell, RunAsAdmin, SkipPermissions, Language,
-                          StatusLine, AutoUpdateCheck, AutoUpdateCli, MainWindowPlacement, CloseToTrayHintShown)
+Models/AppData.cs          profiles.json 영속 데이터(Profiles, ActiveProfileId, LastWorkingDir, RecentWorkingDirs, Shell, RunAsAdmin, SkipPermissions,
+                          Language, StatusLine, AutoUpdateCheck, AutoUpdateCli, SessionRetentionDays, SkippedUpdateVersion, IgnoredHomeEmail,
+                          MainWindowPlacement, CloseToTrayHintShown)
 Models/WindowPlacement.cs  창 위치/크기 기억값(DIP)
 Models/ShellKind.cs        PowerShell | Cmd
 ViewModels/ProfileItemVM   행 표시. PlanKind/PlanLabel(뱃지), StatusKind(표시등), SessionLevel(색 구간), HasSessionWindow(세션 창 유무) 계산
@@ -293,6 +314,12 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   Windows 11 사용자에게 1회 트레이 안내(`AppData.ModernMenuHintShown`, 누르면 설정 창) / **드라이브 루트에서 탐색기 메뉴 실행이
   안 되던 버그 수정**(`--dir "C:\"` 가 `C:"` 로 들어옴) / 설정 > 정보 아이콘 흐림 수정(app.png) / release 워크플로 수동 실행(시험 빌드).
 
+- **0.15.0 최신 Claude Code 대응 + 상용 수준 UI/UX**: 대화 기록 보관 기간(위) · 서버 플랜 · 로그인 만료 표시 ·
+  다른 계정 이어하기 `--allow-account-switch` · /rename 이름 · 긴 폴더 해시 · file-history/memory 복사 · 세션 유지 한마디 기록 안 남김 ·
+  토큰 갱신 경합 방지. UI: 행 동작([전환]·[새 창 ▾ 최근 폴더]·🕘·⋯), 확인 대신 토스트 [되돌리기](전환·삭제), 이름 자동,
+  목록 제자리 갱신, 확인 창 제목/본문·동작 버튼·위험 빨강, 대화 기록 검색·가져오기 ▾·내보내기 ▾, 자동 시작 끄기|항상|시간표 + 24시간 띠,
+  설정 재배치·권한 확인 세그먼트, 트레이 재구성, 앱 업데이트는 안내 띠 + [이 버전 건너뛰기], 한국어 해요체·용어 정리(14개 언어 반영).
+
 ## 남은 일 / 다음 후보
 
 - **Windows 11 새 우클릭 메뉴에서 아직 안 해 본 것(0.13.0)**: ① 사람이 직접 하는 제거(조용하지 않은 제거)에서 certutil 로 인증서를
@@ -302,7 +329,9 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
 - 코드 서명(SmartScreen 제거 — 인증서 필요). 공인 인증서가 생기면 스파스 패키지도 그걸로 서명해 UAC 단계를 없앨 수 있다
   (build-package.ps1 의 서명 단계와 `ShellPackage` 의 인증서 신뢰 단계만 바뀐다).
 - DPAPI로 저장 자격증명 암호화
-- 업데이트 "이 버전 건너뛰기", 다국어 추가
+- 다국어 추가. 토스트 여러 개 쌓기(지금은 한 칸 — 새 토스트가 이전 것을 덮는다).
+- Windows 자격 증명 관리자 저장소: 바이너리에 `windows-credman-with-plaintext-fallback`(플래그 `tengu_windows_credman`, 2026-12 기준 꺼짐)이
+  있다. 켜지면 `.credentials.json` 이 없어져 캡처·전환·사용량이 모두 근거를 잃는다 — 그때는 `claude auth status --json` 으로 감지해 안내할 것.
 
 ## 알아둘 점 / 함정
 
@@ -320,7 +349,11 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   WPF 버튼이 못 받음). 최대화 여백은 `ContentMargin`(SM_CXFRAME+SM_CXPADDEDBORDER, DPI 반영)으로 템플릿에 바인딩.
 - **단일 인스턴스**: `Local\ClaudeAccountSwitcher.SingleInstance` 뮤텍스. 두 번째 실행은 기존 창을 앞으로 올리고 끝난다.
   탐색기 `--launch` 와 `--screenshot` 은 이 검사 전에 처리된다(트레이 없이 바로 끝나는 모드).
-- **UI 검증은 `--screenshot`**: `Claude-Account-Switcher.exe --screenshot out.png --page main|settings|sessions` 이 창을
+- **UI 문구·대화 규칙(0.15.0, 사용자 요청 "토스·카카오 수준")**: 한국어는 **해요체**, 용어는 계정(프로필 X)·기본 계정(활성 X)·
+  대화(세션 X, 5시간 창은 "5시간 한도")·가져오기(캡처 X)·새 창. 확인 창은 `Confirm(title, message, okText, cancelText, danger)` —
+  메시지의 빈 줄 앞 첫 문단이 굵은 제목, 버튼엔 실제 동작을 적는다("예/아니오" 금지). 위험한 동작은 danger(빨강, Enter 기본 아님).
+  되돌릴 수 있는 동작은 묻지 말고 토스트 [되돌리기]. 새 문자열은 ko·en 을 먼저 정하고 나머지 12개 언어도 같이 채운다.
+- **UI 검증은 `--screenshot`**: `Claude-Account-Switcher.exe --screenshot out.png --page main|settings|sessions|rowmenu|keepalive|skip|confirm|input` 이 창을
   렌더링해 PNG 로 저장하고 종료한다(사람이 보지 않아도 에이전트가 확인 가능). 실행 중인 설치본과 무관하게 동작.
   `--no-cli` 를 붙이면 claude 가 없는 PC 의 화면(안내 띠·설정 카드)을 그린다.
 - **claude 설치/실행 함정(0.14.0)**:
@@ -385,9 +418,24 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   를 쓸 수 없다(설정해 두면 Start 에서 예외). 그래서 격리 폴더는 **셸 명령 안에서** 건다
   (`cmd: set "CLAUDE_CONFIG_DIR=…" & …` / `pwsh: $env:CLAUDE_CONFIG_DIR='…'; …`). 일반 실행도 같은 방식으로
   통일했으니 한쪽만 되돌리지 말 것(경로에 공백·`&`·작은따옴표가 들어가도 이 인용 방식으로 안전).
-- **세션 유지 한마디는 트랜스크립트를 남긴다**: `claude -p "hi"` 는 cwd(UserHome)의 `projects\C--Users-<me>\` 에
-  작은 세션 파일(entrypoint sdk-cli, 첫 메시지 "hi")을 매번 만든다. 세션 브라우저는 이를 숨긴다(SessionStore.IsSdkEntry +
-  Launcher.KeepAlivePrompt 비교). 프롬프트 문자열을 바꾸면 옛 기록이 다시 보이므로 바꾸지 말 것.
+- **세션 유지 한마디**: 0.15.0 부터 `claude -p --no-session-persistence --safe-mode --model haiku "hi"` — 기록을 남기지 않고
+  훅·플러그인·MCP 를 띄우지 않으며 모델별 주간 한도를 아낀다. `--bare` 는 **claude.ai 로그인을 쓰지 않아** 쓸 수 없다.
+  예전 버전이 남긴 "hi" 기록(entrypoint sdk-cli)은 세션 브라우저가 계속 숨긴다(SessionStore.IsSdkEntry + KeepAlivePrompt) —
+  프롬프트 문자열을 바꾸지 말 것.
+- **다른 계정 대화 이어하기(2.1.341+)**: 트랜스크립트에 `session-owner`(accountUuid/organizationUuid)가 남고, 다른 계정으로
+  `--resume` 하면 claude 가 묻거나(대화형) 멈춘다(-p). 앱이 확인을 받은 뒤 `--allow-account-switch`(같은 세션) 를 붙인다(버전 확인 후).
+  `--fork-session` 은 새 id 사본이라 앱의 복사 모델과 겹쳐서 쓰지 않는다.
+- **세션 이름**: `/rename` → `custom-title`(customTitle) 이 `ai-title` 보다 우선. claude 는 둘(+last-prompt)을 **파일 끝에 다시 적어 둔다**
+  → 꼬리 128KB 만 읽으면 된다. 트랜스크립트 앞부분엔 수백 KB 짜리 요청 기록 줄이 있어 cwd 를 안 뒤에는 64KB 넘는 줄을 파싱하지 않는다.
+  목록 대상은 이름이 GUID 인 `projects\<enc>\<id>.jsonl` 만(agent-*, `<id>.orphaned-….jsonl`, 사이드카 폴더 안 파일 제외).
+- **projects 폴더명**: 영숫자 아닌 문자 → '-', **200자를 넘으면 200자 + "-" + 해시**(cwd 의 31 곱셈 32비트 해시 절댓값의 36진수).
+  206자 cwd 로 claude 가 만든 폴더명과 일치 확인(ProjectFolderEncoder).
+- **토큰 갱신 경합**: claude 는 `.oauth_refresh.lock` 로 갱신을 잠그고 임시 파일로 쓴다. 앱이 같은 리프레시 토큰으로 동시에 갱신하면
+  한쪽이 거부될 수 있어, 그 설정 폴더에 살아 있는 claude(`sessions\<pid>.json`)가 있으면 갱신을 claude 에 맡기고(Unavailable — 화면은
+  직전 값 유지) 앱이 쓸 때는 임시 파일 → File.Replace. 갱신 주소는 api.anthropic.com 먼저, 404/403 이면 platform.claude.com(claude 현재 주소).
+- **전환 경고**: 예전 `IsClaudeRunning` 은 claude.exe 를 모두 세서 격리 창·세션 유지까지 걸려 늘 경고가 떴다. 이제 ~/.claude 의
+  `sessions\<pid>.json` 으로 **기본 로그인을 쓰는 claude 만** 센다. 전환·삭제는 확인 창 없이 하고 토스트 [되돌리기]를 준다
+  (삭제한 프로필 폴더는 `backups\deleted\<id>-<시각>` 으로 옮겨 30일 뒤 시작할 때 정리).
 - **빈 프로필 폴더 정리**: 시작 시 `ProfileStore.PruneOrphanDirs` 가 profiles.json 에 없고 `.credentials.json`/`.claude.json`/
   `projects` 가 전부 없는 폴더(plugins/ 만 남은 껍데기)만 지운다. 데이터가 있는 폴더는 절대 건드리지 않는다.
 - **`--show` 인자**: 트레이 토스트 대신 관리 창을 바로 연다(바로가기/UI 자동화용). `--autostart` 는 토스트 억제.

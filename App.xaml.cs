@@ -510,7 +510,7 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu|keepalive|skip|confirm|input] [--height &lt;DIP&gt;] [--no-cli]</c>: 해당 창을 띄워 렌더링한 뒤
+    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu|keepalive|skip|confirm|input] [--height &lt;DIP&gt;] [--no-cli] [--lang &lt;culture&gt;]</c>: 해당 창을 띄워 렌더링한 뒤
     /// PNG 로 저장하고 종료한다. --no-cli 는 claude 가 설치돼 있지 않은 것처럼 그린다.
     /// 사람이 보지 않고도(에이전트·CI) UI 변경을 확인하기 위한 개발용 모드. 처리했으면 true.
     /// </summary>
@@ -524,6 +524,9 @@ public partial class App : Application
 
         _store.Load();
         InitLanguage();
+        // --lang <culture>: 저장된 언어와 상관없이 그 언어로 그린다(다국어 문구 넘침 확인용, 설정은 바꾸지 않는다).
+        int li = Array.IndexOf(args, "--lang");
+        if (li >= 0 && li + 1 < args.Length) LocalizationManager.Instance.Culture = args[li + 1];
         ClaudeCli.SimulateMissing = args.Contains("--no-cli"); // claude 가 없는 PC 의 화면(설치 안내 띠·설정 카드)을 보기 위해
         _mainVm = _services.GetRequiredService<MainViewModel>();
 
