@@ -182,7 +182,7 @@ public sealed class UsageService
 
             // 이 로그인을 쓰는 claude 가 돌고 있으면 갱신은 그쪽에 맡긴다 — 같은 리프레시 토큰으로 동시에 갱신하면
             // 한쪽이 거부돼 멀쩡한 계정이 "다시 로그인 필요"로 보이거나, 더 새 토큰을 덮어쓸 수 있다.
-            bool claudeOwnsRefresh = Path.GetDirectoryName(credentialsPath) is { } configDir && ClaudeSessions.LiveCount(configDir) > 0;
+            bool claudeOwnsRefresh = AppPaths.IsReadOnly || Path.GetDirectoryName(credentialsPath) is { } configDir && ClaudeSessions.LiveCount(configDir) > 0;
 
             // 만료(또는 임박)면 먼저 갱신
             bool nearExpiry = expiresAt is null || expiresAt <= DateTimeOffset.UtcNow.AddMinutes(1);

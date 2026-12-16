@@ -284,9 +284,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>앱 버전 문구(예: "버전 0.12.0").</summary>
     public string VersionText => L.Tr("SetVersionFmt", UpdateService.CurrentVersion.ToString(3));
 
-    /// <summary>지금 업데이트 확인(결과를 항상 알려준다). 진행 중엔 버튼이 잠긴다.</summary>
+    /// <summary>지금 업데이트 확인: 업데이트 창이 확인부터 적용까지 이어 간다.</summary>
     [RelayCommand]
-    private Task CheckUpdates() => _updates.CheckAsync(manual: true);
+    private void CheckUpdates() => _updates.Open();
 
     [RelayCommand]
     private static void OpenDataFolder()

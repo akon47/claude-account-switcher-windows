@@ -1,0 +1,260 @@
+using System.Diagnostics;
+using System.Net.Http;
+using System.Windows.Shell;
+using ClaudeAccountSwitcher.Localization;
+using ClaudeAccountSwitcher.Services;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace ClaudeAccountSwitcher.ViewModels;
+
+/// <summary>업데이트 창이 지금 보여 주는 단계.</summary>
+public enum UpdateStage
+{
+    /// <summary>새 버전이 있는지 묻는 중</summary>
+    Checking,
+
+    /// <summary>지금 버전이 최신</summary>
+    UpToDate,
+
+    /// <summary>새 버전이 있다. 받을지 묻는다.</summary>
+    Available,
+
+    /// <summary>받는 중(진행률·속도·남은 시간)</summary>
+    Downloading,
+
+    /// <summary>받은 것을 적용하려고 앱을 다시 시작하는 중</summary>
+    Applying,
+
+    /// <summary>확인하거나 받는 데 실패했다.</summary>
+    Error,
+}
+
+/// <summary>
+/// 업데이트 창 하나로 확인 → 안내 → 내려받기 → 적용까지 이어 간다. 이 앱은 다시 시작해도 끊기는 일이 없으므로(띄워 둔 claude 창은
+/// 그대로 남는다) 다 받으면 더 묻지 않고 바로 적용한다.
+/// <para>화면 구성과 흐름은 Simple Remote Desktop·SimpleVPN 의 업데이트 창과 같다. 한쪽을 고치면 나머지도 맞춘다.</para>
+/// </summary>
+public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDialogService dialogs) : ObservableObject, IProgress<UpdateProgress>
+{
+    private static readonly TimeSpan ProgressUiInterval = TimeSpan.FromMilliseconds(150);
+
+    private static LocalizationManager L => LocalizationManager.Instance;
+
+    private readonly SynchronizationContext? _ui = SynchronizationContext.Current;
+    private CancellationTokenSource? _cancellation;
+    private UpdateInfo? _release;
+    private bool _isDownloadFailed;
+    private readonly DownloadRateEstimator _rate = new();
+    private long _reportedAt;
+    private long _received;
+
+    /// <summary>창을 닫아 달라는 요청.</summary>
+    public event Action? CloseRequested;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDone), nameof(IsError), nameof(ShowsProgress), nameof(ShowsVersions), nameof(ShowsNotes),
+        nameof(HasPrimary), nameof(HasSecondary), nameof(HasSkip), nameof(PrimaryText), nameof(SecondaryText))]
+    [NotifyCanExecuteChangedFor(nameof(PrimaryCommand), nameof(SecondaryCommand), nameof(SkipCommand))]
+    private UpdateStage _stage = UpdateStage.Checking;
+
+    [ObservableProperty] private string _headline = L["UpdChecking"];
+    [ObservableProperty] private string _detail = L["UpdWait"];
+    [ObservableProperty] private string _newVersionText = "";
+    [ObservableProperty] private string _sizeText = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsNotes))]
+    private string _releaseNotes = "";
+
+    /// <summary>0~1</summary>
+    [ObservableProperty] private double _progress;
+    [ObservableProperty] private string _percentText = "";
+
+    /// <summary>막대 아래 글: "31.2 MB / 55.7 MB  ·  12.4 MB/s  ·  남은 시간 약 4초"</summary>
+    [ObservableProperty] private string _progressDetail = "";
+    [ObservableProperty] private bool _isIndeterminate = true;
+    [ObservableProperty] private TaskbarItemProgressState _taskbarState;
+
+    public string CurrentVersionText => updates.CurrentVersionText;
+
+    /// <summary>앱 그림에 초록 확인 표시를 붙일 단계인지.</summary>
+    public bool IsDone => Stage is UpdateStage.UpToDate or UpdateStage.Applying;
+
+    /// <summary>앱 그림에 빨간 느낌표를 붙일 단계인지.</summary>
+    public bool IsError => Stage == UpdateStage.Error;
+
+    public bool ShowsProgress => Stage is UpdateStage.Checking or UpdateStage.Downloading or UpdateStage.Applying;
+
+    public bool ShowsVersions => Stage is UpdateStage.Available or UpdateStage.Downloading or UpdateStage.Applying;
+
+    public bool ShowsNotes => ShowsVersions && ReleaseNotes.Length > 0;
+
+    public bool HasPrimary => Stage is UpdateStage.Available or UpdateStage.Error;
+
+    public bool HasSecondary => Stage != UpdateStage.Applying;
+
+    public bool HasSkip => Stage == UpdateStage.Available;
+
+    public string PrimaryText => Stage == UpdateStage.Error ? L["UpdRetry"] : L["UpdNowFull"];
+
+    public string SecondaryText => Stage switch
+    {
+        UpdateStage.Checking or UpdateStage.Downloading => L["DlgCancel"],
+        UpdateStage.Available => L["UpdLater"],
+        _ => L["SetClose"],
+    };
+
+    /// <summary>창이 열린 뒤 부른다. 찾아 둔 새 버전이 있으면 그 안내에서 시작하고, 아니면 새로 확인한다.</summary>
+    public async Task StartAsync()
+    {
+        if (updates.Available is { } known) ShowAvailable(known);
+        else await CheckAsync();
+    }
+
+    /// <summary>창이 닫힐 때 부른다. 받는 중이면 취소하고, 관리 창의 안내 띠는 배지로 접는다.</summary>
+    public void OnClosing()
+    {
+        _cancellation?.Cancel();
+        updates.DismissNotice();
+    }
+
+    public void Report(UpdateProgress value)
+    {
+        // 내려받기 스레드에서 조각마다 불린다 → 화면은 간격을 두고 갱신한다.
+        _received = value.Received;
+        _rate.Update(value.Received);
+        long now = Stopwatch.GetTimestamp();
+        if (value.Received < value.Total && Stopwatch.GetElapsedTime(_reportedAt, now) < ProgressUiInterval) return;
+        _reportedAt = now;
+
+        List<string> parts = [value.Total > 0 ? $"{ByteFormatter.FormatBytes(value.Received)} / {ByteFormatter.FormatBytes(value.Total)}" : ByteFormatter.FormatBytes(value.Received)];
+        if (_rate.BytesPerSecond is { } speed) parts.Add(ByteFormatter.FormatSpeed(speed));
+        if (value.Total > 0 && _rate.EstimateRemaining(value.Total - value.Received) is { } left) parts.Add(ByteFormatter.FormatRemainingTime(left));
+        string detail = string.Join("  ·  ", parts);
+        _ui?.Post(_ => ShowProgress(value, detail), null);
+    }
+
+    private void ShowProgress(UpdateProgress value, string detail)
+    {
+        if (Stage != UpdateStage.Downloading) return; // 늦게 도착한 보고가 다음 단계의 글을 덮지 않게
+
+        ProgressDetail = detail;
+        if (value.Total <= 0) return;
+        Progress = (double)value.Received / value.Total;
+        PercentText = $"{Progress * 100:0}%";
+        IsIndeterminate = false;
+        TaskbarState = TaskbarItemProgressState.Normal;
+    }
+
+    private async Task CheckAsync()
+    {
+        Show(UpdateStage.Checking, L["UpdChecking"], L["UpdWait"]);
+        IsIndeterminate = true;
+        TaskbarState = TaskbarItemProgressState.Indeterminate;
+        _cancellation = new CancellationTokenSource();
+        try
+        {
+            var info = await updates.CheckAsync(_cancellation.Token);
+            await Task.Delay(300, _cancellation.Token); // 창이 깜빡이지 않게 아주 짧게는 보여 둔다
+            if (info is not null) ShowAvailable(info);
+            else
+            {
+                TaskbarState = TaskbarItemProgressState.None;
+                Show(UpdateStage.UpToDate, L["UpdNone"], $"{CurrentVersionText}  ·  {L["UpdLatestBody"]}");
+            }
+        }
+        catch (OperationCanceledException) when (_cancellation.IsCancellationRequested) { CloseRequested?.Invoke(); }
+        catch (Exception ex) { ShowError(L["UpdCheckFailed"], ex); }
+    }
+
+    private void ShowAvailable(UpdateInfo info)
+    {
+        _release = info;
+        NewVersionText = UpdateCoordinator.VersionText(info);
+        SizeText = info.Size > 0 ? ByteFormatter.FormatBytes(info.Size) : "";
+        ReleaseNotes = Services.ReleaseNotes.Format(info.Notes);
+        TaskbarState = TaskbarItemProgressState.None;
+        Show(UpdateStage.Available, L["UpdNewTitle"], L["UpdBannerBody"]);
+    }
+
+    [RelayCommand(CanExecute = nameof(HasPrimary))]
+    private async Task Primary()
+    {
+        if (Stage == UpdateStage.Error)
+        {
+            // 받다가 실패했으면 최신 버전을 다시 확인한 뒤 이어서 받는다(그 사이 더 새 버전이 나왔을 수 있다).
+            bool resumesDownload = _isDownloadFailed;
+            _isDownloadFailed = false;
+            await CheckAsync();
+            if (!resumesDownload) return;
+        }
+        if (Stage == UpdateStage.Available && _release is { } info) await DownloadAsync(info);
+    }
+
+    private async Task DownloadAsync(UpdateInfo info)
+    {
+        ProgressDetail = L["UpdWait"];
+        Show(UpdateStage.Downloading, L["UpdDownloadingTitle"], L["UpdBannerBody"]);
+        Progress = 0;
+        PercentText = "";
+        IsIndeterminate = true;
+        TaskbarState = TaskbarItemProgressState.Indeterminate;
+        _received = 0;
+        _rate.Reset();
+        _cancellation = new CancellationTokenSource();
+        try
+        {
+            string path = await updates.DownloadAsync(info, this, _cancellation.Token);
+
+            ProgressDetail = "";
+            Show(UpdateStage.Applying, L["UpdApplying"], L["UpdApplyingBody"]);
+            IsIndeterminate = true;
+            TaskbarState = TaskbarItemProgressState.Indeterminate;
+            await Task.Delay(900, _cancellation.Token); // 창이 왜 꺼지는지 읽을 시간
+            updates.Install(path);
+        }
+        catch (OperationCanceledException) when (_cancellation.IsCancellationRequested) { CloseRequested?.Invoke(); }
+        catch (Exception ex)
+        {
+            _isDownloadFailed = true;
+            ShowError(L["UpdDownloadFailed"], ex);
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(HasSecondary))]
+    private void Secondary()
+    {
+        if (Stage is UpdateStage.Checking or UpdateStage.Downloading)
+        {
+            // 아직 받은 것이 없으면 잃을 것도 없으니 묻지 않는다.
+            if (Stage == UpdateStage.Downloading && _received > 0 && !dialogs.Confirm(L["UpdTitle"], L["UpdCancelAsk"])) return;
+            _cancellation?.Cancel();
+            return;
+        }
+        CloseRequested?.Invoke();
+    }
+
+    /// <summary>이 버전 건너뛰기</summary>
+    [RelayCommand(CanExecute = nameof(HasSkip))]
+    private void Skip()
+    {
+        if (_release is { } info) updates.Skip(info);
+        CloseRequested?.Invoke();
+    }
+
+    private void ShowError(string headline, Exception ex)
+    {
+        IsIndeterminate = false;
+        TaskbarState = TaskbarItemProgressState.Error;
+        // 연결이 안 되거나 시간이 초과된 경우의 영어 예외 문구는 쓰는 사람에게 도움이 되지 않는다.
+        Show(UpdateStage.Error, headline, ex is HttpRequestException or OperationCanceledException ? L["UpdErrNetwork"] : ex.Message);
+    }
+
+    private void Show(UpdateStage stage, string headline, string detail)
+    {
+        Headline = headline;
+        Detail = detail;
+        Stage = stage;
+    }
+}

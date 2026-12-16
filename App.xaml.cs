@@ -101,12 +101,17 @@ public partial class App : Application
         // 세션 자동 유지 감시 시작(KeepSessionAlive 켜진 프로필의 5시간 창을 리셋 즉시 재시작).
         _services.GetRequiredService<SessionKeepAliveService>().Start();
 
-        // 업데이트: 시작 직후 1회(네트워크 대기 후) + 6시간마다 조용히 확인. 새 버전이 있을 때만 안내.
+        // 업데이트: 켜자마자 1회 + 6시간마다 조용히 확인. 새 버전이 있을 때만 안내.
         var updates = _services.GetRequiredService<UpdateCoordinator>();
         updates.RestartRequested += Shutdown;
         updates.IsWindowVisible = () => _window is { IsVisible: true };
-        // 새 버전: 창이 열려 있으면 안내 띠로 충분하고, 트레이에만 있으면 알림(누르면 관리 창 — 띠에서 바로 업데이트).
-        updates.Found += version => { if (_window is not { IsVisible: true }) Notify(L["UpdTitle"], L.Tr("UpdBannerTitle", version)); };
+        // 새 버전: 창이 보이면 안내 띠로 충분하고, 트레이에만 있으면 알림(누르면 업데이트 창).
+        updates.Found += version =>
+        {
+            if (_window is not { IsVisible: true, WindowState: not WindowState.Minimized })
+                Notify(L["UpdNewTitle"], L.Tr("UpdNotifyBody", version), updates.Open);
+        };
+        updates.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(UpdateCoordinator.HasUpdate)) RebuildMenu(); };
         updates.StartPeriodic();
     }
 
@@ -122,6 +127,7 @@ public partial class App : Application
         .AddSingleton<MainViewModel>()
         .AddTransient<MainWindow>()
         .AddTransient<SettingsViewModel>()
+        .AddTransient<UpdateWindowViewModel>()
         .AddTransient<SessionBrowserViewModel>()
         .BuildServiceProvider();
 
@@ -342,7 +348,8 @@ public partial class App : Application
 
         _menu.Items.Add(new Separator());
         _menu.Items.Add(Item(L["TraySettings"], () => Dialogs.ShowSettings()));
-        _menu.Items.Add(Item(L["TrayCheckUpdate"], () => _ = _services.GetRequiredService<UpdateCoordinator>().CheckAsync(manual: true)));
+        var updates = _services.GetRequiredService<UpdateCoordinator>();
+        _menu.Items.Add(Item(updates.MenuText, updates.Open, bold: updates.HasUpdate)); // 평소 "업데이트 확인…", 새 버전이 있으면 굵게
         _menu.Items.Add(new Separator());
         _menu.Items.Add(Item(L["TrayExit"], Shutdown));
 
@@ -518,7 +525,8 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu|keepalive|skip|confirm|input] [--height &lt;DIP&gt;] [--no-cli] [--lang &lt;culture&gt;]</c>: 해당 창을 띄워 렌더링한 뒤
+    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu|keepalive|skip|confirm|input|update] [--height &lt;DIP&gt;] [--no-cli] [--lang &lt;culture&gt;]
+    /// [--update notice|badge] [--stage available|downloading|applying|uptodate|error]</c>: 해당 창을 띄워 렌더링한 뒤
     /// PNG 로 저장하고 종료한다. --no-cli 는 claude 가 설치돼 있지 않은 것처럼 그린다.
     /// 사람이 보지 않고도(에이전트·CI) UI 변경을 확인하기 위한 개발용 모드. 처리했으면 true.
     /// </summary>
@@ -530,6 +538,7 @@ public partial class App : Application
         int pi = Array.IndexOf(args, "--page");
         string page = pi >= 0 && pi + 1 < args.Length ? args[pi + 1] : "main";
 
+        AppPaths.IsReadOnly = true;
         _store.Load();
         InitLanguage();
         // --lang <culture>: 저장된 언어와 상관없이 그 언어로 그린다(다국어 문구 넘침 확인용, 설정은 바꾸지 않는다).
@@ -537,6 +546,17 @@ public partial class App : Application
         if (li >= 0 && li + 1 < args.Length) LocalizationManager.Instance.Culture = args[li + 1];
         ClaudeCli.SimulateMissing = args.Contains("--no-cli"); // claude 가 없는 PC 의 화면(설치 안내 띠·설정 카드)을 보기 위해
         _mainVm = _services.GetRequiredService<MainViewModel>();
+
+        // --update / --stage: 새 버전이 나온 것처럼 그린다(실제로 확인하거나 받지 않는다).
+        string? Option(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
+        string? updateState = Option("--update");
+        string stage = Option("--stage") ?? "available";
+        if (updateState is not null || page == "update")
+        {
+            var updates = _services.GetRequiredService<UpdateCoordinator>();
+            updates.Available = SampleUpdate();
+            if (updateState == "badge") updates.DismissNotice();
+        }
 
         // 바인딩 오류(화면엔 안 보이고 디버거 출력에만 남는다)를 <png>.binding.log 로 남겨 검증에 쓴다.
         System.Diagnostics.PresentationTraceSources.Refresh();
@@ -558,6 +578,7 @@ public partial class App : Application
                     Message = L.Tr("SessReplaceAsk", "회사", DateTime.Now.AddHours(-2).ToString("g"), DateTime.Now.AddDays(-1).ToString("g")),
                 },
             },
+            "update" => new UpdateWindow(_services.GetRequiredService<UpdateWindowViewModel>()),
             "input" => new InputDialog { DataContext = new InputDialogViewModel { Title = L["CtxRename"], Message = L["ColName"], Hint = L["TipRename"] } },
             _ => _services.GetRequiredService<MainWindow>(),
         };
@@ -572,6 +593,11 @@ public partial class App : Application
             await Task.Delay(3000); // 사용량 조회·애니메이션이 안정될 때까지
             try
             {
+                if (window.DataContext is UpdateWindowViewModel update)
+                {
+                    ShowSampleStage(update, stage);
+                    await Task.Delay(600);
+                }
                 if (page == "rowmenu") await RenderRowMenuAsync(window, output);
                 else RenderToPng(window, output);
             }
@@ -582,6 +608,33 @@ public partial class App : Application
             }
         });
         return true;
+    }
+
+    private static UpdateInfo SampleUpdate() => new(new Version(9, 9, 0), "v9.9.0", "", 58_419_555,
+        "- feat: 최신 Claude Code(2.1.348) 대응 + 대화 기록 보관 기간 설정 (7e31edc)\n- feat: 곧 지워질 대화 표시 + 백업에서 되살리기 (4402bcd)\n- docs: 문서 갱신 (b4eb05e)\n- fix: 업데이트가 열어 둔 claude 창을 모두 끄던 문제 (f73756d)\n\n**Full Changelog**: https://github.com");
+
+    private static void ShowSampleStage(UpdateWindowViewModel vm, string stage)
+    {
+        switch (stage)
+        {
+            case "downloading":
+                vm.Stage = UpdateStage.Downloading;
+                (vm.Headline, vm.IsIndeterminate, vm.Progress, vm.PercentText) = (L["UpdDownloadingTitle"], false, 0.56, "56%");
+                vm.ProgressDetail = $"31.2 MB / 55.7 MB  ·  {ByteFormatter.FormatSpeed(13_000_000)}  ·  {ByteFormatter.FormatRemainingTime(TimeSpan.FromSeconds(8))}";
+                break;
+            case "applying":
+                vm.Stage = UpdateStage.Applying;
+                (vm.Headline, vm.Detail, vm.IsIndeterminate) = (L["UpdApplying"], L["UpdApplyingBody"], true);
+                break;
+            case "uptodate":
+                vm.Stage = UpdateStage.UpToDate;
+                (vm.Headline, vm.Detail) = (L["UpdNone"], $"{vm.CurrentVersionText}  ·  {L["UpdLatestBody"]}");
+                break;
+            case "error":
+                vm.Stage = UpdateStage.Error;
+                (vm.Headline, vm.Detail) = (L["UpdCheckFailed"], L["UpdErrNetwork"]);
+                break;
+        }
     }
 
     private static KeepAliveDialogViewModel SampleKeepAlive()

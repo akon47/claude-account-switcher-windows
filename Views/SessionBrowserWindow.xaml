@@ -314,18 +314,17 @@
                 />
             <Button
                 Grid.Column="4"
-                Content="{loc:Loc SessResume}"
+                Content="{loc:Loc SessClose}"
                 Margin="6 0"
                 Padding="12 6"
-                Command="{Binding ResumeCommand}"
-                Style="{DynamicResource AccentButtonStyle}"
+                IsCancel="True"
                 />
             <Button
                 Grid.Column="5"
-                Content="{loc:Loc SessClose}"
-                Margin="6 0 0 0"
+                Content="{loc:Loc SessResume}"
                 Padding="12 6"
-                IsCancel="True"
+                Command="{Binding ResumeCommand}"
+                Style="{DynamicResource AccentButtonStyle}"
                 />
         </Grid>
     </Grid>

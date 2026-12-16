@@ -324,6 +324,48 @@
     <Setter Property="Padding" Value="10,6" />
 </Style>
 
+<!-- ===================================================================
+     Update Badge (KEYED) - 제목 표시줄의 새 버전 배지. 하늘색 점이 붙은 옅은 알약. Content 는 글자.
+     ==================================================================== -->
+<Style x:Key="UpdateBadgeButtonStyle" TargetType="{x:Type Button}">
+    <Setter Property="Foreground" Value="{StaticResource AzureMistBrush}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="Margin" Value="0,0,8,0" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="SnapsToDevicePixels" Value="True" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+    <Setter Property="Template">
+        <Setter.Value>
+            <ControlTemplate TargetType="{x:Type Button}">
+                <Grid>
+                    <Border Background="{StaticResource AzureBrushOpacity30}" CornerRadius="11">
+                        <StackPanel Margin="{TemplateBinding Padding}" VerticalAlignment="Center" Orientation="Horizontal">
+                            <Ellipse Width="6" Height="6" Margin="0,1,6,0" VerticalAlignment="Center" Fill="{StaticResource AzureMistBrush}" />
+                            <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="False" />
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="Btn_HoverOverlay" Background="{StaticResource WhiteBrush}" CornerRadius="11" IsHitTestVisible="False" Opacity="0" />
+                    <Border x:Name="Btn_PressOverlay" Background="{StaticResource WhiteBrushOpacity10}" CornerRadius="11" IsHitTestVisible="False" Opacity="0" />
+                </Grid>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Trigger.EnterActions><BeginStoryboard Storyboard="{StaticResource Btn_HoverIn}" /></Trigger.EnterActions>
+                        <Trigger.ExitActions><BeginStoryboard Storyboard="{StaticResource Btn_HoverOut}" /></Trigger.ExitActions>
+                    </Trigger>
+                    <Trigger Property="IsPressed" Value="True">
+                        <Trigger.EnterActions><BeginStoryboard Storyboard="{StaticResource Btn_PressIn}" /></Trigger.EnterActions>
+                        <Trigger.ExitActions><BeginStoryboard Storyboard="{StaticResource Btn_PressOut}" /></Trigger.ExitActions>
+                    </Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+        </Setter.Value>
+    </Setter>
+</Style>
+
 <!-- Danger Button (KEYED) - 되돌릴 수 없는 위험한 동작(권한 확인 생략 등). Vermilion 바탕. Enter 기본 버튼으로 쓰지 않는다. -->
 <Style x:Key="DangerButtonStyle"
        BasedOn="{StaticResource AccentButtonStyle}"

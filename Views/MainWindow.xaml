@@ -17,6 +17,7 @@
     ResizeMode="CanResize"
     WindowStartupLocation="CenterScreen"
     Style="{DynamicResource ThemedWindowStyle}"
+    TitleBarSubtitle="{Binding Updates.CurrentVersionText, Mode=OneTime}"
     b:WindowActivatedCommandBehavior.Command="{Binding ReloadCommand}"
     b:WindowPlacementBehavior.Placement="{Binding WindowPlacement}"
     b:WindowPlacementBehavior.SaveCommand="{Binding SavePlacementCommand}"
@@ -116,6 +117,16 @@
         <KeyBinding Key="OemComma" Modifiers="Ctrl" Command="{Binding SettingsCommand}" />
     </ctrl:ThemedWindow.InputBindings>
 
+    <!-- 새 버전 배지. 안내 띠를 접은 뒤에만 보여, 같은 안내가 두 군데 겹치지 않는다 -->
+    <ctrl:ThemedWindow.TitleBarContent>
+        <Button
+            Style="{DynamicResource UpdateBadgeButtonStyle}"
+            Content="{Binding Updates.BadgeText}"
+            Command="{Binding Updates.OpenCommand}"
+            Visibility="{Binding Updates.IsBadgeVisible, Converter={StaticResource BoolToVisibility}}"
+            />
+    </ctrl:ThemedWindow.TitleBarContent>
+
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -214,17 +225,17 @@
                 </Button>
             </ctrl:InfoBar>
 
-            <!-- 앱 새 버전: 막는 확인 창 대신 띠로 알린다 -->
+            <!-- 앱 새 버전: 막는 확인 창 대신 띠로 알린다. "나중에"를 누르면 이번 실행 동안은 제목 표시줄 배지로만 남는다 -->
             <ctrl:InfoBar
                 Margin="0 0 0 12"
-                Severity="Success"
-                Title="{Binding Updates.AvailableText}"
-                Message="{loc:Loc UpdBannerBody}"
-                Visibility="{Binding Updates.HasUpdate, Converter={StaticResource BoolToVisibility}}"
+                Severity="Update"
+                Title="{loc:Loc UpdNewTitle}"
+                Message="{Binding Updates.NoticeDetail}"
+                Visibility="{Binding Updates.IsNoticeVisible, Converter={StaticResource BoolToVisibility}}"
                 >
                 <StackPanel Orientation="Horizontal">
-                    <Button Content="{loc:Loc UpdNow}" Style="{DynamicResource AccentButtonStyle}" Command="{Binding InstallUpdateCommand}" />
-                    <Button Content="{loc:Loc UpdSkip}" Style="{DynamicResource SubtleButtonStyle}" Margin="6 0 0 0" Command="{Binding SkipUpdateCommand}" />
+                    <Button Content="{loc:Loc UpdLater}" Style="{DynamicResource SubtleButtonStyle}" Command="{Binding Updates.DismissNoticeCommand}" />
+                    <Button Content="{loc:Loc UpdNow}" Style="{DynamicResource AccentButtonStyle}" Margin="6 0 0 0" Command="{Binding Updates.OpenCommand}" />
                 </StackPanel>
             </ctrl:InfoBar>
 
@@ -251,8 +262,8 @@
                     </Style>
                 </ctrl:InfoBar.Style>
                 <StackPanel Orientation="Horizontal">
-                    <Button Content="{loc:Loc HomeUnlistedAdd}" Style="{DynamicResource AccentButtonStyle}" Command="{Binding CaptureCommand}" />
-                    <Button Content="{loc:Loc HomeUnlistedIgnore}" Style="{DynamicResource SubtleButtonStyle}" Margin="6 0 0 0" Command="{Binding IgnoreHomeLoginCommand}" />
+                    <Button Content="{loc:Loc HomeUnlistedIgnore}" Style="{DynamicResource SubtleButtonStyle}" Command="{Binding IgnoreHomeLoginCommand}" />
+                    <Button Content="{loc:Loc HomeUnlistedAdd}" Style="{DynamicResource AccentButtonStyle}" Margin="6 0 0 0" Command="{Binding CaptureCommand}" />
                 </StackPanel>
             </ctrl:InfoBar>
         </StackPanel>
@@ -262,7 +273,7 @@
             Background="{DynamicResource ControlBackgroundBrush}"
             BorderBrush="{DynamicResource CharcoalAshBrush}"
             BorderThickness="1"
-            CornerRadius="6"
+            CornerRadius="8"
             SnapsToDevicePixels="True"
             >
             <Grid>

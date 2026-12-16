@@ -1,42 +1,77 @@
 using System.Windows.Threading;
 using ClaudeAccountSwitcher.Localization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace ClaudeAccountSwitcher.Services;
 
 /// <summary>
-/// 업데이트 사용자 흐름: 확인 → 안내 → 진행률 다운로드 → 인스톨러 실행 → 앱 종료 요청.
-/// 시작 직후 한 번(네트워크가 올라오기까지 잠깐 기다림)과 이후 6시간마다 조용히 확인한다(설정으로 끌 수 있음).
+/// 앱 업데이트의 상태와 알림. 켜자마자 한 번, 이후 6시간마다 조용히 확인한다(설정으로 끌 수 있음). 실패하면 간격을 늘려 가며
+/// 다시 해 보고, 사용자가 관리 창을 다시 열 때 마지막 확인이 오래됐으면 그때도 확인한다.
 /// <para>
-/// 자동 확인에서 새 버전을 찾으면 하던 일을 막는 확인 창 대신 <see cref="Available"/> 를 채운다 — 관리 창 위쪽 안내 띠
-/// ("새 버전이 나왔어요 [업데이트] [이 버전 건너뛰기]")와 트레이 알림이 이 값을 보고 알린다. 건너뛴 버전은 다시 알리지 않는다.
-/// 트레이 메뉴·설정 창의 "업데이트 확인"(수동)은 결과를 바로 알려 준다(최신이면 그렇다고, 새 버전이면 곧장 업데이트할지).
+/// 새 버전을 찾아도 하던 일을 막는 창은 띄우지 않는다. 한 번에 한 군데에서만 알린다:
+/// 관리 창이 보이면 목록 위 안내 띠(<see cref="IsNoticeVisible"/>) → "나중에"를 누르면 제목 표시줄 배지(<see cref="IsBadgeVisible"/>),
+/// 창이 숨어 있으면 트레이 알림(<see cref="Found"/>). 어디를 누르든 업데이트 창 하나가 안내 → 받기 → 적용을 이어 간다.
+/// Simple Remote Desktop·SimpleVPN 과 같은 흐름이다.
 /// </para>
 /// </summary>
-public sealed partial class UpdateCoordinator(ProfileStore store, IDialogService dialogs) : ObservableObject
+public sealed partial class UpdateCoordinator : ObservableObject
 {
-    private static readonly TimeSpan FirstCheckDelay = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan FirstCheckDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan PeriodicInterval = TimeSpan.FromHours(6);
+    private static readonly TimeSpan StaleAge = TimeSpan.FromMinutes(30);
+
+    /// <summary>확인하지 못했을 때(로그온 직후 인터넷이 아직 안 붙은 경우 등) 다시 해 보는 간격. 마지막 값을 계속 쓴다.</summary>
+    private static readonly TimeSpan[] RetryIntervals =
+        [TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30)];
+
+    private readonly ProfileStore _store;
+    private readonly IDialogService _dialogs;
+    private DispatcherTimer? _timer;
+    private DateTime _checkedAt;
+    private int _failures;
+    private bool _busy;
+    private string? _dismissedTag;
+
+    public UpdateCoordinator(ProfileStore store, IDialogService dialogs)
+    {
+        _store = store;
+        _dialogs = dialogs;
+        LocalizationManager.Instance.LanguageChanged += () => OnPropertyChanged(string.Empty);
+    }
 
     private static LocalizationManager L => LocalizationManager.Instance;
 
-    private DispatcherTimer? _timer;
-    private bool _busy;
-
-    /// <summary>찾아 둔 새 버전(없으면 null). 관리 창 안내 띠가 바인딩한다.</summary>
+    /// <summary>찾아 둔, 건너뛰지 않은 새 버전(없으면 null).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasUpdate), nameof(AvailableText))]
+    [NotifyPropertyChangedFor(nameof(HasUpdate), nameof(IsNoticeVisible), nameof(IsBadgeVisible), nameof(NoticeDetail), nameof(BadgeText), nameof(MenuText))]
     private UpdateInfo? _available;
 
     public bool HasUpdate => Available is not null;
 
-    /// <summary>안내 띠 제목: "새 버전 0.15.0이 나왔어요".</summary>
-    public string AvailableText => Available is { } info ? L.Tr("UpdBannerTitle", Version(info)) : "";
+    /// <summary>목록 위 안내 띠를 보일지. "나중에"를 누르거나 업데이트 창을 닫으면 이번 실행 동안 그 버전은 배지로만 남는다.</summary>
+    public bool IsNoticeVisible => Available is { } info && info.Tag != _dismissedTag;
+
+    /// <summary>제목 표시줄 배지를 보일지. 안내 띠가 보이는 동안은 겹치지 않게 감춘다.</summary>
+    public bool IsBadgeVisible => HasUpdate && !IsNoticeVisible;
+
+    /// <summary>지금 버전 "v0.15.1".</summary>
+    public string CurrentVersionText { get; } = "v" + UpdateService.CurrentVersion.ToString(3);
+
+    /// <summary>안내 띠 설명: "v0.15.1 → v0.15.2  ·  55.7 MB".</summary>
+    public string NoticeDetail => Available is not { } info ? ""
+        : $"{CurrentVersionText} → {VersionText(info)}" + (info.Size > 0 ? $"  ·  {ByteFormatter.FormatBytes(info.Size)}" : "");
+
+    /// <summary>배지 문구: "새 버전 v0.15.2".</summary>
+    public string BadgeText => Available is { } info ? L.Tr("UpdBadge", VersionText(info)) : "";
+
+    /// <summary>트레이 메뉴 문구. 새 버전이 없으면 "업데이트 확인…".</summary>
+    public string MenuText => Available is { } info ? L.Tr("UpdMenu", VersionText(info)) : L["TrayCheckUpdate"];
 
     /// <summary>인스톨러를 띄웠으니 앱을 종료해 달라는 요청(App 이 Shutdown).</summary>
     public event Action? RestartRequested;
 
-    /// <summary>자동 확인에서 새 버전을 처음 찾았을 때(버전). App 이 트레이 알림을 띄운다.</summary>
+    /// <summary>자동 확인에서 새 버전을 처음 찾았을 때("v0.15.2"). App 이 관리 창이 숨어 있으면 트레이 알림을 띄운다.</summary>
     public event Action<string>? Found;
 
     /// <summary>지금 관리 창이 보이는지(App 이 정한다). 보이면 업데이트 뒤 다시 띄운 앱이 관리 창을 연다.</summary>
@@ -46,82 +81,100 @@ public sealed partial class UpdateCoordinator(ProfileStore store, IDialogService
     public void StartPeriodic()
     {
         _timer = new DispatcherTimer { Interval = FirstCheckDelay };
-        _timer.Tick += async (_, _) =>
-        {
-            _timer.Interval = PeriodicInterval;
-            if (store.Data.AutoUpdateCheck) await CheckAsync(manual: false);
-        };
+        _timer.Tick += async (_, _) => await CheckQuietlyAsync();
         _timer.Start();
     }
 
-    /// <summary>GitHub Releases 에서 새 버전을 확인한다.</summary>
-    /// <param name="manual">사용자가 직접 호출했는지. true 면 "최신 버전" 안내/오류도 표시하고, 새 버전이면 바로 업데이트할지 묻는다.</param>
-    public async Task CheckAsync(bool manual)
+    /// <summary>사용자가 관리 창을 다시 열었다: 마지막 확인이 오래됐으면 다시 확인한다.</summary>
+    public void CheckIfStale()
     {
-        if (_busy) return; // 자동 확인과 수동 확인이 겹치지 않게
-        _busy = true;
+        if (_timer is not null && _checkedAt != default && DateTime.UtcNow - _checkedAt > StaleAge) _ = CheckQuietlyAsync();
+    }
+
+    private async Task CheckQuietlyAsync()
+    {
+        if (_busy || !_store.Data.AutoUpdateCheck)
+        {
+            SetInterval(PeriodicInterval);
+            return;
+        }
+
         try
         {
-            var info = await UpdateService.CheckAsync();
-            if (info is null)
-            {
-                Available = null;
-                if (manual) dialogs.ShowInfo(L["UpdTitle"], L["UpdNone"]);
-                return;
-            }
-
-            string ver = Version(info);
-            if (manual)
-            {
-                Available = info;
-                _busy = false;
-                if (dialogs.Confirm(L["UpdTitle"], L.Tr("UpdAvailable", ver), L["UpdNow"], L["UpdLater"])) await InstallAsync();
-                return;
-            }
-
-            // 자동 확인: 건너뛰기로 한 버전이면 조용히 넘어간다.
-            if (string.Equals(store.Data.SkippedUpdateVersion, ver, StringComparison.OrdinalIgnoreCase)) return;
-            bool isNew = Available?.Tag != info.Tag;
-            Available = info;
-            if (isNew) Found?.Invoke(ver);
+            var before = Available?.Tag;
+            var info = await CheckAsync();
+            _failures = 0;
+            SetInterval(PeriodicInterval);
+            if (info is not null && Available is not null && info.Tag != before) Found?.Invoke(VersionText(info));
         }
-        catch (Exception ex)
+        catch
         {
-            if (manual) dialogs.ShowError(ex.Message); // 자동 확인은 실패해도 조용히 넘어간다(오프라인 등)
-        }
-        finally
-        {
-            _busy = false;
+            // 오프라인 등 — 조용히 넘어가고 조금 뒤 다시 해 본다.
+            SetInterval(RetryIntervals[Math.Min(_failures++, RetryIntervals.Length - 1)]);
         }
     }
 
-    /// <summary>찾아 둔 새 버전을 내려받아 설치한다(안내 띠의 [업데이트]·트레이 알림).</summary>
-    public async Task InstallAsync()
+    private void SetInterval(TimeSpan interval)
     {
-        if (Available is not { } info || _busy) return;
+        if (_timer is null) return;
+        _timer.Stop();
+        _timer.Interval = interval;
+        _timer.Start();
+    }
+
+    /// <summary>GitHub Releases 에서 새 버전을 확인한다. 건너뛰기로 한 버전이면 돌려주기만 하고 알리지는 않는다.</summary>
+    /// <returns>새 버전. 지금이 최신이면 null</returns>
+    public async Task<UpdateInfo?> CheckAsync(CancellationToken ct = default)
+    {
         _busy = true;
         try
         {
-            string? path = null;
-            bool ok = await dialogs.RunWithProgress(L["UpdTitle"], L.Tr("UpdDownloading", Version(info)),
-                async (progress, ct) => path = await UpdateService.DownloadAsync(info, progress, ct));
-            if (!ok || path is null) return; // 사용자가 취소
-
-            UpdateService.RunInstaller(path, IsWindowVisible?.Invoke() == true);
-            RestartRequested?.Invoke(); // 인스톨러가 교체할 수 있도록 종료
+            var info = await UpdateService.CheckAsync(ct);
+            _checkedAt = DateTime.UtcNow;
+            bool skipped = info is not null && string.Equals(_store.Data.SkippedUpdateVersion, info.Tag.TrimStart('v', 'V'), StringComparison.OrdinalIgnoreCase);
+            Available = skipped ? null : info;
+            return info;
         }
-        catch (Exception ex) { dialogs.ShowError(ex.Message); }
         finally { _busy = false; }
     }
 
-    /// <summary>이 버전은 다시 알리지 않는다(안내 띠의 [이 버전 건너뛰기]). 수동 확인에서는 여전히 보인다.</summary>
-    public void SkipAvailable()
+    /// <summary>설치 파일을 내려받는다.</summary>
+    /// <returns>받은 파일의 경로</returns>
+    public async Task<string> DownloadAsync(UpdateInfo info, IProgress<UpdateProgress> progress, CancellationToken ct)
     {
-        if (Available is not { } info) return;
-        store.Data.SkippedUpdateVersion = Version(info);
-        store.Save();
+        _busy = true;
+        try { return await UpdateService.DownloadAsync(info, progress, ct); }
+        finally { _busy = false; }
+    }
+
+    /// <summary>받아 둔 인스톨러를 띄우고 앱을 끝낸다(인스톨러가 교체한 뒤 다시 켠다).</summary>
+    public void Install(string installerPath)
+    {
+        UpdateService.RunInstaller(installerPath, IsWindowVisible?.Invoke() == true);
+        RestartRequested?.Invoke();
+    }
+
+    /// <summary>업데이트 창을 연다. 찾아 둔 새 버전이 있으면 그 안내에서, 없으면 확인부터 시작한다.</summary>
+    [RelayCommand]
+    public void Open() => _dialogs.ShowUpdate();
+
+    /// <summary>"나중에": 안내 띠를 배지로 접는다.</summary>
+    [RelayCommand]
+    public void DismissNotice()
+    {
+        if (!IsNoticeVisible) return;
+        _dismissedTag = Available!.Tag;
+        OnPropertyChanged(nameof(IsNoticeVisible));
+        OnPropertyChanged(nameof(IsBadgeVisible));
+    }
+
+    /// <summary>이 버전은 다시 알리지 않는다. 직접 확인하면 여전히 보인다.</summary>
+    public void Skip(UpdateInfo info)
+    {
+        _store.Data.SkippedUpdateVersion = info.Tag.TrimStart('v', 'V');
+        _store.Save();
         Available = null;
     }
 
-    private static string Version(UpdateInfo info) => info.Tag.TrimStart('v', 'V');
+    public static string VersionText(UpdateInfo info) => "v" + info.Version.ToString(3);
 }

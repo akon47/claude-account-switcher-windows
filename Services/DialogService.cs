@@ -42,6 +42,27 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
     public void ShowSettings() =>
         Show(new SettingsWindow { DataContext = services.GetRequiredService<SettingsViewModel>() });
 
+    public void ShowUpdate()
+    {
+        if (Application.Current?.Windows.OfType<UpdateWindow>().FirstOrDefault() is { } existing)
+        {
+            existing.Activate();
+            return;
+        }
+
+        // 받는 동안에도 관리 창을 쓸 수 있게 모달로 띄우지 않는다. 설정 창(모달)에서 열면 그 위에 띄워야 누를 수 있다.
+        UpdateWindow window = new(services.GetRequiredService<UpdateWindowViewModel>());
+        if (Application.Current?.Windows.OfType<SettingsWindow>().FirstOrDefault(w => w.IsVisible) is { } settings)
+        {
+            window.Owner = settings;
+            window.ShowDialog();
+            return;
+        }
+        SetProgressOwner(window);
+        window.Show();
+        window.Activate();
+    }
+
     public KeepAliveSettingsResult? ShowKeepAliveSettings(Profile profile)
     {
         KeepAliveDialogViewModel vm = new() { ProfileName = profile.Name };

@@ -34,6 +34,8 @@ public sealed class ProfileStore
     /// <summary>임시 파일에 쓴 뒤 교체하고, 직전 내용은 .bak 로 남긴다(쓰는 도중 꺼져도 둘 중 하나는 온전하다).</summary>
     public void Save()
     {
+        if (AppPaths.IsReadOnly) return;
+
         AppPaths.EnsureDirs();
         string path = AppPaths.DataFile;
         string tmp = path + ".tmp";

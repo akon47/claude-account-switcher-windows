@@ -7,7 +7,7 @@
     </ResourceDictionary.MergedDictionaries>
 <!-- ===================== InfoBar (IMPLICIT, helper key prefix: Ib_) =====================
      [아이콘] 제목 · 설명 ......................... [동작(Content)]
-     심각도 색 10% 바탕 + 30% 테두리, 둥근 4. 아이콘은 Segoe Fluent 글리프(정보 E946 / 완료 E930 / 경고 E7BA / 오류 EA39).
+     심각도 색 10% 바탕 + 30% 테두리, 둥근 8. 아이콘은 Segoe Fluent 글리프(정보 E946 / 완료 E930 / 경고 E7BA / 오류 EA39 / 새 버전 E896).
      나타날 때 120ms 에 걸쳐 살짝 내려오며 선명해진다(목록이 갑자기 밀리는 느낌을 줄인다). -->
 <Style TargetType="{x:Type ctrl:InfoBar}">
     <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
@@ -25,7 +25,7 @@
                         Background="{TemplateBinding Background}"
                         BorderBrush="{TemplateBinding BorderBrush}"
                         BorderThickness="{TemplateBinding BorderThickness}"
-                        CornerRadius="4"
+                        CornerRadius="8"
                         Padding="{TemplateBinding Padding}"
                         SnapsToDevicePixels="True">
                     <Border.RenderTransform>
@@ -80,6 +80,9 @@
                         <Setter Property="BorderBrush" Value="{StaticResource VermilionBrushOpacity30}" />
                         <Setter TargetName="Ib_Icon" Property="Foreground" Value="{StaticResource VermilionBrush}" />
                         <Setter TargetName="Ib_Icon" Property="Text" Value="&#xEA39;" />
+                    </Trigger>
+                    <Trigger Property="Severity" Value="Update">
+                        <Setter TargetName="Ib_Icon" Property="Text" Value="&#xE896;" />
                     </Trigger>
                     <Trigger Property="Message" Value="{x:Null}">
                         <Setter TargetName="Ib_Message" Property="Visibility" Value="Collapsed" />

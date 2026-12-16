@@ -116,6 +116,8 @@
 <Style x:Key="ThemedWindowStyle" TargetType="{x:Type Window}">
     <Setter Property="Background" Value="{StaticResource WindowBackgroundBrush}" />
     <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+    <Setter Property="FontFamily" Value="Segoe UI" />
+    <Setter Property="FontSize" Value="12" />
     <Setter Property="BorderBrush" Value="{StaticResource CharcoalAshBrush}" />
     <!-- 리사이즈 가능 창은 DWM 이 테두리를 그리므로 0. NoResize/CanMinimize 는 DWM 이 안 그려 아래 트리거가 1px 을 준다. -->
     <Setter Property="BorderThickness" Value="0" />
@@ -144,8 +146,8 @@
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
@@ -159,13 +161,26 @@
                                        RenderOptions.BitmapScalingMode="HighQuality"
                                        Source="{TemplateBinding Icon}" />
 
-                                <!--  Window title (left)  -->
-                                <TextBlock Grid.Column="1"
-                                           Margin="10,0,12,0"
-                                           VerticalAlignment="Center"
-                                           Foreground="{StaticResource WhiteBrush}"
-                                           Text="{TemplateBinding Title}"
-                                           TextTrimming="CharacterEllipsis" />
+                                <!--  Window title + subtitle (left). 제목이 길면 말줄임으로 줄이고 버전은 남긴다.  -->
+                                <DockPanel Grid.Column="1" Margin="8,0,12,0" HorizontalAlignment="Left">
+                                    <TextBlock x:Name="Win_Subtitle"
+                                               Margin="8,0,0,0"
+                                               VerticalAlignment="Center"
+                                               DockPanel.Dock="Right"
+                                               FontSize="11"
+                                               Foreground="{StaticResource SageMistBrush}"
+                                               Text="{Binding TitleBarSubtitle, RelativeSource={RelativeSource TemplatedParent}}" />
+                                    <TextBlock VerticalAlignment="Center"
+                                               Foreground="{StaticResource WhiteBrush}"
+                                               Text="{TemplateBinding Title}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+
+                                <!--  Extra content (update badge)  -->
+                                <ContentPresenter Grid.Column="2"
+                                                  VerticalAlignment="Center"
+                                                  Content="{Binding TitleBarContent, RelativeSource={RelativeSource TemplatedParent}}"
+                                                  WindowChrome.IsHitTestVisibleInChrome="True" />
 
                                 <!--  Caption buttons (right)  -->
                                 <StackPanel Grid.Column="3" Orientation="Horizontal">
@@ -239,6 +254,10 @@
                 </Border>
 
                 <ControlTemplate.Triggers>
+                    <Trigger SourceName="Win_Subtitle" Property="Text" Value="">
+                        <Setter TargetName="Win_Subtitle" Property="Visibility" Value="Collapsed" />
+                    </Trigger>
+
                     <!--  No icon set: collapse the slot so the title hugs the left edge.  -->
                     <Trigger Property="Icon" Value="{x:Null}">
                         <Setter TargetName="Win_Icon" Property="Visibility" Value="Collapsed" />

@@ -17,21 +17,10 @@
     <ctrl:ThemedWindow.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
         <!-- 섹션 카드: 제목 + 설명 + 컨트롤을 한 덩어리로 묶어 설정 항목의 경계를 또렷하게. -->
-        <Style x:Key="SectionCard" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource ControlBackgroundBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource CharcoalAshBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Padding" Value="16 14" />
+        <Style x:Key="SectionCard" TargetType="Border" BasedOn="{StaticResource CardStyle}">
             <Setter Property="Margin" Value="0 0 0 12" />
-            <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
-        <Style x:Key="SectionTitle" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="14" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="Foreground" Value="{DynamicResource WhiteBrush}" />
-        </Style>
+        <Style x:Key="SectionTitle" TargetType="TextBlock" BasedOn="{StaticResource SectionTitleTextBlockStyle}" />
         <Style x:Key="SectionDesc" TargetType="TextBlock">
             <Setter Property="Margin" Value="0 2 0 10" />
             <Setter Property="TextWrapping" Value="Wrap" />
@@ -473,17 +462,12 @@
             </StackPanel>
         </ScrollViewer>
 
-        <Border
-            Grid.Row="1"
-            BorderBrush="{DynamicResource CharcoalAshBrush}"
-            BorderThickness="0 1 0 0"
-            Padding="20 12"
-            >
+        <Border Grid.Row="1" Style="{DynamicResource DialogFooterStyle}">
             <Button
                 Content="{loc:Loc SetClose}"
                 HorizontalAlignment="Right"
-                MinWidth="84"
-                Height="30"
+                VerticalAlignment="Center"
+                Style="{DynamicResource DialogButtonStyle}"
                 IsDefault="True"
                 IsCancel="True"
                 />

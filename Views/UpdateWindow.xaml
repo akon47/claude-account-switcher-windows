@@ -1,0 +1,198 @@
+<ctrl:ThemedWindow x:Class="ClaudeAccountSwitcher.Views.UpdateWindow"
+                   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                   xmlns:ctrl="clr-namespace:ClaudeAccountSwitcher.Controls"
+                   xmlns:loc="clr-namespace:ClaudeAccountSwitcher.Localization"
+                   xmlns:v="clr-namespace:ClaudeAccountSwitcher.Views"
+                   Icon="pack://application:,,,/Resources/app.ico"
+                   Title="{loc:Loc UpdTitle}"
+                   Width="480"
+                   ResizeMode="NoResize"
+                   ShowInTaskbar="True"
+                   SizeToContent="Height"
+                   Style="{DynamicResource ThemedWindowStyle}"
+                   WindowStartupLocation="CenterOwner">
+    <!-- 화면 구성은 Claude Account Switcher · SimpleVPN · Simple Remote Desktop 의 업데이트 창이 모두 같다. 한쪽을 고치면 나머지도 맞춘다. -->
+    <ctrl:ThemedWindow.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <v:StringToVisibilityConverter x:Key="StringToVisibility" />
+    </ctrl:ThemedWindow.Resources>
+    <ctrl:ThemedWindow.TaskbarItemInfo>
+        <TaskbarItemInfo ProgressState="{Binding TaskbarState, Mode=OneWay}" ProgressValue="{Binding Progress, Mode=OneWay}" />
+    </ctrl:ThemedWindow.TaskbarItemInfo>
+
+    <StackPanel>
+        <StackPanel Margin="24,22,24,22">
+            <!-- 앱 그림과 제목. 그림 귀퉁이의 표시로 끝났는지(초록)·실패했는지(빨강) 한눈에 보인다 -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid Width="48"
+                      Height="48"
+                      Margin="0,0,16,0"
+                      VerticalAlignment="Top">
+                    <Image Width="44"
+                           Height="44"
+                           HorizontalAlignment="Left"
+                           VerticalAlignment="Top"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           Source="pack://application:,,,/Resources/app.png" />
+                    <Grid Width="20"
+                          Height="20"
+                          HorizontalAlignment="Right"
+                          VerticalAlignment="Bottom"
+                          Visibility="{Binding IsDone, Converter={StaticResource BoolToVisibility}}">
+                        <Ellipse Fill="{StaticResource EmeraldBrush}"
+                                 Stroke="{StaticResource WindowBackgroundBrush}"
+                                 StrokeThickness="2" />
+                        <Path HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              Data="M 0,3 L 2.6,5.6 L 7.4,0"
+                              Stroke="{StaticResource WhiteBrush}"
+                              StrokeEndLineCap="Round"
+                              StrokeLineJoin="Round"
+                              StrokeStartLineCap="Round"
+                              StrokeThickness="1.8" />
+                    </Grid>
+                    <Grid Width="20"
+                          Height="20"
+                          HorizontalAlignment="Right"
+                          VerticalAlignment="Bottom"
+                          Visibility="{Binding IsError, Converter={StaticResource BoolToVisibility}}">
+                        <Ellipse Fill="{StaticResource VermilionBrush}"
+                                 Stroke="{StaticResource WindowBackgroundBrush}"
+                                 StrokeThickness="2" />
+                        <Path HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              Data="M 1,0 V 4.6 M 1,7.9 V 8"
+                              Stroke="{StaticResource WhiteBrush}"
+                              StrokeEndLineCap="Round"
+                              StrokeLineJoin="Round"
+                              StrokeStartLineCap="Round"
+                              StrokeThickness="1.8" />
+                    </Grid>
+                </Grid>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock FontSize="17"
+                               FontWeight="SemiBold"
+                               Text="{Binding Headline}"
+                               TextWrapping="Wrap" />
+                    <TextBlock Margin="0,5,0,0"
+                               Foreground="{StaticResource SageMistBrush}"
+                               Text="{Binding Detail}"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Grid>
+
+            <!-- 진행률: 막대 아래 왼쪽에 받은 크기·속도·남은 시간, 오른쪽에 퍼센트 -->
+            <StackPanel Margin="0,20,0,0" Visibility="{Binding ShowsProgress, Converter={StaticResource BoolToVisibility}}">
+                <ProgressBar Height="8"
+                             Foreground="{StaticResource AzureMistBrush}"
+                             IsIndeterminate="{Binding IsIndeterminate}"
+                             Maximum="1"
+                             Minimum="0"
+                             Value="{Binding Progress, Mode=OneWay}" />
+                <DockPanel Margin="0,8,0,0" Visibility="{Binding ProgressDetail, Converter={StaticResource StringToVisibility}}">
+                    <TextBlock Margin="12,0,0,0"
+                               DockPanel.Dock="Right"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Text="{Binding PercentText}" />
+                    <TextBlock VerticalAlignment="Center"
+                               Foreground="{StaticResource SageMistBrush}"
+                               Text="{Binding ProgressDetail, Mode=OneWay}"
+                               TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+            </StackPanel>
+
+            <!-- 지금 버전 → 새 버전, 받을 크기 -->
+            <Border Margin="0,18,0,0"
+                    Padding="16,12"
+                    Style="{StaticResource CardStyle}"
+                    Visibility="{Binding ShowsVersions, Converter={StaticResource BoolToVisibility}}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource DescriptionTextBlockStyle}" Text="{loc:Loc UpdCurrentVer}" />
+                        <TextBlock Margin="0,3,0,0"
+                                   FontSize="13"
+                                   Text="{Binding CurrentVersionText, Mode=OneTime}" />
+                    </StackPanel>
+                    <Path Grid.Column="1"
+                          Margin="20,0"
+                          VerticalAlignment="Center"
+                          Data="M 0,4 H 14 M 10,0 L 14,4 L 10,8"
+                          Stroke="{StaticResource SageMistBrush}"
+                          StrokeEndLineCap="Round"
+                          StrokeLineJoin="Round"
+                          StrokeStartLineCap="Round"
+                          StrokeThickness="1.4" />
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Style="{StaticResource DescriptionTextBlockStyle}" Text="{loc:Loc UpdNewVer}" />
+                        <TextBlock Margin="0,3,0,0"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource AzureMistBrush}"
+                                   Text="{Binding NewVersionText}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="3"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Center"
+                               Foreground="{StaticResource SageMistBrush}"
+                               Text="{Binding SizeText}" />
+                </Grid>
+            </Border>
+
+            <!-- 바뀐 점. 받는 동안에도 읽을 수 있게 그대로 둔다 -->
+            <StackPanel Margin="0,18,0,0" Visibility="{Binding ShowsNotes, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Style="{StaticResource SectionTitleTextBlockStyle}" Text="{loc:Loc UpdNotes}" />
+                <ScrollViewer MaxHeight="168"
+                              Margin="0,8,0,0"
+                              Padding="0"
+                              Focusable="False"
+                              HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                    <TextBlock Margin="0,0,10,0"
+                               Foreground="{StaticResource SoftAshBrush}"
+                               LineHeight="19"
+                               Text="{Binding ReleaseNotes, Mode=OneWay}"
+                               TextWrapping="Wrap" />
+                </ScrollViewer>
+            </StackPanel>
+        </StackPanel>
+
+        <Border Style="{StaticResource DialogFooterStyle}" Visibility="{Binding HasSecondary, Converter={StaticResource BoolToVisibility}}">
+            <!-- 단계에 따라 버튼이 달라진다: 건너뛰기 ........ 나중에·취소·닫기 / 지금 업데이트·지금 다시 시작·다시 시도 -->
+            <Grid>
+                <Button Margin="-10,0,0,0"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Command="{Binding SkipCommand}"
+                        Content="{loc:Loc UpdSkip}"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        ToolTip="{loc:Loc UpdSkipTip}"
+                        Visibility="{Binding HasSkip, Converter={StaticResource BoolToVisibility}}" />
+                <StackPanel Style="{StaticResource DialogButtonsPanelStyle}">
+                    <Button Command="{Binding SecondaryCommand}"
+                            Content="{Binding SecondaryText}"
+                            IsCancel="True"
+                            Style="{StaticResource DialogButtonStyle}"
+                            Visibility="{Binding HasSecondary, Converter={StaticResource BoolToVisibility}}" />
+                    <Button MinWidth="120"
+                            Command="{Binding PrimaryCommand}"
+                            Content="{Binding PrimaryText}"
+                            IsDefault="True"
+                            Style="{StaticResource DialogPrimaryButtonStyle}"
+                            Visibility="{Binding HasPrimary, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </StackPanel>
+</ctrl:ThemedWindow>

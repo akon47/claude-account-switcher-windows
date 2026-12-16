@@ -38,6 +38,9 @@ public interface IDialogService
     /// <summary>설정 창을 모달로 연다.</summary>
     void ShowSettings();
 
+    /// <summary>앱 업데이트 창(확인 → 안내 → 받기 → 적용). 이미 떠 있으면 앞으로 가져온다.</summary>
+    void ShowUpdate();
+
     /// <summary>프로필의 세션 유지 방식(항상 / 시간표)을 설정한다. 취소하면 null.</summary>
     KeepAliveSettingsResult? ShowKeepAliveSettings(Profile profile);
 

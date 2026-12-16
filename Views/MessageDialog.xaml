@@ -30,8 +30,8 @@
             </Setter>
         </Style>
     </ctrl:ThemedWindow.Resources>
-    <StackPanel Margin="22,20">
-        <Grid>
+    <StackPanel>
+        <Grid Margin="22,22,22,24">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -64,22 +64,23 @@
                          Visibility="{Binding HasBody, Converter={StaticResource BoolToVisibility}}" />
             </StackPanel>
         </Grid>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
-            <Button Content="{Binding OkText}" MinWidth="84" Height="30" IsDefault="{Binding OkIsDefault, Mode=OneTime}"
-                    Command="{Binding AcceptCommand}" Margin="0,0,8,0">
-                <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsDanger}" Value="True">
-                                <Setter Property="Background" Value="{DynamicResource VermilionBrush}" />
-                                <Setter Property="BorderBrush" Value="{DynamicResource VermilionBrush}" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Button.Style>
-            </Button>
-            <Button Content="{Binding CancelText}" MinWidth="84" Height="30" IsCancel="True"
-                    IsDefault="{Binding IsDanger, Mode=OneTime}" Visibility="{Binding CancelVisibility}" />
-        </StackPanel>
+        <Border Style="{DynamicResource DialogFooterStyle}">
+            <StackPanel Style="{DynamicResource DialogButtonsPanelStyle}">
+                <Button Content="{Binding CancelText}" IsCancel="True" IsDefault="{Binding IsDanger, Mode=OneTime}"
+                        Visibility="{Binding CancelVisibility}" Style="{DynamicResource DialogButtonStyle}" />
+                <Button Content="{Binding OkText}" IsDefault="{Binding OkIsDefault, Mode=OneTime}" Command="{Binding AcceptCommand}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource DialogPrimaryButtonStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsDanger}" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource VermilionBrush}" />
+                                    <Setter Property="BorderBrush" Value="{DynamicResource VermilionBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </StackPanel>
+        </Border>
     </StackPanel>
 </ctrl:ThemedWindow>

@@ -12,7 +12,8 @@
                    Style="{DynamicResource ThemedWindowStyle}"
                    b:DialogResultBehavior.Result="{Binding DialogResult}">
     <!-- 안전한 쪽(확인하며 실행)이 강조·Enter 기본이고, 확인 생략은 빨강으로 구분한다 — Enter 한 번에 위험한 쪽이 골라지지 않게. -->
-    <StackPanel Margin="22,20">
+    <StackPanel>
+    <StackPanel Margin="22,20,22,22">
         <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold"
                    Foreground="{DynamicResource WhiteBrush}" LineHeight="20" />
         <TextBlock Text="{loc:Loc SkipDlgBody}" TextWrapping="Wrap" Margin="0,6,0,0"
@@ -20,12 +21,15 @@
         <CheckBox Content="{loc:Loc SkipDlgRemember}" Margin="0,16,0,0"
                   IsChecked="{Binding DontAskAgain, Mode=TwoWay}"
                   Foreground="{DynamicResource SageMistBrush}" />
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
-            <Button Content="{loc:Loc SkipDlgRun}" MinWidth="110" Height="30" IsDefault="True"
-                    Command="{Binding ChooseNoSkipCommand}" Margin="0,0,8,0" Style="{DynamicResource AccentButtonStyle}" />
-            <Button Content="{loc:Loc SkipDlgSkip}" MinWidth="110" Height="30"
-                    Command="{Binding ChooseSkipCommand}" Margin="0,0,8,0" Style="{DynamicResource DangerButtonStyle}" />
-            <Button Content="{loc:Loc DlgCancel}" MinWidth="72" Height="30" IsCancel="True" />
+    </StackPanel>
+    <Border Style="{DynamicResource DialogFooterStyle}">
+        <StackPanel Style="{DynamicResource DialogButtonsPanelStyle}">
+            <Button Content="{loc:Loc DlgCancel}" MinWidth="72" IsCancel="True" Style="{DynamicResource DialogButtonStyle}" />
+            <Button Content="{loc:Loc SkipDlgSkip}" MinWidth="110" Height="32" Margin="8,0,0,0"
+                    Command="{Binding ChooseSkipCommand}" Style="{DynamicResource DangerButtonStyle}" />
+            <Button Content="{loc:Loc SkipDlgRun}" MinWidth="110" IsDefault="True"
+                    Command="{Binding ChooseNoSkipCommand}" Style="{DynamicResource DialogPrimaryButtonStyle}" />
         </StackPanel>
+    </Border>
     </StackPanel>
 </ctrl:ThemedWindow>

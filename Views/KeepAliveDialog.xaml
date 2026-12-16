@@ -17,7 +17,8 @@
     <ctrl:ThemedWindow.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     </ctrl:ThemedWindow.Resources>
-    <StackPanel Margin="24 20">
+    <StackPanel>
+    <StackPanel Margin="22 20 22 22">
         <!-- 방식: 끄기 | 항상 | 시간표 — 고른 방식의 설명은 바로 아래 한 줄 -->
         <Border Style="{DynamicResource SegmentedPanelStyle}">
             <StackPanel Orientation="Horizontal">
@@ -131,27 +132,12 @@
             FontSize="11"
             Foreground="{DynamicResource SageMistBrush}"
             />
-
-        <StackPanel
-            Orientation="Horizontal"
-            HorizontalAlignment="Right"
-            Margin="0 20 0 0"
-            >
-            <Button
-                Content="{loc:Loc DlgOk}"
-                Width="84"
-                Height="30"
-                IsDefault="True"
-                Margin="0 0 8 0"
-                Command="{Binding AcceptCommand}"
-                Style="{DynamicResource AccentButtonStyle}"
-                />
-            <Button
-                Content="{loc:Loc DlgCancel}"
-                Width="84"
-                Height="30"
-                IsCancel="True"
-                />
+    </StackPanel>
+    <Border Style="{DynamicResource DialogFooterStyle}">
+        <StackPanel Style="{DynamicResource DialogButtonsPanelStyle}">
+            <Button Content="{loc:Loc DlgCancel}" IsCancel="True" Style="{DynamicResource DialogButtonStyle}" />
+            <Button Content="{loc:Loc DlgOk}" IsDefault="True" Command="{Binding AcceptCommand}" Style="{DynamicResource DialogPrimaryButtonStyle}" />
         </StackPanel>
+    </Border>
     </StackPanel>
 </ctrl:ThemedWindow>

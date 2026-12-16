@@ -36,7 +36,10 @@
   **언어 추가 = 설치 폴더 `locale\`에 JSON 1개 떨궈 넣기(재컴파일 불필요)** 또는 `Localization\`에 추가 후 빌드.
   첫 실행 시 윈도우 UI 언어로 자동 선택.
 - **자동 업데이트**: `Services/UpdateService.cs` 가 GitHub `releases/latest` 태그를 현재 어셈블리 버전과
-  비교 → 새 버전이면 `*Setup.exe` 자산을 받아 인스톨러 실행(시작 시 1회 + 트레이 "업데이트 확인" 메뉴).
+  비교 → 새 버전이면 `*Setup.exe` 자산을 받아 인스톨러 실행(켜자마자 1회 + 6시간마다, 실패하면 30초~30분 간격 재시도, 트레이·설정의 수동 확인).
+  **알림은 한 번에 한 군데**(Simple Remote Desktop·SimpleVPN 과 같은 흐름): 관리 창이 보이면 안내 띠 [나중에][업데이트] → 나중에/창을 닫으면
+  제목 표시줄 배지 → 창이 숨어 있으면 트레이 알림. 어디를 눌러도 `Views/UpdateWindow` 하나가 확인→안내→받기(속도·남은 시간)→적용을 잇는다.
+  "바뀐 점"은 릴리스 본문(release.yml 이 직전 태그부터의 커밋으로 만든다)을 `Services/ReleaseNotes.cs` 가 다듬어 보여 준다.
   **업데이트 모드(0.15.1)**: 인스톨러를 `/UPDATE`(관리 창이 열려 있었으면 `/SHOW` 도)로 띄운다 — Setup.nsi 가 시작·마침 페이지를
   건너뛰고(MUI_PAGE_CUSTOMFUNCTION_PRE → Abort) 진행 막대만 보이며(SetDetailsView hide), 앱의 단일 인스턴스 뮤텍스가 풀릴 때까지
   최대 10초 기다렸다가(남아 있으면 taskkill) 설치하고, SetAutoClose 로 닫은 뒤 `.onInstSuccess` 에서 앱을 `--updated [--show]` 로
@@ -45,7 +48,7 @@
   **인스톨러·언인스톨러에서 앱을 끝낼 때 `taskkill /T` 금지(0.15.1 수정)**: 앱이 띄운 새 창(PowerShell·cmd → claude)은 앱의 자식
   프로세스라, 트리째 끝내면 업데이트·제거할 때마다 사용자가 열어 둔 claude 대화가 전부 꺼졌다(0.15.0 까지 실제로 그랬고,
   0.15.1 시험 중에도 이 세션이 그렇게 꺼졌다). `taskkill /F /IM <exe>` 로 앱만 끝낸다 — 자식 창은 부모가 죽어도 살아 있다.
-- **버전**: csproj `<Version>`(현재 0.15.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.16.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -96,11 +99,13 @@ App.xaml(.cs)              합성 루트(DI). 단일 인스턴스(SingleInstance
                           + 트레이 메뉴(관리 창 열기 / 기본 계정 바꾸기(✓ 기본 계정) / 새 창 열기▸계정▸최근 폴더·다른 폴더 /
                           최근 대화 이어하기▸(전 계정, 열 때 비동기) / 설정 / 업데이트 / 종료 — 켜고 끄는 항목은 설정 창에만;
                           툴팁에 기본 계정·잔량). --launch <id> --dir <path>(탐색기 메뉴),
-                          --show, --autostart, --updated(업데이트 인스톨러가 다시 띄움 → "업데이트했어요" 알림), --screenshot <png> [--page main|settings|sessions|rowmenu|keepalive|skip|confirm|input] [--height <DIP>](UI 검증용 렌더 후 종료),
+                          --show, --autostart, --updated(업데이트 인스톨러가 다시 띄움 → "업데이트했어요" 알림), --screenshot <png> [--page main|settings|sessions|rowmenu|keepalive|skip|confirm|input|update] [--height <DIP>] [--update notice|badge] [--stage available|downloading|applying|uptodate|error](UI 검증용 렌더 후 종료. 읽기 전용 — 목록 저장·토큰 갱신을 하지 않는다),
                           --trust-package-cert(관리자 권한으로 다시 띄워져 패키지 인증서만 신뢰 등록하고 종료).
                           관리 창 X = 트레이로 숨김(최초 1회 안내 풍선). 창은 DI로 resolve.
 app.manifest               PerMonitorV2 DPI + longPathAware + asInvoker.
-Controls/InfoBar.cs        안내 띠(심각도 Info/Success/Warning/Error 아이콘 + 제목 + 설명 + 오른쪽 동작 Content). 모양은 Theme/Controls/InfoBar.xaml
+Theme/                     **세 프로그램 공통 디자인 기준의 원본**. SimpleVPN(client/SimpleVpnClient/Theme)은 같은 파일을 쓰고(네임스페이스만 다름,
+                          ThemedWindow·InfoBar 포함), Simple Remote Desktop 은 자체 컨트롤(Rd*)의 값을 이 기준에 맞춘다. 고치면 나머지도 맞춘다.
+Controls/InfoBar.cs        안내 띠(심각도 Info/Success/Warning/Error/Update 아이콘 + 제목 + 설명 + 오른쪽 동작 Content). 모양은 Theme/Controls/InfoBar.xaml
 Controls/ThemedWindow.cs   커스텀 다크 타이틀바 Window 베이스. SystemCommands 바인딩 + DWM 힌트(다크 프레임·둥근 모서리·테두리색)
                           + Win11 스냅 레이아웃(WM_NCHITTEST→HTMAXBUTTON, 호버/클릭 직접 처리) + 최대화 프레임 여백(ContentMargin, DPI).
                           P/Invoke 는 Controls/NativeMethods.cs 한곳에.
@@ -132,8 +137,8 @@ Services/ClaudeCli.cs      claude 찾기(Locate)·버전(GetVersionAsync)·창 �
 Services/ClaudeInstaller.cs 네이티브 설치(공식 install.ps1 절차 + PATH). 내려받는 동안만 취소 가능, 요청 30초·무응답 45초 제한
 Services/ClaudeCliService.cs 설치 상태(Path/Version/IsInstalling/GitBashPath/StatusText, 관찰 가능) + 사용자 흐름(묻기→진행률 설치→
                           Installed 이벤트). 관리창 안내 띠·설정 카드·트레이 "Claude Code 설치…"가 같은 인스턴스(싱글턴)를 본다
-Services/UpdateCoordinator.cs  업데이트 흐름(확인→진행률 다운로드→인스톨러→종료 요청). 시작 8초 후 1회 + 6시간마다(AutoUpdateCheck).
-                          자동 확인은 막는 창 대신 Available(관리 창 안내 띠 [업데이트]/[이 버전 건너뛰기]) + Found(트레이 알림). 수동은 바로 묻는다.
+Services/UpdateCoordinator.cs  업데이트 상태(Available/IsNoticeVisible/IsBadgeVisible)와 자동 확인. Found(트레이 알림)·Open(업데이트 창)·Skip·Install.
+                          창의 단계는 ViewModels/UpdateWindowViewModel, 속도·남은 시간은 Services/DownloadRateEstimator(Aurora 와 같은 계산).
 Services/SingleInstance.cs 뮤텍스 + 이름 있는 이벤트. 두 번째 인스턴스는 첫 인스턴스에 "창 보여라" 신호만 보내고 종료.
 Services/UsageFormatter.cs 사용량 → 문자열(목록/트레이 "73%" 또는 "주간 85%", 리셋 카운트다운, 상세 툴팁). 목록·트레이가 공유.
 Services/ClipboardHelper.cs 클립보드 쓰기(잠김 재시도).
@@ -361,7 +366,7 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   대화(세션 X, 5시간 창은 "5시간 한도")·가져오기(캡처 X)·새 창. 확인 창은 `Confirm(title, message, okText, cancelText, danger)` —
   메시지의 빈 줄 앞 첫 문단이 굵은 제목, 버튼엔 실제 동작을 적는다("예/아니오" 금지). 위험한 동작은 danger(빨강, Enter 기본 아님).
   되돌릴 수 있는 동작은 묻지 말고 토스트 [되돌리기]. 새 문자열은 ko·en 을 먼저 정하고 나머지 12개 언어도 같이 채운다.
-- **작은 버튼의 글자 세로 위치(0.15.1)**: 기본 UI 글꼴은 맑은 고딕(SystemFonts.MessageFontFamily)이고, 줄 상자 아래쪽에 내림 글자
+- **작은 버튼의 글자 세로 위치(0.15.1)**: UI 글꼴은 Segoe UI(한글은 맑은 고딕으로 이어진다, 0.16.0 부터 ThemedWindowStyle 이 지정. 글자 위치는 전과 같음을 픽셀로 확인)이고, 줄 상자 아래쪽에 내림 글자
   자리를 두어 상자 안 글자가 원래 0.5px 쯤 위에 있다(정상 범위). 그런데 **높이를 고정한 버튼에 작은 글자**(예전 Compact: Height 26 +
   11px)를 가운데 두면 줄 상자가 소수 픽셀에 놓여 반올림으로 2px 떠 보였다(사용자가 "한글 아래 여백이 크다"고 느낀 원인).
   작은 버튼은 높이를 고정하지 말고 12px 글자 + 정수 여백(1+4+16+4+1=26)으로 만든다. 전역으로 글자를 1px 내리는 보정은 대부분의

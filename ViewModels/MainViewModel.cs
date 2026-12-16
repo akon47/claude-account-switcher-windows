@@ -51,14 +51,8 @@ public sealed partial class MainViewModel : ObservableObject
         cli.Updated += version => ShowToast(L.Tr("ToastCliUpdated", version));
     }
 
-    /// <summary>앱 업데이트(목록 위 안내 띠: 새 버전이 있으면 [업데이트] [이 버전 건너뛰기]).</summary>
+    /// <summary>앱 업데이트(목록 위 안내 띠 [나중에] [업데이트], 접으면 제목 표시줄 배지).</summary>
     public UpdateCoordinator Updates { get; }
-
-    [RelayCommand]
-    private Task InstallUpdate() => Updates.InstallAsync();
-
-    [RelayCommand]
-    private void SkipUpdate() => Updates.SkipAvailable();
 
     /// <summary>Claude Code CLI 설치 상태(목록 위 안내 띠: 없으면 [지금 설치]).</summary>
     public ClaudeCliService Cli { get; }

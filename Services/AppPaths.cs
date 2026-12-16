@@ -5,6 +5,12 @@ namespace ClaudeAccountSwitcher.Services;
 /// <summary>앱이 사용하는 모든 경로를 한곳에서 관리.</summary>
 public static class AppPaths
 {
+    /// <summary>
+    /// 화면 확인용(--screenshot) 실행: 실행 중인 앱과 같은 데이터를 읽기만 한다. 목록 저장과 토큰 갱신을 하지 않아
+    /// 사용자의 계정 목록·로그인이 바뀌지 않는다.
+    /// </summary>
+    public static bool IsReadOnly { get; set; }
+
     public static string UserHome =>
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 

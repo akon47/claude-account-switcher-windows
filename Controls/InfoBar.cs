@@ -10,6 +10,9 @@ public enum InfoBarSeverity
     Success,
     Warning,
     Error,
+
+    /// <summary>앱 새 버전(파랑, 내려받기 아이콘).</summary>
+    Update,
 }
 
 /// <summary>

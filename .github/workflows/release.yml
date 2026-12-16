@@ -21,6 +21,8 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 릴리스 노트를 직전 태그부터의 커밋으로 만든다
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -127,12 +129,26 @@ jobs:
           path: dist/Claude-Account-Switcher-Setup_v*.exe
           retention-days: 7
 
+      # 앱의 업데이트 창이 이 본문을 "바뀐 점"으로 보여 준다(Services/ReleaseNotes.cs 가 접두사·해시를 떼고 묶는다).
+      - name: Write release notes
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $prev = git describe --tags --abbrev=0 'HEAD^' 2>$null
+          $range = if ($prev) { "$prev..HEAD" } else { 'HEAD' }
+          $changes = git log $range --no-merges --pretty=format:"- %s (%h)" -n 50
+          $changes | Out-File -Encoding utf8 notes.md
+          Get-Content notes.md
+          exit 0
+
       - name: Publish GitHub Release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           name: ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
+          body_path: notes.md
           generate_release_notes: true
           files: dist/Claude-Account-Switcher-Setup_v*.exe
 

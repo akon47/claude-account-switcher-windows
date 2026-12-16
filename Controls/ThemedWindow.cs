@@ -31,6 +31,26 @@ public class ThemedWindow : Window
         private set => SetValue(ContentMarginProperty, value);
     }
 
+    /// <summary>제목 옆에 작고 흐리게 붙는 글(버전 등). 없으면 자리를 차지하지 않는다.</summary>
+    public static readonly DependencyProperty TitleBarSubtitleProperty = DependencyProperty.Register(
+        nameof(TitleBarSubtitle), typeof(string), typeof(ThemedWindow), new PropertyMetadata(null));
+
+    public string? TitleBarSubtitle
+    {
+        get => (string?)GetValue(TitleBarSubtitleProperty);
+        set => SetValue(TitleBarSubtitleProperty, value);
+    }
+
+    /// <summary>제목 표시줄의 창 버튼 왼쪽에 놓이는 내용(새 버전 배지 등).</summary>
+    public static readonly DependencyProperty TitleBarContentProperty = DependencyProperty.Register(
+        nameof(TitleBarContent), typeof(object), typeof(ThemedWindow), new PropertyMetadata(null));
+
+    public object? TitleBarContent
+    {
+        get => GetValue(TitleBarContentProperty);
+        set => SetValue(TitleBarContentProperty, value);
+    }
+
     private Button? _maximizeButton;
     private Button? _restoreButton;
     private Button? _snapHovered;

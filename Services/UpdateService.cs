@@ -7,7 +7,12 @@ using System.Text.Json;
 namespace ClaudeAccountSwitcher.Services;
 
 /// <summary>발견된 새 버전 정보.</summary>
-public sealed record UpdateInfo(Version Version, string Tag, string DownloadUrl);
+/// <param name="Size">설치 파일 크기(바이트)</param>
+/// <param name="Notes">릴리스 노트 원문(마크다운)</param>
+public sealed record UpdateInfo(Version Version, string Tag, string DownloadUrl, long Size, string Notes);
+
+/// <summary>내려받기 진행 상황(바이트).</summary>
+public readonly record struct UpdateProgress(long Received, long Total);
 
 /// <summary>
 /// GitHub Releases 기반 최소 자동 업데이트.
@@ -40,12 +45,12 @@ public static class UpdateService
         }
     }
 
-    /// <summary>최신 릴리스를 조회한다. 새 버전이 없거나 조회 실패면 null.</summary>
+    /// <summary>최신 릴리스를 조회한다. 새 버전이 없으면 null, 조회하지 못하면 예외("최신이에요"로 잘못 알리지 않게).</summary>
     public static async Task<UpdateInfo?> CheckAsync(CancellationToken ct = default)
     {
         var url = $"https://api.github.com/repos/{Owner}/{Repo}/releases/latest";
         using var resp = await Http.GetAsync(url, ct);
-        if (!resp.IsSuccessStatusCode) return null;
+        resp.EnsureSuccessStatusCode();
 
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
         var root = doc.RootElement;
@@ -70,19 +75,38 @@ public static class UpdateService
                 continue;
             }
             var dl = a.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
-            if (!string.IsNullOrEmpty(dl)) return new UpdateInfo(ver, tag!, dl!);
+            if (string.IsNullOrEmpty(dl)) continue;
+
+            long size = a.TryGetProperty("size", out var s) && s.TryGetInt64(out long bytes) ? bytes : 0;
+            string notes = root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "";
+            return new UpdateInfo(ver, tag!, dl!, size, notes);
         }
         return null;
     }
 
-    /// <summary>설치 파일을 임시 폴더로 내려받아 경로를 반환한다. progress 로 0~100 진행률을 보고한다.</summary>
-    public static async Task<string> DownloadAsync(UpdateInfo info, IProgress<double>? progress = null, CancellationToken ct = default)
+    /// <summary>설치 파일을 임시 폴더로 내려받아 경로를 반환한다. progress 로 받은 바이트를 보고한다.</summary>
+    public static async Task<string> DownloadAsync(UpdateInfo info, IProgress<UpdateProgress>? progress = null, CancellationToken ct = default)
     {
         var path = Path.Combine(Path.GetTempPath(), $"Claude-Account-Switcher-Setup-{info.Tag}.exe");
+        try
+        {
+            await DownloadToAsync(info, path, progress, ct);
+            return path;
+        }
+        catch
+        {
+            // 취소했거나 실패했다: 받다 만 설치 파일을 남기지 않는다.
+            try { File.Delete(path); } catch { /* 다음에 덮어쓴다 */ }
+            throw;
+        }
+    }
+
+    private static async Task DownloadToAsync(UpdateInfo info, string path, IProgress<UpdateProgress>? progress, CancellationToken ct)
+    {
         using var resp = await Http.GetAsync(info.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
         resp.EnsureSuccessStatusCode();
 
-        long? total = resp.Content.Headers.ContentLength;
+        long total = resp.Content.Headers.ContentLength ?? info.Size;
         await using var src = await resp.Content.ReadAsStreamAsync(ct);
         await using var dst = File.Create(path);
 
@@ -93,10 +117,8 @@ public static class UpdateService
         {
             await dst.WriteAsync(buffer.AsMemory(0, n), ct);
             read += n;
-            if (total is > 0) progress?.Report(read * 100.0 / total.Value);
+            progress?.Report(new UpdateProgress(read, total));
         }
-        progress?.Report(100);
-        return path;
     }
 
     /// <summary>
