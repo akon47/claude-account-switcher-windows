@@ -48,7 +48,7 @@
   **인스톨러·언인스톨러에서 앱을 끝낼 때 `taskkill /T` 금지(0.15.1 수정)**: 앱이 띄운 새 창(PowerShell·cmd → claude)은 앱의 자식
   프로세스라, 트리째 끝내면 업데이트·제거할 때마다 사용자가 열어 둔 claude 대화가 전부 꺼졌다(0.15.0 까지 실제로 그랬고,
   0.15.1 시험 중에도 이 세션이 그렇게 꺼졌다). `taskkill /F /IM <exe>` 로 앱만 끝낸다 — 자식 창은 부모가 죽어도 살아 있다.
-- **버전**: csproj `<Version>`(현재 0.16.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.16.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.

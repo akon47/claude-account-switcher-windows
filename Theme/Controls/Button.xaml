@@ -102,10 +102,9 @@
                         <Setter TargetName="Btn_FocusRing" Property="Opacity" Value="1" />
                     </Trigger>
 
-                    <!-- Disabled: opacity .4 + muted SageMist foreground -->
+                    <!-- Disabled: opacity .4 (글자색까지 흐리면 읽히지 않는다) -->
                     <Trigger Property="IsEnabled" Value="False">
                         <Setter TargetName="Btn_Bg" Property="Opacity" Value="0.4" />
-                        <Setter Property="Foreground" Value="{StaticResource SageMistBrush}" />
                         <Setter Property="Cursor" Value="Arrow" />
                     </Trigger>
                 </ControlTemplate.Triggers>
@@ -176,10 +175,9 @@
                         <Setter TargetName="Btn_AccentFocusRing" Property="Opacity" Value="1" />
                     </Trigger>
 
-                    <!-- Disabled: opacity .4 + SageMist foreground -->
+                    <!-- Disabled: opacity .4 -->
                     <Trigger Property="IsEnabled" Value="False">
                         <Setter TargetName="Btn_AccentBg" Property="Opacity" Value="0.4" />
-                        <Setter Property="Foreground" Value="{StaticResource SageMistBrush}" />
                         <Setter Property="Cursor" Value="Arrow" />
                     </Trigger>
                 </ControlTemplate.Triggers>

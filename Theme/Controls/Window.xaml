@@ -5,15 +5,17 @@
         <ResourceDictionary Source="pack://application:,,,/Theme/Effects.xaml" />
     </ResourceDictionary.MergedDictionaries>
 
-    <!--  Caption button glyphs (10x10, filled; even-odd outlines for max/restore).  -->
+    <!--  제목 표시줄 버튼의 그림 (10×10 칸, 굵기 1). 세 프로그램이 같은 그림을 쓴다 — 고치면 함께 고친다.  -->
     <Geometry x:Key="Win_MinimizeGlyph">M0,5 L10,5 L10,6 L0,6 Z</Geometry>
-    <Geometry x:Key="Win_MaximizeGlyph">F0 M0,0 L10,0 L10,10 L0,10 Z M1.5,1.5 L8.5,1.5 L8.5,8.5 L1.5,8.5 Z</Geometry>
+    <Geometry x:Key="Win_MaximizeGlyph">F0 M0,0 L10,0 L10,10 L0,10 Z M1,1 L9,1 L9,9 L1,9 Z</Geometry>
     <Geometry x:Key="Win_RestoreGlyph">F0 M3,0 L10,0 L10,7 L3,7 Z M4,1 L9,1 L9,6 L4,6 Z M0,3 L7,3 L7,10 L0,10 Z M1,4 L6,4 L6,9 L1,9 Z</Geometry>
-    <Geometry x:Key="Win_CloseGlyph">M0,1 L1,0 L10,9 L9,10 Z M9,0 L10,1 L1,10 L0,9 Z</Geometry>
+    <Geometry x:Key="Win_CloseGlyph">M0,0.8 L0.8,0 L5,4.2 L9.2,0 L10,0.8 L5.8,5 L10,9.2 L9.2,10 L5,5.8 L0.8,10 L0,9.2 L4.2,5 Z</Geometry>
 
-<!--  Caption button style for the custom dark title bar (Minimize / Maximize / Restore / Close).  -->
-<!--  Flat, transparent; hover = CharcoalAshBrush. The CLOSE button overrides hover to VermilionBrush.  -->
-<!--  Background 는 TemplateBinding — 스냅 레이아웃 호버(ThemedWindow 가 비클라이언트에서 직접 칠함)도 이 경로로 보인다.  -->
+<!--
+    제목 표시줄 버튼(최소화·최대화·닫기). 세 프로그램이 같은 스타일을 쓴다.
+    Windows 관례대로 모서리가 각진 배경이 마우스를 올리면 부드럽게 차오른다: 보통은 회색, 닫기는 빨강. 누르는 동안은 조금 짙어진다.
+    Background 는 TemplateBinding — 스냅 레이아웃 호버(ThemedWindow 가 비클라이언트에서 직접 칠함)도 이 경로로 보인다.
+-->
 <Style x:Key="Win_CaptionButtonStyle" TargetType="{x:Type Button}">
     <Setter Property="Width" Value="45" />
     <Setter Property="Height" Value="32" />
@@ -25,23 +27,40 @@
     <Setter Property="SnapsToDevicePixels" Value="True" />
     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+    <Setter Property="Tag" Value="{StaticResource CharcoalAshBrush}" />
     <Setter Property="Template">
         <Setter.Value>
             <ControlTemplate TargetType="{x:Type Button}">
-                <Border x:Name="Win_CaptionButtonBorder"
-                        Background="{TemplateBinding Background}"
-                        SnapsToDevicePixels="True">
+                <Grid Background="Transparent">
+                    <Border Background="{TemplateBinding Background}" />
+                    <!-- 덮개 색은 Tag 로 받는다(보통 회색, 닫기는 빨강) -->
+                    <Border x:Name="Win_CaptionOverlay"
+                            Background="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                            IsHitTestVisible="False"
+                            Opacity="0" />
                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </Border>
+                </Grid>
                 <ControlTemplate.Triggers>
                     <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Win_CaptionButtonBorder" Property="Background" Value="{StaticResource CharcoalAshBrush}" />
+                        <Trigger.EnterActions>
+                            <BeginStoryboard>
+                                <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="Win_CaptionOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.1" />
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </Trigger.EnterActions>
+                        <Trigger.ExitActions>
+                            <BeginStoryboard>
+                                <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="Win_CaptionOverlay" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15" />
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </Trigger.ExitActions>
                     </Trigger>
                     <Trigger Property="IsPressed" Value="True">
-                        <Setter TargetName="Win_CaptionButtonBorder" Property="Background" Value="{StaticResource DimGrayBrush}" />
+                        <Setter Property="Tag" Value="{StaticResource DimGrayBrush}" />
                     </Trigger>
                     <Trigger Property="IsEnabled" Value="False">
-                        <Setter Property="Foreground" Value="{StaticResource SageMistBrush}" />
                         <Setter Property="Opacity" Value="0.5" />
                     </Trigger>
                 </ControlTemplate.Triggers>
@@ -50,20 +69,19 @@
     </Setter>
 </Style>
 
-<!--  Close-button variant: hover 에 VermilionBrush(빨강) 층이 100ms 에 걸쳐 차오르고 150ms 에 빠진다(즉시 바뀌는 깜빡임 대신).  -->
+<!--  닫기: 빨간 덮개가 100ms 에 걸쳐 차오르고 150ms 에 빠진다. 누르는 동안은 조금 짙은 빨강.  -->
 <Style x:Key="Win_CloseCaptionButtonStyle"
        BasedOn="{StaticResource Win_CaptionButtonStyle}"
        TargetType="{x:Type Button}">
+    <Setter Property="Tag" Value="{StaticResource VermilionBrush}" />
     <Setter Property="Template">
         <Setter.Value>
             <ControlTemplate TargetType="{x:Type Button}">
-                <Grid>
-                    <Border Background="{TemplateBinding Background}" SnapsToDevicePixels="True" />
-                    <Border x:Name="Win_CloseHover"
-                            Background="{StaticResource VermilionBrush}"
+                <Grid Background="Transparent">
+                    <Border x:Name="Win_CaptionOverlay"
+                            Background="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
                             IsHitTestVisible="False"
-                            Opacity="0"
-                            SnapsToDevicePixels="True" />
+                            Opacity="0" />
                     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Grid>
                 <ControlTemplate.Triggers>
@@ -72,21 +90,20 @@
                         <Trigger.EnterActions>
                             <BeginStoryboard>
                                 <Storyboard>
-                                    <DoubleAnimation Storyboard.TargetName="Win_CloseHover" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.1" />
+                                    <DoubleAnimation Storyboard.TargetName="Win_CaptionOverlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.1" />
                                 </Storyboard>
                             </BeginStoryboard>
                         </Trigger.EnterActions>
                         <Trigger.ExitActions>
                             <BeginStoryboard>
                                 <Storyboard>
-                                    <DoubleAnimation Storyboard.TargetName="Win_CloseHover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15" />
+                                    <DoubleAnimation Storyboard.TargetName="Win_CaptionOverlay" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.15" />
                                 </Storyboard>
                             </BeginStoryboard>
                         </Trigger.ExitActions>
                     </Trigger>
                     <Trigger Property="IsPressed" Value="True">
-                        <Setter TargetName="Win_CloseHover" Property="Background" Value="{StaticResource CrimsonBrush}" />
-                        <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                        <Setter Property="Tag" Value="{StaticResource CrimsonBrush}" />
                     </Trigger>
                 </ControlTemplate.Triggers>
             </ControlTemplate>
@@ -195,7 +212,7 @@
                                               Height="10"
                                               Data="{StaticResource Win_MinimizeGlyph}"
                                               Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                              Stretch="Uniform" />
+                                              Stretch="None" />
                                     </Button>
 
                                     <!--  Maximize  -->
@@ -209,7 +226,7 @@
                                               Height="10"
                                               Data="{StaticResource Win_MaximizeGlyph}"
                                               Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                              Stretch="Uniform" />
+                                              Stretch="None" />
                                     </Button>
 
                                     <!--  Restore (shown only when maximized)  -->
@@ -224,7 +241,7 @@
                                               Height="10"
                                               Data="{StaticResource Win_RestoreGlyph}"
                                               Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                              Stretch="Uniform" />
+                                              Stretch="None" />
                                     </Button>
 
                                     <!--  Close  -->
@@ -238,7 +255,7 @@
                                               Height="10"
                                               Data="{StaticResource Win_CloseGlyph}"
                                               Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                              Stretch="Uniform" />
+                                              Stretch="None" />
                                     </Button>
                                 </StackPanel>
                             </Grid>
