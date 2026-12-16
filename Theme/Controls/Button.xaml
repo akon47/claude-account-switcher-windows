@@ -337,9 +337,10 @@
        BasedOn="{StaticResource AccentButtonStyle}"
        TargetType="{x:Type Button}">
     <Setter Property="MinWidth" Value="0" />
-    <Setter Property="Height" Value="26" />
-    <Setter Property="Padding" Value="10,0" />
-    <Setter Property="FontSize" Value="11" />
+    <!-- 높이를 고정하지 않고 12px 글자 + 정수 여백으로 26px 를 만든다(1 + 4 + 16 + 4 + 1). 고정 높이에 11px 글자를 가운데 두면
+         줄 상자가 소수 픽셀에 놓여 반올림으로 글자가 2px 떠 보였다. -->
+    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="FontSize" Value="12" />
 </Style>
 
 <!-- Compact (KEYED) - 목록 행 안의 작은 일반 동작(새 창 ▾). -->
@@ -347,9 +348,10 @@
        BasedOn="{StaticResource {x:Type Button}}"
        TargetType="{x:Type Button}">
     <Setter Property="MinWidth" Value="0" />
-    <Setter Property="Height" Value="26" />
-    <Setter Property="Padding" Value="10,0" />
-    <Setter Property="FontSize" Value="11" />
+    <!-- 높이를 고정하지 않고 12px 글자 + 정수 여백으로 26px 를 만든다(1 + 4 + 16 + 4 + 1). 고정 높이에 11px 글자를 가운데 두면
+         줄 상자가 소수 픽셀에 놓여 반올림으로 글자가 2px 떠 보였다. -->
+    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="FontSize" Value="12" />
 </Style>
 
 <!-- ===================================================================

@@ -22,6 +22,11 @@
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
 
 !include "MUI2.nsh"
+!include "FileFunc.nsh"
+!include "LogicLib.nsh"
+
+; 앱이 단일 인스턴스로 잡는 뮤텍스(Services\SingleInstance.cs 의 MutexName). 업데이트 때 앱이 스스로 끝날 때까지 기다린다.
+!define APP_MUTEX "Local\ClaudeAccountSwitcher.SingleInstance"
 
 RequestExecutionLevel user
 Unicode true
@@ -35,12 +40,16 @@ SetCompressor /SOLID lzma
 !define MUI_WELCOMEFINISHPAGE_BITMAP_NOSTRETCH
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "welcome.bmp"
 
+; 업데이트 모드(/UPDATE — 앱의 자동 업데이트가 붙인다)에서는 시작·마침 페이지를 건너뛰고 진행 막대만 보여 준 뒤
+; 스스로 닫고 앱을 다시 띄운다(사용자가 [다음]을 누를 일이 없다). 그냥 실행하면 예전처럼 안내 페이지가 나온다.
 !define MUI_WELCOMEPAGE_TITLE "$(WelcomeTitle)"
 !define MUI_WELCOMEPAGE_TEXT "$(WelcomeText)"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipPageInUpdateMode
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "$(RunAppText)"
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipPageInUpdateMode
 !insertmacro MUI_PAGE_FINISH
 
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -83,15 +92,67 @@ VIAddVersionKey "FileDescription" "${PRODUCT_NAME} Setup"
 
 Var NeedUninstall
 Var OldUninst
+Var UpdateMode
+Var ShowAfterUpdate
 
+; 앱만 끝낸다. /T(프로세스 트리)를 붙이면 앱이 띄운 새 창(PowerShell·cmd → claude)까지 모두 죽어서, 업데이트할 때마다
+; 사용자가 열어 둔 claude 대화가 한꺼번에 꺼졌다(0.15.0 까지의 실제 증상). 새 창은 앱이 끝나도 그대로 살아 있다.
 Function CloseRunningApp
-  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM ${APP_EXE} /T'
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM ${APP_EXE}'
   Pop $0
   Sleep 400
 FunctionEnd
 
-Function .onInit
+; 업데이트 모드: 앱이 인스톨러를 띄우고 스스로 끝내는 중이다 — 단일 인스턴스 뮤텍스가 풀릴 때까지(최대 약 10초) 기다려
+; 저장을 마치게 하고, 그래도 남아 있으면 그때 강제로 끝낸다.
+Function WaitForAppExit
+  StrCpy $R0 0
+  wait_loop:
+    System::Call 'kernel32::OpenMutexW(i 0x00100000, i 0, w "${APP_MUTEX}") p .r0'
+    IntPtrCmp $0 0 wait_done
+    System::Call 'kernel32::CloseHandle(p r0)'
+    Sleep 250
+    IntOp $R0 $R0 + 1
+    IntCmp $R0 40 wait_done wait_loop wait_done
+  wait_done:
   Call CloseRunningApp
+FunctionEnd
+
+Function SkipPageInUpdateMode
+  ${If} $UpdateMode == "1"
+    Abort
+  ${EndIf}
+FunctionEnd
+
+; 업데이트를 마치면 앱을 다시 띄운다(--updated: "업데이트했어요" 알림, --show: 업데이트 전에 관리 창이 열려 있었다).
+Function .onInstSuccess
+  ${If} $UpdateMode == "1"
+    ${If} $ShowAfterUpdate == "1"
+      Exec '"$INSTDIR\${APP_EXE}" --updated --show'
+    ${Else}
+      Exec '"$INSTDIR\${APP_EXE}" --updated'
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+Function .onInit
+  ${GetParameters} $R9
+  ClearErrors
+  ${GetOptions} $R9 "/UPDATE" $R8
+  ${IfNot} ${Errors}
+    StrCpy $UpdateMode "1"
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R9 "/SHOW" $R8
+  ${IfNot} ${Errors}
+    StrCpy $ShowAfterUpdate "1"
+  ${EndIf}
+
+  ${If} $UpdateMode == "1"
+    Call WaitForAppExit
+  ${Else}
+    Call CloseRunningApp
+  ${EndIf}
   ReadRegStr $OldUninst HKCU "${PRODUCT_UNINST_KEY}" "UninstallString"
   StrCmp $OldUninst "" noOld
   StrCpy $NeedUninstall "1"
@@ -99,6 +160,12 @@ Function .onInit
 FunctionEnd
 
 Section "Install"
+  ; 업데이트 모드: 진행 막대만 보이고(세부 목록 숨김) 끝나면 창이 저절로 닫힌다.
+  ${If} $UpdateMode == "1"
+    SetAutoClose true
+    SetDetailsView hide
+  ${EndIf}
+
   ; 기존 설치가 있으면 먼저 조용히 제거
   StrCmp $NeedUninstall "1" 0 skipUninst
     ; 업데이트 중임을 표시 → 언인스톨러가 사용자 HKCU 설정(자동실행/탐색기메뉴)을 보존한다.
@@ -142,7 +209,8 @@ Section "Install"
 SectionEnd
 
 Function un.onInit
-  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM ${APP_EXE} /T'
+  ; 앱만 끝낸다(/T 금지 — 앱이 띄운 claude 창까지 죽는다. 위 CloseRunningApp 참고).
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM ${APP_EXE}'
   Pop $0
   Sleep 400
 FunctionEnd

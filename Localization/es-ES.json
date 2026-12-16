@@ -308,5 +308,6 @@
   "CliUpdating": "Actualizando Claude Code… ({0} → {1})",
   "CliUpToDate": "Claude Code está actualizado ({0}).",
   "CliUpdateFailed": "No se pudo actualizar Claude Code\n\n{0}",
-  "CliUpdatePackageManager": "Este Claude Code se instaló con un gestor de paquetes (npm o winget); actualízalo desde allí."
+  "CliUpdatePackageManager": "Este Claude Code se instaló con un gestor de paquetes (npm o winget); actualízalo desde allí.",
+  "ToastAppUpdated": "Actualizado a la versión {0}."
 }

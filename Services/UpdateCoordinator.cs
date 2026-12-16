@@ -39,6 +39,9 @@ public sealed partial class UpdateCoordinator(ProfileStore store, IDialogService
     /// <summary>자동 확인에서 새 버전을 처음 찾았을 때(버전). App 이 트레이 알림을 띄운다.</summary>
     public event Action<string>? Found;
 
+    /// <summary>지금 관리 창이 보이는지(App 이 정한다). 보이면 업데이트 뒤 다시 띄운 앱이 관리 창을 연다.</summary>
+    public Func<bool>? IsWindowVisible { get; set; }
+
     /// <summary>자동 확인 시작(앱 시작 시 1회 호출). 설정이 꺼져 있어도 타이머는 돌되 틱마다 설정을 다시 본다.</summary>
     public void StartPeriodic()
     {
@@ -104,7 +107,7 @@ public sealed partial class UpdateCoordinator(ProfileStore store, IDialogService
                 async (progress, ct) => path = await UpdateService.DownloadAsync(info, progress, ct));
             if (!ok || path is null) return; // 사용자가 취소
 
-            UpdateService.RunInstaller(path);
+            UpdateService.RunInstaller(path, IsWindowVisible?.Invoke() == true);
             RestartRequested?.Invoke(); // 인스톨러가 교체할 수 있도록 종료
         }
         catch (Exception ex) { dialogs.ShowError(ex.Message); }

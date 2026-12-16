@@ -99,9 +99,13 @@ public static class UpdateService
         return path;
     }
 
-    /// <summary>내려받은 인스톨러를 실행한다. 호출 후 앱을 종료해 교체가 가능하게 해야 한다.</summary>
-    public static void RunInstaller(string installerPath) =>
-        Process.Start(new ProcessStartInfo(installerPath) { UseShellExecute = true });
+    /// <summary>
+    /// 내려받은 인스톨러를 업데이트 모드(<c>/UPDATE</c>)로 실행한다 — 시작·마침 페이지 없이 진행 막대만 보이고, 앱이 끝나기를
+    /// 기다렸다가 설치한 뒤 스스로 닫고 앱을 다시 띄운다(사용자가 [다음]을 누를 일이 없다). <paramref name="reopenWindow"/> 면
+    /// 다시 띄운 앱이 관리 창을 연다(<c>/SHOW</c>). 호출 후 앱을 종료해 교체가 가능하게 해야 한다.
+    /// </summary>
+    public static void RunInstaller(string installerPath, bool reopenWindow) =>
+        Process.Start(new ProcessStartInfo(installerPath, reopenWindow ? "/UPDATE /SHOW" : "/UPDATE") { UseShellExecute = true });
 
     /// <summary>"v0.2.0" / "0.2.0" → Version. 실패 시 null.</summary>
     private static Version? ParseTag(string? tag)

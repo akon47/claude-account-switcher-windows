@@ -95,6 +95,7 @@ Claude Code는 로그인 정보를 `~/.claude/.credentials.json`(OAuth 토큰)�
 - Windows 시작 시 자동 실행(선택).
 - **자동 업데이트** — 시작 시와 6시간마다(끌 수 있음) GitHub Releases를 확인해, 새 버전이 있으면 하던 일을 막지 않고
   관리 창 위쪽 안내 띠(**[업데이트]** / **[이 버전 건너뛰기]**)와 트레이 알림으로 알려 줍니다. 트레이 메뉴·설정에서 직접 확인할 수도 있습니다.
+  업데이트는 손댈 것 없이 진행됩니다 — 설치 창은 진행 막대만 보이고([다음]을 누를 필요 없음) 끝나면 앱을 다시 켜고 바뀐 버전을 알려 줍니다.
 - **14개 UI 언어** — Windows 표시 언어에 맞춰 자동 선택(English, 한국어, 日本語, 简体中文, 繁體中文,
   Español, Français, Deutsch, Português, Русский, Italiano, Türkçe, Tiếng Việt, Bahasa Indonesia).
   각 언어는 런타임에 탐색되는 `Localization/<culture>.json` 한 파일 — JSON만 추가하면 언어 확장.

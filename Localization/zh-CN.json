@@ -308,5 +308,6 @@
   "CliUpdating": "正在更新 Claude Code…（{0} → {1}）",
   "CliUpToDate": "Claude Code 已是最新版本（{0}）。",
   "CliUpdateFailed": "无法更新 Claude Code\n\n{0}",
-  "CliUpdatePackageManager": "此 Claude Code 通过包管理器（npm 或 winget）安装，请在那里更新。"
+  "CliUpdatePackageManager": "此 Claude Code 通过包管理器（npm 或 winget）安装，请在那里更新。",
+  "ToastAppUpdated": "已更新到版本 {0}。"
 }

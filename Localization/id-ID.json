@@ -308,5 +308,6 @@
   "CliUpdating": "Memperbarui Claude Code… ({0} → {1})",
   "CliUpToDate": "Claude Code sudah versi terbaru ({0}).",
   "CliUpdateFailed": "Claude Code tidak dapat diperbarui\n\n{0}",
-  "CliUpdatePackageManager": "Claude Code ini dipasang dengan pengelola paket (npm atau winget); perbarui dari sana."
+  "CliUpdatePackageManager": "Claude Code ini dipasang dengan pengelola paket (npm atau winget); perbarui dari sana.",
+  "ToastAppUpdated": "Diperbarui ke versi {0}."
 }

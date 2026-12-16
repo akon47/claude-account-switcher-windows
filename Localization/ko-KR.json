@@ -308,5 +308,6 @@
   "CliUpdating": "Claude Code를 업데이트하는 중… ({0} → {1})",
   "CliUpToDate": "Claude Code가 최신 버전이에요 ({0}).",
   "CliUpdateFailed": "Claude Code를 업데이트하지 못했어요\n\n{0}",
-  "CliUpdatePackageManager": "이 Claude Code는 패키지 관리자(npm·winget)로 설치돼서 그쪽에서 업데이트해요."
+  "CliUpdatePackageManager": "이 Claude Code는 패키지 관리자(npm·winget)로 설치돼서 그쪽에서 업데이트해요.",
+  "ToastAppUpdated": "{0} 버전으로 업데이트했어요."
 }

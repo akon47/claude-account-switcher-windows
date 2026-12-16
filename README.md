@@ -108,7 +108,8 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
 - Start with Windows (autostart).
 - **Automatic updates** — checks GitHub Releases at startup and every 6 hours (can be turned off). A new version is
   announced without interrupting you: a banner at the top of the main window (**Update** / **Skip this version**) and a
-  tray notification. You can also check by hand from the tray menu or Settings.
+  tray notification. You can also check by hand from the tray menu or Settings. Updating is hands-off: the installer
+  shows only a progress bar (no Next buttons), then restarts the app and tells you which version you're on.
 - **14 UI languages**, auto-detected from your Windows display language (English, 한국어, 日本語,
   简体中文, 繁體中文, Español, Français, Deutsch, Português, Русский, Italiano, Türkçe, Tiếng Việt,
   Bahasa Indonesia). Each is a self-describing `Localization/<culture>.json` discovered at runtime —

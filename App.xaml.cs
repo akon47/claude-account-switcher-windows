@@ -88,7 +88,14 @@ public partial class App : Application
         // 빈 목록의 안내와 (claude 가 없으면) 설치 안내 띠가 첫 화면에서 바로 보이게.
         bool firstRun = _store.Data.Profiles.Count == 0 && !e.Args.Contains("--autostart");
         if (e.Args.Contains("--show") || firstRun) ShowWindow();
-        else if (!e.Args.Contains("--autostart")) Notify("Claude Account Switcher", L["TrayRunningBody"]);
+        // 자동 업데이트의 인스톨러가 설치를 마치고 다시 띄웠다(--updated) → "트레이에서 실행 중" 대신 무엇이 바뀌었는지 알린다.
+        string updated = L.Tr("ToastAppUpdated", UpdateService.CurrentVersion.ToString(3));
+        if (e.Args.Contains("--updated"))
+        {
+            if (_window is { IsVisible: true }) _mainVm.ShowToast(updated);
+            else Notify(L["UpdTitle"], updated);
+        }
+        else if (!e.Args.Contains("--show") && !firstRun && !e.Args.Contains("--autostart")) Notify("Claude Account Switcher", L["TrayRunningBody"]);
         _ = ShowModernMenuHintOnceAsync();
 
         // 세션 자동 유지 감시 시작(KeepSessionAlive 켜진 프로필의 5시간 창을 리셋 즉시 재시작).
@@ -97,6 +104,7 @@ public partial class App : Application
         // 업데이트: 시작 직후 1회(네트워크 대기 후) + 6시간마다 조용히 확인. 새 버전이 있을 때만 안내.
         var updates = _services.GetRequiredService<UpdateCoordinator>();
         updates.RestartRequested += Shutdown;
+        updates.IsWindowVisible = () => _window is { IsVisible: true };
         // 새 버전: 창이 열려 있으면 안내 띠로 충분하고, 트레이에만 있으면 알림(누르면 관리 창 — 띠에서 바로 업데이트).
         updates.Found += version => { if (_window is not { IsVisible: true }) Notify(L["UpdTitle"], L.Tr("UpdBannerTitle", version)); };
         updates.StartPeriodic();

@@ -37,7 +37,15 @@
   첫 실행 시 윈도우 UI 언어로 자동 선택.
 - **자동 업데이트**: `Services/UpdateService.cs` 가 GitHub `releases/latest` 태그를 현재 어셈블리 버전과
   비교 → 새 버전이면 `*Setup.exe` 자산을 받아 인스톨러 실행(시작 시 1회 + 트레이 "업데이트 확인" 메뉴).
-- **버전**: csproj `<Version>`(현재 0.15.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+  **업데이트 모드(0.15.1)**: 인스톨러를 `/UPDATE`(관리 창이 열려 있었으면 `/SHOW` 도)로 띄운다 — Setup.nsi 가 시작·마침 페이지를
+  건너뛰고(MUI_PAGE_CUSTOMFUNCTION_PRE → Abort) 진행 막대만 보이며(SetDetailsView hide), 앱의 단일 인스턴스 뮤텍스가 풀릴 때까지
+  최대 10초 기다렸다가(남아 있으면 taskkill) 설치하고, SetAutoClose 로 닫은 뒤 `.onInstSuccess` 에서 앱을 `--updated [--show]` 로
+  다시 띄운다(앱은 "N 버전으로 업데이트했어요" 알림). 사용자가 직접 실행한 인스톨러는 예전처럼 안내 페이지가 나온다.
+  0.15.0 이하 앱은 `/UPDATE` 를 모르니 그 버전에서 올라올 때 한 번은 예전 마법사가 뜬다.
+  **인스톨러·언인스톨러에서 앱을 끝낼 때 `taskkill /T` 금지(0.15.1 수정)**: 앱이 띄운 새 창(PowerShell·cmd → claude)은 앱의 자식
+  프로세스라, 트리째 끝내면 업데이트·제거할 때마다 사용자가 열어 둔 claude 대화가 전부 꺼졌다(0.15.0 까지 실제로 그랬고,
+  0.15.1 시험 중에도 이 세션이 그렇게 꺼졌다). `taskkill /F /IM <exe>` 로 앱만 끝낸다 — 자식 창은 부모가 죽어도 살아 있다.
+- **버전**: csproj `<Version>`(현재 0.15.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -88,7 +96,7 @@ App.xaml(.cs)              합성 루트(DI). 단일 인스턴스(SingleInstance
                           + 트레이 메뉴(관리 창 열기 / 기본 계정 바꾸기(✓ 기본 계정) / 새 창 열기▸계정▸최근 폴더·다른 폴더 /
                           최근 대화 이어하기▸(전 계정, 열 때 비동기) / 설정 / 업데이트 / 종료 — 켜고 끄는 항목은 설정 창에만;
                           툴팁에 기본 계정·잔량). --launch <id> --dir <path>(탐색기 메뉴),
-                          --show, --autostart, --screenshot <png> [--page main|settings|sessions|rowmenu|keepalive|skip|confirm|input] [--height <DIP>](UI 검증용 렌더 후 종료),
+                          --show, --autostart, --updated(업데이트 인스톨러가 다시 띄움 → "업데이트했어요" 알림), --screenshot <png> [--page main|settings|sessions|rowmenu|keepalive|skip|confirm|input] [--height <DIP>](UI 검증용 렌더 후 종료),
                           --trust-package-cert(관리자 권한으로 다시 띄워져 패키지 인증서만 신뢰 등록하고 종료).
                           관리 창 X = 트레이로 숨김(최초 1회 안내 풍선). 창은 DI로 resolve.
 app.manifest               PerMonitorV2 DPI + longPathAware + asInvoker.
@@ -353,6 +361,11 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   대화(세션 X, 5시간 창은 "5시간 한도")·가져오기(캡처 X)·새 창. 확인 창은 `Confirm(title, message, okText, cancelText, danger)` —
   메시지의 빈 줄 앞 첫 문단이 굵은 제목, 버튼엔 실제 동작을 적는다("예/아니오" 금지). 위험한 동작은 danger(빨강, Enter 기본 아님).
   되돌릴 수 있는 동작은 묻지 말고 토스트 [되돌리기]. 새 문자열은 ko·en 을 먼저 정하고 나머지 12개 언어도 같이 채운다.
+- **작은 버튼의 글자 세로 위치(0.15.1)**: 기본 UI 글꼴은 맑은 고딕(SystemFonts.MessageFontFamily)이고, 줄 상자 아래쪽에 내림 글자
+  자리를 두어 상자 안 글자가 원래 0.5px 쯤 위에 있다(정상 범위). 그런데 **높이를 고정한 버튼에 작은 글자**(예전 Compact: Height 26 +
+  11px)를 가운데 두면 줄 상자가 소수 픽셀에 놓여 반올림으로 2px 떠 보였다(사용자가 "한글 아래 여백이 크다"고 느낀 원인).
+  작은 버튼은 높이를 고정하지 말고 12px 글자 + 정수 여백(1+4+16+4+1=26)으로 만든다. 전역으로 글자를 1px 내리는 보정은 대부분의
+  컨트롤을 반대로 0.5px 낮게 만들어서 쓰지 않았다(픽셀로 재서 확인). 글자 위치를 고칠 때는 스크린샷을 확대해 위/아래 여백을 잰다.
 - **UI 검증은 `--screenshot`**: `Claude-Account-Switcher.exe --screenshot out.png --page main|settings|sessions|rowmenu|keepalive|skip|confirm|input` 이 창을
   렌더링해 PNG 로 저장하고 종료한다(사람이 보지 않아도 에이전트가 확인 가능). 실행 중인 설치본과 무관하게 동작.
   `--no-cli` 를 붙이면 claude 가 없는 PC 의 화면(안내 띠·설정 카드)을 그린다.
