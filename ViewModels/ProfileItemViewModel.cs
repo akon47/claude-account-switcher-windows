@@ -64,7 +64,17 @@ public sealed partial class ProfileItemViewModel : ObservableObject
     [ObservableProperty]
     private bool _isRenameRequested;
 
-    public string Email => string.IsNullOrEmpty(Profile.Email) ? "—" : Profile.Email;
+    /// <summary>API 키로 쓰는 계정인지. 구독 전용 칸(남은 한도·자동 시작·로그인 만료)은 이 계정에 맞는 말로 바꿔 보여 준다.</summary>
+    public bool IsApiKey => Profile.IsApiKey;
+
+    /// <summary>구독으로 로그인하는 계정인지(구독 전용 메뉴 항목을 보일지).</summary>
+    public bool IsSubscription => !Profile.IsApiKey;
+
+    /// <summary>이름 아래 둘째 줄: 구독은 이메일, API 키 계정은 연결 서버(예: api.anthropic.com).</summary>
+    public string Subtitle => IsApiKey ? Profile.ApiHost : string.IsNullOrEmpty(Profile.Email) ? "—" : Profile.Email;
+
+    /// <summary>둘째 줄 꼬리: API 키 계정의 키 끝자리(" · …ab12"). 같은 서버의 키 여럿을 구분한다. 칸이 좁아도 잘리지 않는다.</summary>
+    public string SubtitleTail => IsApiKey && Profile.ApiKeyHint is { Length: > 1 } hint ? $" · {hint}" : "";
 
     // ---------------- 플랜 뱃지 ----------------
     public string PlanLabel => Profile.PlanLabel;
@@ -84,7 +94,10 @@ public sealed partial class ProfileItemViewModel : ObservableObject
     /// <summary>로그인이 필요한 상태면 상태 칸에 글 대신 바로 누를 수 있는 링크("로그인하기" / "다시 로그인")를 둔다.</summary>
     public bool NeedsLoginAction => StatusKind is AccountStatus.NeedLogin or AccountStatus.Expired;
 
-    public string LoginActionText => L[StatusKind == AccountStatus.Expired ? "StatusReloginAction" : "StatusLoginAction"];
+    public string LoginActionText => L[IsApiKey ? "StatusKeyAction" : StatusKind == AccountStatus.Expired ? "StatusReloginAction" : "StatusLoginAction"];
+
+    /// <summary>행 메뉴에서 로그인 정보를 고치는 항목의 글자: 구독은 "다시 로그인…", API 키 계정은 "API 키·주소 바꾸기…".</summary>
+    public string ReloginMenuText => L[IsApiKey ? "CtxEditApiKey" : "CtxRelogin"];
 
     private const int LoginWarnDays = 10;
 
@@ -108,12 +121,21 @@ public sealed partial class ProfileItemViewModel : ObservableObject
 
     public string LoginExpiryTip => Profile.LoginExpiresAt is { } at ? L.Tr("LoginEndsTip", at.ToString("g")) : "";
 
-    /// <summary>행 전체 툴팁: 이메일·조직·플랜·마지막 사용.</summary>
+    /// <summary>행 전체 툴팁: 이메일·조직·플랜·마지막 사용. API 키 계정은 주소·키 끝자리·모델·마지막 사용.</summary>
     public string RowTip
     {
         get
         {
             List<string> lines = [];
+            if (IsApiKey)
+            {
+                lines.Add(L.Tr("TipApiEndpoint", Profile.ApiBaseUrl is { Length: > 0 } url ? url : "https://" + ApiKeyAccount.DefaultHost));
+                if (Profile.ApiKeyHint is { Length: > 0 } hint) lines.Add(L.Tr(Profile.ApiUsesBearer ? "TipApiToken" : "TipApiKey", hint));
+                if (Profile.ApiModel is { Length: > 0 } model) lines.Add(L.Tr("TipApiModel", model));
+                lines.Add(L.Tr("TipLastUsed", Profile.LastUsed is { } used ? used.ToString("g") : L["TipNever"]));
+                return string.Join('\n', lines);
+            }
+
             if (!string.IsNullOrEmpty(Profile.Email)) lines.Add(Profile.Email);
             if (!string.IsNullOrEmpty(Profile.OrganizationName)) lines.Add(L.Tr("TipOrg", Profile.OrganizationName));
             if (PlanLabel != "—") lines.Add(L.Tr("TipPlan", PlanLabel));
@@ -134,8 +156,8 @@ public sealed partial class ProfileItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanKeepAlive), nameof(KeepAliveTipEffective))]
     private bool? _hasSessionWindow;
 
-    /// <summary>로그인된 계정이고 5시간 창이 있는 플랜일 때만 자동 유지 가능.</summary>
-    public bool CanKeepAlive => StatusKind != AccountStatus.NeedLogin && HasSessionWindow != false;
+    /// <summary>로그인된 구독 계정이고 5시간 창이 있는 플랜일 때만 자동 유지 가능(API 키 계정엔 5시간 한도가 없다).</summary>
+    public bool CanKeepAlive => IsSubscription && StatusKind != AccountStatus.NeedLogin && HasSessionWindow != false;
 
     /// <summary>알약 글자: 꺼져 있으면 "꺼짐", 켜져 있으면 방식 요약("항상" / "11:00부터 4번").</summary>
     [ObservableProperty]
@@ -216,7 +238,9 @@ public sealed partial class ProfileItemViewModel : ObservableObject
         _syncedName = Profile.Name;
 
         OnPropertyChanged(nameof(Name));
-        OnPropertyChanged(nameof(Email));
+        OnPropertyChanged(nameof(Subtitle));
+        OnPropertyChanged(nameof(SubtitleTail));
+        OnPropertyChanged(nameof(ReloginMenuText));
         OnPropertyChanged(nameof(PlanLabel));
         OnPropertyChanged(nameof(PlanKind));
         OnPropertyChanged(nameof(RowTip));

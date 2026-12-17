@@ -11,6 +11,25 @@ public sealed class Profile
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "";
+
+    /// <summary>로그인 방법. 구독(기본)이면 아래 구독 정보가, API 키면 <see cref="ApiBaseUrl"/> 쪽이 의미가 있다.</summary>
+    public AccountKind Kind { get; set; }
+
+    /// <summary>
+    /// API 키 계정이 연결하는 주소(ANTHROPIC_BASE_URL). null 이면 Anthropic. 표시용 사본이고, 진짜 값은 계정 폴더
+    /// settings.json 의 env 에 있다(<see cref="ApiKeyAccount"/>) — 새로 고칠 때 그쪽에서 다시 읽는다.
+    /// </summary>
+    public string? ApiBaseUrl { get; set; }
+
+    /// <summary>API 키의 끝자리 표시("…ab12"). 키 자체는 profiles.json 에 두지 않는다.</summary>
+    public string? ApiKeyHint { get; set; }
+
+    /// <summary>API 키를 Authorization: Bearer 로 보내는지(ANTHROPIC_AUTH_TOKEN). 아니면 x-api-key(ANTHROPIC_API_KEY).</summary>
+    public bool ApiUsesBearer { get; set; }
+
+    /// <summary>API 키 계정이 쓸 모델(ANTHROPIC_MODEL). null 이면 Claude Code 기본.</summary>
+    public string? ApiModel { get; set; }
+
     public string? SubscriptionType { get; set; }
     public string? RateLimitTier { get; set; }
 
@@ -64,10 +83,21 @@ public sealed class Profile
     [JsonIgnore]
     public string OAuthAccountPath => Path.Combine(ConfigDir, "oauthAccount.json");
 
-    /// <summary>표시용 플랜 라벨("Pro" / "Max" / "Ultra" …).</summary>
     [JsonIgnore]
-    public string PlanLabel => PlanType is { Length: > 0 }
-        ? PlanFormatter.Format(PlanType, PlanTier, PlanDisplayName)
+    public bool IsApiKey => Kind == AccountKind.ApiKey;
+
+    /// <summary>API 키 계정이 연결하는 서버 이름(예: api.anthropic.com, gateway.example.com:8443).</summary>
+    [JsonIgnore]
+    public string ApiHost => ApiKeyAccount.HostOf(ApiBaseUrl);
+
+    /// <summary>이름 옆에 붙여 계정을 구분하는 정보: 구독은 이메일, API 키는 연결 서버. 모르면 null.</summary>
+    [JsonIgnore]
+    public string? Identity => IsApiKey ? ApiHost : string.IsNullOrEmpty(Email) ? null : Email;
+
+    /// <summary>표시용 플랜 라벨("Pro" / "Max" / "Ultra" …, API 키 계정은 "API").</summary>
+    [JsonIgnore]
+    public string PlanLabel => IsApiKey ? PlanFormatter.ApiLabel
+        : PlanType is { Length: > 0 } ? PlanFormatter.Format(PlanType, PlanTier, PlanDisplayName)
         : PlanFormatter.Format(SubscriptionType, RateLimitTier, PlanDisplayName);
 
     /// <summary>로그인이 끝나는 시각(자격증명의 refreshTokenExpiresAt, 현지 시각). 모르면 null. 시작할 때 파일에서 다시 읽는다.</summary>

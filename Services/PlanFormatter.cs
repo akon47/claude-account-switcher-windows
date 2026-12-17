@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace ClaudeAccountSwitcher.Services;
 
 /// <summary>플랜 뱃지 색을 결정하는 구독 종류.</summary>
-public enum PlanKind { None, Free, Pro, Max, Ultra, Team, Enterprise, Other }
+public enum PlanKind { None, Free, Pro, Max, Ultra, Team, Enterprise, Api, Other }
 
 /// <summary>
 /// 구독 종류(+등급)를 사람이 읽는 플랜 라벨로 변환한다. 목록 뱃지(ProfileItemViewModel)와 상태줄이 공유한다.
@@ -16,6 +16,9 @@ public enum PlanKind { None, Free, Pro, Max, Ultra, Team, Enterprise, Other }
 /// </summary>
 public static partial class PlanFormatter
 {
+    /// <summary>API 키 계정의 뱃지 글자(구독 플랜이 없다).</summary>
+    public const string ApiLabel = "API";
+
     /// <summary>표시용 플랜 라벨. 알 수 없으면 "—".</summary>
     public static string Format(string? subscriptionType, string? rateLimitTier, string? planDisplayName = null)
     {
@@ -54,6 +57,7 @@ public static partial class PlanFormatter
             "ultra" => PlanKind.Ultra,
             "team" => PlanKind.Team,
             "enterprise" => PlanKind.Enterprise,
+            "api" => PlanKind.Api,
             _ => PlanKind.Other,
         };
     }

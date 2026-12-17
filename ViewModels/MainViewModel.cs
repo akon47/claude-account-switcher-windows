@@ -120,7 +120,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             bool isActive = p.Id == activeId;
             bool hasCreds = _store.HasCredentials(p);
-            var (kind, status) = ResolveStatus(hasCreds, isActive, p.NeedsRelogin);
+            var (kind, status) = ResolveStatus(p, hasCreds, isActive);
             var (kaSummary, kaTip) = DescribeKeepAlive(p);
 
             bool isNew = !(existing.TryGetValue(p.Id, out var item) && ReferenceEquals(item.Profile, p));
@@ -128,7 +128,8 @@ public sealed partial class MainViewModel : ObservableObject
             item!.Sync(isActive, hasCreds, kind, status, p.KeepSessionAlive, kaSummary, kaTip);
 
             // 마지막 조회값이 있으면 즉시 보여주고, 처음 보는 행은 로딩/미표시 상태로 시작
-            if (!hasCreds) ApplyUsage(item, null, loading: false);
+            if (p.IsApiKey) ApplyApiUsage(item);
+            else if (!hasCreds) ApplyUsage(item, null, loading: false);
             else if (p.LastUsage is not null || isNew) ApplyUsage(item, p.LastUsage, loading: p.LastUsage is null);
             ordered.Add(item);
         }
@@ -208,7 +209,8 @@ public sealed partial class MainViewModel : ObservableObject
             if (_autoName.Remove(id) && p.Name == L["NewAccountName"])
             {
                 _store.Rename(p, SuggestName(p.Email, p.OrganizationName));
-                Find(p)?.Sync(p.Id == _store.Data.ActiveProfileId, true, AccountStatus.SignedIn, L["StatusSignedIn"],
+                var (kind, status) = ResolveStatus(p, true, p.Id == _store.Data.ActiveProfileId);
+                Find(p)?.Sync(p.Id == _store.Data.ActiveProfileId, true, kind, status,
                     p.KeepSessionAlive, DescribeKeepAlive(p).Summary, DescribeKeepAlive(p).Tip);
                 Changed?.Invoke();
             }
@@ -246,6 +248,15 @@ public sealed partial class MainViewModel : ObservableObject
         var tasks = items.Select(async item =>
         {
             var p = item.Profile;
+            if (p.IsApiKey)
+            {
+                // API 키 계정은 조회할 구독 한도가 없다 — 요금·한도는 키를 발급한 쪽에서 정한다.
+                p.LastUsage = null;
+                p.NeedsRelogin = false;
+                ApplyApiUsage(item);
+                return;
+            }
+
             if (!_store.HasCredentials(p))
             {
                 p.LastUsage = null;
@@ -261,7 +272,7 @@ public sealed partial class MainViewModel : ObservableObject
             // 토큰 갱신이 거부되면(만료·폐기) 사용량을 못 읽는 데서 끝나지 않고 계정을 쓸 수 없다
             // → "활성"이 아니라 "다시 로그인 필요"로 보여준다.
             p.NeedsRelogin = result.NeedsRelogin;
-            (item.StatusKind, item.Status) = ResolveStatus(true, p.Id == activeId, p.NeedsRelogin);
+            (item.StatusKind, item.Status) = ResolveStatus(p, true, p.Id == activeId);
 
             p.LastUsage = result.Usage;
             ApplyUsage(item, result.Usage, loading: false);
@@ -310,17 +321,33 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>
+    /// API 키 계정의 "남은 한도" 칸: 비워 두지 않고 왜 숫자가 없는지를 말해 준다 — Anthropic 에 바로 연결하면 "종량제",
+    /// 다른 서버면 "서버 정책"(자세한 설명은 툴팁).
+    /// </summary>
+    private static void ApplyApiUsage(ProfileItemViewModel item)
+    {
+        var p = item.Profile;
+        bool anthropic = ApiKeyAccount.IsAnthropic(p.ApiBaseUrl);
+        item.SessionRemaining = L[anthropic ? "UsagePayg" : "UsageCustom"];
+        item.SessionPercent = null;
+        (item.SessionResetsIn, item.SessionResetsTip) = ("", null);
+        item.UsageTip = anthropic ? L["UsagePaygTip"] : L.Tr("UsageCustomTip", p.ApiHost);
+        item.HasUsageWarning = false;
+        item.HasSessionWindow = null;
+    }
+
+    /// <summary>
     /// 계정 상태(표시등 종류 + 텍스트)를 계산한다.
     /// 자격증명 없음 &gt; 만료(다시 로그인 필요) &gt; 활성 &gt; 로그인됨 순으로 우선한다 —
     /// 토큰이 죽은 계정을 "활성"으로 보여주면 왜 안 되는지 알 수 없기 때문.
+    /// API 키 계정은 로그인이 아니라 키가 있고 없고로 본다("키 등록됨" / "API 키 필요").
     /// </summary>
-    private static (AccountStatus Kind, string Text) ResolveStatus(bool hasCredentials, bool isActive, bool needsRelogin)
+    private static (AccountStatus Kind, string Text) ResolveStatus(Profile p, bool hasCredentials, bool isActive)
     {
-        if (!hasCredentials) return (AccountStatus.NeedLogin, L["StatusNeedLogin"]);
-        if (needsRelogin) return (AccountStatus.Expired, L["StatusExpired"]);
-        return isActive
-            ? (AccountStatus.Active, L["StatusActive"])
-            : (AccountStatus.SignedIn, L["StatusSignedIn"]);
+        if (!hasCredentials) return (AccountStatus.NeedLogin, L[p.IsApiKey ? "StatusNeedKey" : "StatusNeedLogin"]);
+        if (p.NeedsRelogin && !p.IsApiKey) return (AccountStatus.Expired, L["StatusExpired"]);
+        if (isActive) return (AccountStatus.Active, L["StatusActive"]);
+        return (AccountStatus.SignedIn, L[p.IsApiKey ? "StatusKeySaved" : "StatusSignedIn"]);
     }
 
     /// <summary>창이 활성화될 때(앞으로 올 때) 목록을 다시 그린다. WindowActivated 동작에서 호출.</summary>
@@ -335,7 +362,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void KeepAliveSettings(ProfileItemViewModel? item)
     {
-        if (item is null) return;
+        if (item is null || item.IsApiKey) return; // API 키 계정엔 미리 시작해 둘 5시간 한도가 없다
         var p = item.Profile;
         if (_dialogs.ShowKeepAliveSettings(p) is not { } result) return; // 취소
 
@@ -351,6 +378,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     private static (string Summary, string Tip) DescribeKeepAlive(Profile p)
     {
+        if (p.IsApiKey) return (L["KeepAliveNotNeeded"], L["TipKeepAliveApi"]);
         if (!p.KeepSessionAlive) return (L["KeepAliveOff"], L["KaTipOff"]);
         if (p.KeepAliveSchedule is not { } s) return (L["KeepAliveAlways"], L["KaTipAlways"]);
 
@@ -466,6 +494,39 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex) { _dialogs.ShowError(ex.Message); }
     }
 
+    /// <summary>
+    /// API 키 계정 추가: 키(+주소·모델)를 입력받아 계정 폴더에 저장한다. 구독 로그인과 달리 브라우저를 거치지 않으므로
+    /// 확인을 누르면 바로 쓸 수 있다 — 무엇이 추가됐는지는 토스트로 알리고 [기본 계정으로 바꾸기]를 준다.
+    /// </summary>
+    [RelayCommand]
+    private void AddApiKey()
+    {
+        if (_dialogs.ShowApiKeyAccount() is not { } result) return;
+        try
+        {
+            var p = _store.CreateApiKey(result.Name, result.Settings);
+            ReloadFromStore();
+            Changed?.Invoke();
+            SelectedProfile = Find(p);
+            ShowToast(L.Tr("ToastCaptured", p.Name), ToastKind.Success, L["CtxSwitch"], new RelayCommand(() => DoSwitch(p)));
+        }
+        catch (Exception ex) { _dialogs.ShowError(ex.Message); }
+    }
+
+    /// <summary>API 키 계정의 키·주소·모델·이름을 고친다(행 메뉴, 키가 없을 때의 "키 입력하기" 링크).</summary>
+    private void EditApiKey(Profile p)
+    {
+        if (_dialogs.ShowApiKeyAccount(p) is not { } result) return;
+        try
+        {
+            _store.UpdateApiKey(p, result.Name, result.Settings);
+            ReloadFromStore();
+            Changed?.Invoke();
+            ShowToast(L.Tr("ToastApiSaved", p.Name));
+        }
+        catch (Exception ex) { _dialogs.ShowError(ex.Message); }
+    }
+
     private bool CanRelogin(ProfileItemViewModel? item) => Target(item) is not null;
 
     /// <summary>프로필을 다시 로그인시킨다. 구독/플랜이 바뀌었을 때 갱신용.
@@ -474,6 +535,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task Relogin(ProfileItemViewModel? item)
     {
         if (Target(item)?.Profile is not { } p) return;
+        if (p.IsApiKey) { EditApiKey(p); return; } // 다시 로그인할 것이 없다 — 키·주소를 고치는 창을 연다
         if (!await Cli.EnsureInstalledAsync()) return; // 자격증명을 비우기 전에 확인(설치를 거절하면 아무것도 바뀌지 않게)
         if (!_dialogs.Confirm(L["MsgReloginTitle"], L.Tr("MsgReloginConfirm", p.Name), L["StatusReloginAction"])) return;
 
@@ -498,7 +560,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool DoSwitch(Profile? p)
     {
         if (p is null) { _dialogs.ShowInfo(L["MsgSwitchTitle"], L["MsgSwitchSelect"]); return false; }
-        if (!_store.HasCredentials(p)) { _dialogs.ShowInfo(L["MsgSwitchTitle"], L["MsgSwitchNeedLogin"]); return false; }
+        if (!_store.HasCredentials(p)) { _dialogs.ShowInfo(L["MsgSwitchTitle"], L[p.IsApiKey ? "MsgNeedKey" : "MsgSwitchNeedLogin"]); return false; }
         if (p.Id == _store.Data.ActiveProfileId) { _dialogs.ShowInfo(L["MsgSwitchTitle"], L["MsgSwitchAlready"]); return false; }
 
         // 묻지 않고 바로 바꾸고, 되돌리기를 준다(전환은 언제든 되돌릴 수 있는 동작이다).
@@ -532,7 +594,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>폴더를 물어 이 계정으로 새 창을 띄운다. 트레이 메뉴에서도 호출된다.</summary>
     public async Task DoLaunchAsync(Profile p)
     {
-        if (!_store.HasCredentials(p)) { _dialogs.ShowInfo(L["MsgLaunchTitle"], L["MsgLaunchNeedLogin"]); return; }
+        if (!_store.HasCredentials(p)) { _dialogs.ShowInfo(L["MsgLaunchTitle"], L[p.IsApiKey ? "MsgNeedKey" : "MsgLaunchNeedLogin"]); return; }
         try { await _launch.LaunchNewWindowAsync(p); }
         catch (Exception ex) { _dialogs.ShowError(ex.Message); }
     }
@@ -553,7 +615,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>지정 폴더에서 이 계정으로 새 창을 띄운다(최근 폴더 메뉴·트레이).</summary>
     public async Task LaunchInFolderAsync(Profile p, string folder)
     {
-        if (!_store.HasCredentials(p)) { _dialogs.ShowInfo(L["MsgLaunchTitle"], L["MsgLaunchNeedLogin"]); return; }
+        if (!_store.HasCredentials(p)) { _dialogs.ShowInfo(L["MsgLaunchTitle"], L[p.IsApiKey ? "MsgNeedKey" : "MsgLaunchNeedLogin"]); return; }
         try
         {
             if (await _launch.LaunchNewWindowAsync(p, folder)) ShowToast(L.Tr("ToastLaunched", p.Name, Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder));

@@ -47,7 +47,7 @@ public sealed class ProfileStore
     /// <summary>
     /// profiles.json 에 없는 프로필 폴더 중 사용자 데이터가 전혀 없는 빈 껍데기(자격증명도 세션도 없음 —
     /// 로그인 전에 창을 닫고 삭제했거나 삭제가 일부 실패해 남은 plugins/ 만 든 폴더)만 지운다.
-    /// 자격증명이나 projects 가 있는 폴더는 profiles.json 이 깨졌을 가능성에 대비해 절대 건드리지 않는다.
+    /// 자격증명(API 키 포함)이나 projects 가 있는 폴더는 profiles.json 이 깨졌을 가능성에 대비해 절대 건드리지 않는다.
     /// </summary>
     public void PruneOrphanDirs()
     {
@@ -61,6 +61,7 @@ public sealed class ProfileStore
                 if (File.Exists(Path.Combine(dir, ".credentials.json"))) continue;
                 if (File.Exists(Path.Combine(dir, ".claude.json"))) continue;
                 if (Directory.Exists(Path.Combine(dir, "projects"))) continue;
+                if (ApiKeyAccount.Read(dir) is not null) continue; // API 키 계정은 자격증명 파일 없이 설정에 키만 있다
                 try { Directory.Delete(dir, recursive: true); } catch { /* 잠김 등 — 다음 시작 때 다시 */ }
             }
         }
@@ -70,7 +71,15 @@ public sealed class ProfileStore
     public Profile? Active =>
         Data.ActiveProfileId is null ? null : Data.Profiles.FirstOrDefault(p => p.Id == Data.ActiveProfileId);
 
-    public bool HasCredentials(Profile p) => File.Exists(p.CredentialsPath);
+    public bool HasCredentials(Profile p) => HasLogin(p);
+
+    /// <summary>이 계정으로 claude 를 쓸 수 있는 정보가 저장돼 있는지: 구독은 자격증명 파일, API 키 계정은 설정에 든 키.</summary>
+    public static bool HasLogin(Profile p) =>
+        p.IsApiKey ? ApiKeyAccount.Read(p.ConfigDir) is not null : File.Exists(p.CredentialsPath);
+
+    /// <summary>등록된 API 키 계정들의 연결 정보(~/.claude 에 얹힌 키가 앱의 것인지 가릴 때 쓴다).</summary>
+    private List<ApiKeySettings> ApiSettings() =>
+        Data.Profiles.Where(p => p.IsApiKey).Select(p => ApiKeyAccount.Read(p.ConfigDir)).OfType<ApiKeySettings>().ToList();
 
     /// <summary>
     /// ~/.claude 에 지금 들어있는 자격증명이 이 프로필의 것인지(계정 정보 ~/.claude.json 의 oauthAccount 로 판정).
@@ -95,6 +104,7 @@ public sealed class ProfileStore
     public IReadOnlyList<string> CredentialSources(Profile p)
     {
         List<string> sources = new(2);
+        if (p.IsApiKey) return sources; // 구독 자격증명이 없다(사용량·플랜 조회 대상이 아니다)
         if (p.Id == Data.ActiveProfileId && File.Exists(AppPaths.ClaudeCredentials) && HomeBelongsTo(p))
             sources.Add(AppPaths.ClaudeCredentials);
         if (File.Exists(p.CredentialsPath)) sources.Add(p.CredentialsPath);
@@ -103,6 +113,14 @@ public sealed class ProfileStore
 
     public void RefreshMetadata(Profile p)
     {
+        if (p.IsApiKey)
+        {
+            p.LoginExpiresAt = null;
+            // 키가 지워졌어도(설정 파일을 손으로 고침) 주소·끝자리는 마지막 값을 남겨 어느 계정인지 알아볼 수 있게 한다.
+            if (ApiKeyAccount.Read(p.ConfigDir) is { } api) StoreApi(p, api);
+            return;
+        }
+
         if (CredentialsReader.Read(p.CredentialsPath) is { } meta)
         {
             p.SubscriptionType = meta.SubscriptionType;
@@ -188,6 +206,51 @@ public sealed class ProfileStore
         return p;
     }
 
+    private static void StoreApi(Profile p, ApiKeySettings api)
+    {
+        p.ApiBaseUrl = api.BaseUrl;
+        p.ApiKeyHint = ApiKeyAccount.Hint(api.Key);
+        p.ApiUsesBearer = api.UseBearer;
+        p.ApiModel = api.Model;
+    }
+
+    /// <summary>API 키 계정을 새로 만든다. 계정 폴더에 키를 쓰지 못하면 아무것도 남기지 않고 예외.</summary>
+    public Profile CreateApiKey(string name, ApiKeySettings settings)
+    {
+        Profile p = new() { Name = name, Kind = AccountKind.ApiKey };
+        if (!ApiKeyAccount.Write(p.ConfigDir, settings))
+        {
+            try { Directory.Delete(p.ConfigDir, recursive: true); } catch { /* best effort */ }
+            throw new InvalidOperationException(LocalizationManager.Instance["ErrApiSave"]);
+        }
+
+        StoreApi(p, settings);
+        Data.Profiles.Add(p);
+        Save();
+        return p;
+    }
+
+    /// <summary>
+    /// API 키 계정의 이름·연결 정보를 바꾼다. 기본 계정이면 ~/.claude 에 얹어 둔 값도 함께 바꾼다
+    /// (안 그러면 터미널의 claude 만 예전 키로 남는다).
+    /// </summary>
+    public void UpdateApiKey(Profile p, string name, ApiKeySettings settings)
+    {
+        var previous = ApiKeyAccount.Read(p.ConfigDir);
+        if (!ApiKeyAccount.Write(p.ConfigDir, settings))
+            throw new InvalidOperationException(LocalizationManager.Instance["ErrApiSave"]);
+
+        p.Name = name;
+        StoreApi(p, settings);
+        Save();
+
+        if (p.Id != Data.ActiveProfileId) return;
+        // 예전 키가 그대로 얹혀 있을 때만 바꾼다(사용자가 ~/.claude 를 직접 고쳐 다른 키를 쓰는 중이면 건드리지 않는다).
+        if (previous is not null && ApiKeyAccount.Read(AppPaths.ClaudeHome) is { } home && home.Key != previous.Key) return;
+        if (!ApiKeyAccount.ApplyToHome(settings))
+            throw new InvalidOperationException(LocalizationManager.Instance["ErrHomeSettings"]);
+    }
+
     /// <summary>빈 프로필을 만든다. 이후 격리 로그인으로 자격증명을 채운다.</summary>
     public Profile CreateForLogin(string name)
     {
@@ -226,7 +289,8 @@ public sealed class ProfileStore
         // 1) 떠나는 활성 프로필에 갱신된 토큰을 되돌려 저장.
         //    단 ~/.claude 가 정말 그 프로필 계정일 때만 — 아니면 남의(또는 낡은) 토큰으로
         //    멀쩡한 보관본을 덮어써 계정이 망가진다.
-        if (Active is { } active && active.Id != target.Id && File.Exists(AppPaths.ClaudeCredentials)
+        //    API 키 계정은 ~/.claude 의 로그인을 쓰지 않으니 되돌려 저장할 것이 없다(거기 남은 건 이전 구독 계정의 것이다).
+        if (Active is { IsApiKey: false } active && active.Id != target.Id && File.Exists(AppPaths.ClaudeCredentials)
             && HomeBelongsTo(active))
         {
             try
@@ -239,19 +303,35 @@ public sealed class ProfileStore
             catch { /* best effort */ }
         }
 
-        if (!File.Exists(target.CredentialsPath))
+        if (target.IsApiKey)
         {
-            throw new InvalidOperationException(LocalizationManager.Instance.Tr("ErrNoSavedLogin", target.Name));
+            // API 키 계정: ~/.claude 의 구독 로그인은 그대로 두고 설정에 키·주소를 얹는다 — claude 는 키를 먼저 쓴다.
+            // (로그인을 지우지 않으므로 구독 계정으로 돌아갈 때도, 이 전환을 되돌릴 때도 잃는 것이 없다.)
+            var api = ApiKeyAccount.Read(target.ConfigDir)
+                      ?? throw new InvalidOperationException(LocalizationManager.Instance.Tr("ErrNoSavedKey", target.Name));
+            if (!ApiKeyAccount.ApplyToHome(api))
+                throw new InvalidOperationException(LocalizationManager.Instance["ErrHomeSettings"]);
+        }
+        else
+        {
+            if (!File.Exists(target.CredentialsPath))
+            {
+                throw new InvalidOperationException(LocalizationManager.Instance.Tr("ErrNoSavedLogin", target.Name));
+            }
+
+            // 앱이 얹어 둔 API 키가 남아 있으면 claude 가 로그인보다 그 키를 먼저 쓴다 → 구독 계정으로 갈 때는 걷어 낸다.
+            ApiKeyAccount.ClearHome(ApiSettings());
+
+            // 2) 현재 ~/.claude 자격증명 백업
+            Directory.CreateDirectory(AppPaths.ClaudeHome);
+            if (File.Exists(AppPaths.ClaudeCredentials)) BackupCredentials(AppPaths.ClaudeCredentials, "credentials");
+
+            // 3) 대상 활성화: 토큰 교체 + ~/.claude.json 의 oauthAccount 교체
+            File.Copy(target.CredentialsPath, AppPaths.ClaudeCredentials, overwrite: true);
+            if (ClaudeConfig.FromObjectFile(target.OAuthAccountPath) is { } targetAcct)
+                ClaudeConfig.PatchHomeOAuthAccount(targetAcct.Raw);
         }
 
-        // 2) 현재 ~/.claude 자격증명 백업
-        Directory.CreateDirectory(AppPaths.ClaudeHome);
-        if (File.Exists(AppPaths.ClaudeCredentials)) BackupCredentials(AppPaths.ClaudeCredentials, "credentials");
-
-        // 3) 대상 활성화: 토큰 교체 + ~/.claude.json 의 oauthAccount 교체
-        File.Copy(target.CredentialsPath, AppPaths.ClaudeCredentials, overwrite: true);
-        if (ClaudeConfig.FromObjectFile(target.OAuthAccountPath) is { } targetAcct)
-            ClaudeConfig.PatchHomeOAuthAccount(targetAcct.Raw);
         target.LastUsed = DateTime.Now;
         Data.ActiveProfileId = target.Id;
         RefreshMetadata(target);
@@ -287,6 +367,12 @@ public sealed class ProfileStore
     {
         int index = Data.Profiles.IndexOf(p);
         string? archived = null;
+
+        // 기본 계정이던 API 키 계정을 지우면 ~/.claude 에 얹어 둔 키도 걷어 낸다 — 목록에서 사라진 계정의 키로
+        // 터미널의 claude 가 계속 도는 일이 없게(되돌리면 다시 얹는다). 폴더를 옮기기 전에 읽어 둔다.
+        if (p.IsApiKey && Data.ActiveProfileId == p.Id && ApiKeyAccount.Read(p.ConfigDir) is { } api)
+            ApiKeyAccount.ClearHome([api]);
+
         try
         {
             if (Directory.Exists(p.ConfigDir))
@@ -318,7 +404,11 @@ public sealed class ProfileStore
             Directory.Move(src, d.Profile.ConfigDir);
         if (!Data.Profiles.Contains(d.Profile))
             Data.Profiles.Insert(Math.Clamp(d.Index, 0, Data.Profiles.Count), d.Profile);
-        if (d.WasActive && Data.ActiveProfileId is null) Data.ActiveProfileId = d.Profile.Id;
+        if (d.WasActive && Data.ActiveProfileId is null)
+        {
+            Data.ActiveProfileId = d.Profile.Id;
+            if (d.Profile.IsApiKey && ApiKeyAccount.Read(d.Profile.ConfigDir) is { } api) ApiKeyAccount.ApplyToHome(api);
+        }
         Save();
     }
 

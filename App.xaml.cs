@@ -312,7 +312,7 @@ public partial class App : Application
             bool hasCreds = _store.HasCredentials(p);
             MenuItem item = new()
             {
-                Header = Label(p) + (hasCreds ? UsageSuffix(p) : L["TrayNeedLogin"]),
+                Header = Label(p) + (hasCreds ? UsageSuffix(p) : L[p.IsApiKey ? "TrayNeedKey" : "TrayNeedLogin"]),
                 IsChecked = isActive,
                 IsEnabled = hasCreds,
                 FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
@@ -525,9 +525,10 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu|keepalive|skip|confirm|input|update] [--height &lt;DIP&gt;] [--no-cli] [--lang &lt;culture&gt;]
-    /// [--update notice|badge] [--stage available|downloading|applying|uptodate|error]</c>: 해당 창을 띄워 렌더링한 뒤
-    /// PNG 로 저장하고 종료한다. --no-cli 는 claude 가 설치돼 있지 않은 것처럼 그린다.
+    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu|keepalive|skip|confirm|input|update|apikey] [--height &lt;DIP&gt;] [--no-cli] [--lang &lt;culture&gt;]
+    /// [--update notice|badge] [--stage available|downloading|applying|uptodate|error] [--row &lt;n&gt;] [--edit] [--home &lt;dir&gt;] [--data &lt;dir&gt;]</c>: 해당 창을 띄워 렌더링한 뒤
+    /// PNG 로 저장하고 종료한다. --no-cli 는 claude 가 설치돼 있지 않은 것처럼 그린다. --home / --data 는 사용자 홈·앱 데이터 폴더를
+    /// 꾸며 놓은 폴더로 돌린다(실제 계정 없이 API 키 계정 같은 화면을 보려고). --row 는 rowmenu 가 열 행, --edit 는 apikey 를 수정 화면으로.
     /// 사람이 보지 않고도(에이전트·CI) UI 변경을 확인하기 위한 개발용 모드. 처리했으면 true.
     /// </summary>
     private bool TryHandleScreenshot(string[] args)
@@ -539,6 +540,8 @@ public partial class App : Application
         string page = pi >= 0 && pi + 1 < args.Length ? args[pi + 1] : "main";
 
         AppPaths.IsReadOnly = true;
+        AppPaths.HomeOverride = Option("--home");
+        AppPaths.DataOverride = Option("--data");
         _store.Load();
         InitLanguage();
         // --lang <culture>: 저장된 언어와 상관없이 그 언어로 그린다(다국어 문구 넘침 확인용, 설정은 바꾸지 않는다).
@@ -580,6 +583,7 @@ public partial class App : Application
             },
             "update" => new UpdateWindow(_services.GetRequiredService<UpdateWindowViewModel>()),
             "input" => new InputDialog { DataContext = new InputDialogViewModel { Title = L["CtxRename"], Message = L["ColName"], Hint = L["TipRename"] } },
+            "apikey" => new ApiKeyDialog { DataContext = SampleApiKey(args.Contains("--edit")) },
             _ => _services.GetRequiredService<MainWindow>(),
         };
         window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -598,7 +602,7 @@ public partial class App : Application
                     ShowSampleStage(update, stage);
                     await Task.Delay(600);
                 }
-                if (page == "rowmenu") await RenderRowMenuAsync(window, output);
+                if (page == "rowmenu") await RenderRowMenuAsync(window, output, int.TryParse(Option("--row"), out int row) ? row : 0);
                 else RenderToPng(window, output);
             }
             finally
@@ -644,12 +648,24 @@ public partial class App : Application
         return vm;
     }
 
-    /// <summary>첫 행의 우클릭 메뉴를 열어 렌더하고, "최근 세션" 서브메뉴를 열어 로딩 결과를 함께 저장한다(검증용).</summary>
-    private static async Task RenderRowMenuAsync(Window window, string output)
+    /// <summary>수정 화면이면 저장된 키가 있는 게이트웨이 계정을 흉내 낸다(키 칸은 비어 있고 끝자리 안내만 보인다).</summary>
+    private static ApiKeyDialogViewModel SampleApiKey(bool edit)
+    {
+        ApiKeyDialogViewModel vm = new();
+        if (edit)
+        {
+            vm.LoadFrom(new Profile { Name = "Gateway", Kind = AccountKind.ApiKey },
+                new ApiKeySettings("sk-sample-0000000000000000ab12", UseBearer: true, "https://gateway.example.com", "claude-sonnet-5-5"));
+        }
+        return vm;
+    }
+
+    /// <summary>지정한 행의 우클릭 메뉴를 열어 렌더하고, "최근 세션" 서브메뉴를 열어 로딩 결과를 함께 저장한다(검증용).</summary>
+    private static async Task RenderRowMenuAsync(Window window, string output, int index)
     {
         var list = FindDescendant<ListView>(window);
-        if (list is null || list.Items.Count == 0) return;
-        if (list.ItemContainerGenerator.ContainerFromIndex(0) is not ListViewItem { ContextMenu: { } menu } row) return;
+        if (list is null || list.Items.Count <= index) return;
+        if (list.ItemContainerGenerator.ContainerFromIndex(index) is not ListViewItem { ContextMenu: { } menu } row) return;
 
         menu.PlacementTarget = row;
         menu.IsOpen = true;
@@ -695,9 +711,9 @@ public partial class App : Application
         return null;
     }
 
-    /// <summary>메뉴 표시용 라벨: 이름 + (이메일).</summary>
+    /// <summary>메뉴 표시용 라벨: 이름 + (이메일, API 키 계정은 연결 서버).</summary>
     private static string Label(Profile p) =>
-        string.IsNullOrEmpty(p.Email) ? p.Name : $"{p.Name}  ({p.Email})";
+        p.Identity is { } identity ? $"{p.Name}  ({identity})" : p.Name;
 
     /// <summary>
     /// 잔량을 메뉴 라벨 뒤에 붙인다(조회 전/실패면 빈 문자열). 토큰이 만료된 계정은 "다시 로그인 필요".

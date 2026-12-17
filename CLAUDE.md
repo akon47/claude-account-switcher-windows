@@ -48,7 +48,7 @@
   **인스톨러·언인스톨러에서 앱을 끝낼 때 `taskkill /T` 금지(0.15.1 수정)**: 앱이 띄운 새 창(PowerShell·cmd → claude)은 앱의 자식
   프로세스라, 트리째 끝내면 업데이트·제거할 때마다 사용자가 열어 둔 claude 대화가 전부 꺼졌다(0.15.0 까지 실제로 그랬고,
   0.15.1 시험 중에도 이 세션이 그렇게 꺼졌다). `taskkill /F /IM <exe>` 로 앱만 끝낸다 — 자식 창은 부모가 죽어도 살아 있다.
-- **버전**: csproj `<Version>`(현재 0.16.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.17.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -64,6 +64,25 @@
   세션 자동 유지는 비활성(체크박스 잠금 + 감시자 스킵), 상태줄 ps1 도 `seven_day` 로 폴백한다.
   응답의 `limits[]`(모델별 `weekly_scoped`, severity)도 읽어 툴팁에 보여주고 경고면 ⚠ 를 붙인다.
 
+- **API 키 계정(0.17.0, 이슈 #1)**: 구독 로그인 대신 **API 키(+연결 주소·모델)** 로 쓰는 계정. `Profile.Kind = AccountKind.ApiKey`.
+  키는 **계정 폴더 `settings.json` 의 `env`** 한 곳에만 둔다(`ANTHROPIC_API_KEY` 또는 Bearer 면 `ANTHROPIC_AUTH_TOKEN`,
+  `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`) — claude 가 격리 폴더에서도 세션마다 읽으므로 새 창·이어하기는 구독 계정과 같은
+  실행 경로를 그대로 쓴다(명령줄·profiles.json 에 키를 싣지 않는다; profiles.json 엔 표시용 끝자리·주소·모델만).
+  env 의 다른 변수는 건드리지 않으므로 고급 사용자는 그 파일에 변수를 더 적어 쓸 수 있다. `Services/ApiKeyAccount.cs` 한곳.
+  - **키 승인**: 대화형 claude 는 처음 보는 `ANTHROPIC_API_KEY` 를 "Do you want to use this API key?"(**기본 선택이 No**)로
+    되묻고, 거절하면 구독 로그인 화면으로 간다. 그래서 `.claude.json` 의 `customApiKeyResponses.approved` 에 **키 끝 20자**를
+    미리 올린다(`ClaudeConfig.ApproveApiKey`, 저장할 때 + 실행 직전). `ANTHROPIC_AUTH_TOKEN` 은 묻지 않는다.
+    새 폴더의 온보딩(테마·보안 안내)은 그대로 한 번 뜨고, 승인돼 있으면 로그인 단계는 건너뛴다(2.1.352 에서 화면으로 확인).
+  - **전환**: `~/.claude/settings.json` 의 env 에 같은 네 변수를 통째로 맞춘다(바꾸기 전 파일은 `backups\home-settings-*.json`).
+    **`~/.claude` 의 구독 로그인은 지우지 않는다** — 키가 로그인보다 우선하고(확인함) 되돌릴 때 잃는 것이 없다.
+    구독 계정으로 돌아갈 때·기본이던 API 키 계정을 지울 때는 거기 있는 키가 **앱에 등록된 계정의 키일 때만** 걷어 낸다
+    (사용자가 직접 넣은 키는 보존). API 키 계정에서 떠날 때는 `~/.claude` 의 자격증명을 그 계정 폴더로 되돌려 저장하지 않는다
+    (남의 구독 로그인이 섞인다 — `SwitchTo` 의 `Active is { IsApiKey: false }`).
+  - **화면**: 구독 전용 칸을 비워 두지 않는다(사용자 요청). 둘째 줄 = "서버 · …키끝자리", 플랜 뱃지 = 색 없는 "API",
+    남은 한도 = "종량제"(Anthropic) / "서버 정책"(다른 주소) + 툴팁, 상태 = "키 등록됨" / "키 입력하기" 링크,
+    자동 시작 = "필요 없음"(알약이 아닌 글자 + 툴팁), 행 메뉴는 "다시 로그인" 대신 "API 키·주소 바꾸기…"이고 자동 시작·이메일
+    복사는 뺀다. 사용량 조회·세션 유지 감시·로그인 만료는 이 계정을 건너뛴다. 입력 창은 `Views/ApiKeyDialog`
+    (수정할 때 저장된 키는 다시 보여 주지 않고, 칸을 비우면 그대로 쓴다).
 - **Claude Code(CLI) 자동 설치(0.14.0)**: 이 PC 에 `claude` 가 없으면 계정 추가·다시 로그인·새 창 실행·세션 이어하기·
   탐색기 실행이 모두 `ClaudeCliService.EnsureInstalledAsync()` 를 먼저 거쳐 설치를 제안한다(예전엔 터미널이
   "명령을 찾을 수 없음"으로 멈췄다). `ClaudeInstaller` 는 공식 install.ps1 과 같은 절차를 앱 안에서 밟는다:
@@ -116,6 +135,7 @@ Views/MainWindow.xaml(.cs) 관리 창(ThemedWindow). 안내 띠(Claude Code 설�
                           폴더 열기·삭제. 빈 상태는 상황별 주 버튼(로그인돼 있으면 "<이메일> 가져오기"), 진행줄은 0.3초 넘을 때만, 토스트(종류 색·동작 버튼
                           [전환]/[되돌리기]·호버 유지), 단축키(F5·F2·Enter·Delete·Ctrl+N·Ctrl+Shift+N·Ctrl+L·Ctrl+H·Ctrl+,). 행 어디든 더블클릭=전환
                           (이름 칸은 EditOnDoubleClick=False — F2·메뉴로 편집). 목록은 ReloadFromStore 가 행을 재사용해 제자리 갱신(ProfileItemViewModel.Sync).
+Views/ApiKeyDialog         API 키 계정 추가·수정(키 · 주소 · 모델 · 보내는 방식 세그먼트 · 이름; 빈 칸 안내 글은 뷰의 Placeholder 스타일)
 Views/InputDialog          이름 입력 다이얼로그(테마, 빈 값이면 확인 잠금, 아래 도움말 한 줄)
 Views/MessageDialog        정보/오류/확인 다이얼로그(종류 아이콘 + 굵은 제목(첫 문단) + 흐린 본문, 버튼 문구 지정, 위험이면 빨강·Enter=취소)
 Views/SkipPermissionsDialog 권한 확인 건너뛸지(안전한 "확인받으며 실행"이 강조·기본, "확인 없이 실행"은 빨강) + "이 선택 기억하기"
@@ -146,6 +166,8 @@ Services/Launcher.cs        CLAUDE_CONFIG_DIR 격리로 PowerShell/cmd + claude 
                           CLAUDE_CONFIG_DIR 은 ProcessStartInfo 가 아니라 셸 명령 안에서 설정한다 — 관리자 승격은
                           ShellExecute(Verb=runas) 라 EnvironmentVariables 를 못 쓰기 때문(두 경로를 한 방식으로 통일).
                           LaunchLogin = `claude auth login` 만 띄우는 로그인 전용(브라우저 인증 때문에 승격하지 않음)
+Services/ApiKeyAccount.cs   API 키 계정의 연결 정보(settings.json env) 읽기/쓰기, ~/.claude 에 얹기(ApplyToHome)·걷기(ClearHome),
+                          키 끝자리·서버 이름·주소 다듬기. 키 승인은 ClaudeConfig.ApproveApiKey
 Services/ProfileStore.cs    캡처/전환/삭제/메타갱신 핵심 로직. CredentialSources(계정의 자격증명 후보:
                           활성이면 ~/.claude + 프로필 보관본) / HomeBelongsTo(~/.claude 가 이 프로필 계정인지).
                           Save 는 tmp→Replace(+.bak), Load 는 깨지면 .bak 폴백. oauthAccount.json 은 내용이 바뀔 때만 쓴다.
@@ -195,7 +217,9 @@ ShellExtension/            별도 프로젝트(NativeAOT, 약 1.5MB DLL). IExplo
                           COM 은 소스 생성([GeneratedComInterface]/[GeneratedComClass]), 진입점은 DllGetClassObject/DllCanUnloadNow 내보내기.
                           루트 csproj 는 DefaultItemExcludes 로 이 폴더를 뺀다
 Localization/              LocalizationManager(런타임 스캔) + LocExtension + <culture>.json 14개(_culture/_name 메타)
-Models/Profile.cs          프로필 모델(계산 속성). PlanDisplayName(서버 표시 이름) / PlanLabel / LastUsage(SessionUsage 메모리 캐시).
+Models/AccountKind.cs      Subscription | ApiKey
+Models/Profile.cs          프로필 모델(계산 속성). Kind + API 키 계정의 표시 정보(ApiBaseUrl/ApiKeyHint/ApiUsesBearer/ApiModel),
+                          Identity(이름 옆 구분: 이메일 또는 연결 서버). PlanDisplayName(서버 표시 이름) / PlanLabel / LastUsage(SessionUsage 메모리 캐시).
                           KeepSessionAlive(토글) + KeepAliveSchedule(null=항상 모드, 값 있으면 시간표 모드)
 Models/AppData.cs          profiles.json 영속 데이터(Profiles, ActiveProfileId, LastWorkingDir, RecentWorkingDirs, Shell, RunAsAdmin, SkipPermissions,
                           Language, StatusLine, AutoUpdateCheck, AutoUpdateCli, SessionRetentionDays, SkippedUpdateVersion, IgnoredHomeEmail,
@@ -333,6 +357,9 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   목록 제자리 갱신, 확인 창 제목/본문·동작 버튼·위험 빨강, 대화 기록 검색·가져오기 ▾·내보내기 ▾, 자동 시작 끄기|항상|시간표 + 24시간 띠,
   설정 재배치·권한 확인 세그먼트, 트레이 재구성, 앱 업데이트는 안내 띠 + [이 버전 건너뛰기], 한국어 해요체·용어 정리(14개 언어 반영).
 
+- **0.17.0 API 키 계정**: 구독 로그인 대신 API 키(+연결 주소·모델)로 쓰는 계정을 추가·수정하고 전환·새 창·이어하기까지 지원
+  (위 "API 키 계정" 참조). 구독 전용 칸은 그 계정에 맞는 말로 채운다. `--screenshot` 에 `--home`/`--data`/`--row`/`--edit`, `apikey` 페이지.
+
 ## 남은 일 / 다음 후보
 
 - **Windows 11 새 우클릭 메뉴에서 아직 안 해 본 것(0.13.0)**: ① 사람이 직접 하는 제거(조용하지 않은 제거)에서 certutil 로 인증서를
@@ -371,9 +398,12 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   11px)를 가운데 두면 줄 상자가 소수 픽셀에 놓여 반올림으로 2px 떠 보였다(사용자가 "한글 아래 여백이 크다"고 느낀 원인).
   작은 버튼은 높이를 고정하지 말고 12px 글자 + 정수 여백(1+4+16+4+1=26)으로 만든다. 전역으로 글자를 1px 내리는 보정은 대부분의
   컨트롤을 반대로 0.5px 낮게 만들어서 쓰지 않았다(픽셀로 재서 확인). 글자 위치를 고칠 때는 스크린샷을 확대해 위/아래 여백을 잰다.
-- **UI 검증은 `--screenshot`**: `Claude-Account-Switcher.exe --screenshot out.png --page main|settings|sessions|rowmenu|keepalive|skip|confirm|input` 이 창을
+- **UI 검증은 `--screenshot`**: `Claude-Account-Switcher.exe --screenshot out.png --page main|settings|sessions|rowmenu|keepalive|skip|confirm|input|apikey` 이 창을
   렌더링해 PNG 로 저장하고 종료한다(사람이 보지 않아도 에이전트가 확인 가능). 실행 중인 설치본과 무관하게 동작.
   `--no-cli` 를 붙이면 claude 가 없는 PC 의 화면(안내 띠·설정 카드)을 그린다.
+  `--home <폴더> --data <폴더>` 는 사용자 홈·앱 데이터 폴더를 꾸며 놓은 폴더로 돌린다(`AppPaths.HomeOverride/DataOverride`) —
+  실제 계정을 건드리지 않고 API 키 계정 같은 화면을 볼 수 있다(`--row <n>` = rowmenu 가 열 행, `--edit` = apikey 수정 화면).
+  같은 두 속성을 켠 콘솔 하니스로 추가·전환·수정·삭제·되돌리기가 파일에 맞게 반영되는지도 확인했다.
 - **claude 설치/실행 함정(0.14.0)**:
   - 공식 install.ps1 을 `irm | iex` 로 돌리지 않는다 — 실행 정책·창 깜빡임·진행률 없음, 그리고 PATH 를 안 넣는다. 같은 절차를
     `ClaudeInstaller` 가 직접 밟는다. 엔드포인트·매니페스트 형식(`platforms.<plat>.checksum/size`)이 바뀌면 여기만 고치면 된다.
@@ -492,6 +522,9 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   우선**하므로 인스톨러 파일명에 `-x64` 를 붙였다(Setup.nsi OutFile + release.yml installers-regex, v0.7.3 이후).
   파일명을 바꾸거나 접미사를 빼지 말 것. `Target amd64-unicode`(진짜 x64 스텁)는 표준 NSIS 배포판에 스텁이
   없어(로컬 3.11·choco 동일) 쓸 수 없다. 구버전 자동 업데이트는 무영향(UpdateService 는 "Setup" 포함 + .exe 로 매칭).
+- **API 키 계정 시험 함정**: claude 를 시험 폴더로 띄울 때 `cmd /k set "CLAUDE_CONFIG_DIR=…" & claude` 의 따옴표가
+  `Start-Process` 를 거치며 벗겨지면 값 끝에 공백이 붙어 **엉뚱한 빈 폴더**로 열린다(전부 온보딩 화면으로 보여 한참 헤맸다).
+  시험 스크립트에서는 `set VAR=값&명령` 처럼 공백 없이 잇는다. 요청 헤더·주소·모델은 로컬 가짜 서버(/v1/messages 에 SSE 응답)로 본다.
 - **다국어 추가는 JSON만**: 빌드에 포함하려면 `Localization/xx-XX.json`에 `_culture`/`_name` 포함해 추가
   (csproj `Content` 글롭이 출력 `locale\`로 복사). 재컴파일 없이 늘리려면 **설치 폴더 `locale\`에 JSON을
   직접 떨궈** 넣으면 된다(런타임에 그 폴더를 스캔). 매니저엔 손대지 말 것. JSON은 UTF-8(BOM 무관),

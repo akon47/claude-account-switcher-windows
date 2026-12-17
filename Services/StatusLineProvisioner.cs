@@ -83,11 +83,12 @@ public static class StatusLineProvisioner
 
     private static string? Str(JsonNode? node) => node is JsonValue v && v.TryGetValue(out string? s) ? s : null;
 
-    /// <summary>고정 앞부분 "👤 이메일 · 플랜 · 이름"(잔량은 ps1 이 동적으로 덧붙인다). 이메일 없으면 가진 것만.</summary>
+    /// <summary>고정 앞부분 "👤 이메일 · 플랜 · 이름"(잔량은 ps1 이 동적으로 덧붙인다). 이메일 없으면 가진 것만.
+    /// API 키 계정은 "👤 서버 · API · 이름" — claude 가 한도 정보를 주지 않으므로 잔량 꼬리는 붙지 않는다.</summary>
     private static string BuildPrefix(Profile p)
     {
         List<string> parts = [];
-        if (!string.IsNullOrWhiteSpace(p.Email)) parts.Add(p.Email);
+        if (p.Identity is { } identity && !string.IsNullOrWhiteSpace(identity)) parts.Add(identity); // 이메일(API 키 계정은 연결 서버)
         if (p.PlanLabel is var plan && plan != "—") parts.Add(plan);
         if (!string.IsNullOrWhiteSpace(p.Name)) parts.Add(p.Name);
         if (parts.Count == 0) parts.Add("Claude");

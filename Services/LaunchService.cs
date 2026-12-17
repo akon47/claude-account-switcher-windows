@@ -78,7 +78,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         if (ResolveSkipPermissions(p.Name) is not { } skip) return false;
 
         await cli.UpdateBeforeLaunchAsync(); // 새 버전이 있으면 먼저(새 창이 최신으로 열리게)
-        EnsureRetention(p);
+        PrepareConfig(p);
         Launcher.LaunchInProfile(p, workingDir, store.Data.Shell, skip, store.Data.StatusLine, runAsAdmin: store.Data.RunAsAdmin);
         store.Data.LastWorkingDir = workingDir;
         RememberFolder(workingDir);
@@ -113,7 +113,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
             c => dialogs.Confirm(L["SessResumeTitle"],
                 L.Tr("SessReplaceAsk", dest.Name, c.SourceModified.ToString("g"), c.DestModified.ToString("g")),
                 L["SessReplaceUseSelected"], L.Tr("SessReplaceKeep", dest.Name)));
-        EnsureRetention(dest);
+        PrepareConfig(dest);
         // 대화는 시작한 계정을 기억한다(2.1.341+). 다른 계정에서 온 대화면 claude 가 다시 묻거나 멈추므로, 앱에서 이미 확인받은
         // 이어하기에는 "지금 계정으로 계속"을 붙인다. 예전에 복사해 온 대화일 수도 있어 같은 계정이어도 붙인다(해가 없다).
         bool allowSwitch = ClaudeCli.ParseVersion(cli.Version) is { } v && v >= AccountSwitchMinVersion;
@@ -161,10 +161,18 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     }
 
     /// <summary>
-    /// 띄우기 직전에 이 계정 폴더의 대화 보관 기간을 맞춘다. claude 는 세션을 시작하자마자 오래된 대화를 지우므로
+    /// 띄우기 직전에 이 계정 폴더를 손본다. 먼저 대화 보관 기간을 맞춘다. claude 는 세션을 시작하자마자 오래된 대화를 지우므로
     /// 시작 시 한 번 맞춘 뒤 새로 만든 프로필 폴더나 claude 가 다시 쓴 설정도 이 자리에서 바로잡힌다.
     /// </summary>
-    private void EnsureRetention(Profile p) => SessionRetention.Ensure(p.ConfigDir, store.Data.SessionRetentionDays);
+    private void PrepareConfig(Profile p)
+    {
+        SessionRetention.Ensure(p.ConfigDir, store.Data.SessionRetentionDays);
+
+        // API 키 계정: claude 가 "이 키를 쓸까요?"(기본 "아니요")를 되묻지 않게 승인 목록을 다시 확인한다.
+        // 키를 저장할 때 이미 올려 두지만, 계정 폴더의 .claude.json 이 지워졌다 새로 생겼으면 빠져 있을 수 있다.
+        if (p.IsApiKey && ApiKeyAccount.Read(p.ConfigDir) is { UseBearer: false } api)
+            ClaudeConfig.ApproveApiKey(p.ClaudeJsonPath, api.Key);
+    }
 
     /// <summary>작업 폴더 이름(cwd 의 마지막 구성요소). 복원 시 상위 폴더 아래 이 이름으로 만든다.</summary>
     private static string FolderNameOf(string cwd)

@@ -116,7 +116,7 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
     }
 
     private static string Label(Profile p) =>
-        string.IsNullOrEmpty(p.Email) ? p.Name : $"{p.Name}  ({p.Email})";
+        p.Identity is { } identity ? $"{p.Name}  ({identity})" : p.Name;
 
     partial void OnSelectedSourceChanged(AccountChoice? value)
     {

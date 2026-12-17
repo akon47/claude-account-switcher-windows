@@ -97,6 +97,56 @@ public static class ClaudeConfig
         SavePreservingStyle(path, root, text);
     }
 
+    /// <summary>
+    /// 이 설정 폴더에서 주어진 API 키를 "쓰기로 한 키"로 올려 둔다(<c>customApiKeyResponses.approved</c>, 키의 끝 20자).
+    /// 대화형 claude 는 처음 보는 ANTHROPIC_API_KEY 를 "Do you want to use this API key?"(기본 선택이 "No")로 되묻고,
+    /// 거절하면 구독 로그인 화면으로 넘어간다 — 앱에서 이미 고른 키라 그 질문이 뜨지 않게 한다. 파일이 없으면 이 값만 든
+    /// 파일을 만든다(claude 가 나머지를 채운다 — 확인함). 읽을 수 없는 파일은 건드리지 않는다.
+    /// </summary>
+    public static void ApproveApiKey(string claudeJsonPath, string apiKey)
+    {
+        try
+        {
+            string tail = apiKey.Length > 20 ? apiKey[^20..] : apiKey;
+            bool exists = File.Exists(claudeJsonPath);
+            string text = exists ? File.ReadAllText(claudeJsonPath) : "";
+            if ((exists ? JsonNode.Parse(text) : new JsonObject()) is not JsonObject root) return;
+
+            if (root["customApiKeyResponses"] is not JsonObject responses)
+            {
+                responses = new JsonObject();
+                root["customApiKeyResponses"] = responses;
+            }
+            if (responses["approved"] is not JsonArray approved)
+            {
+                approved = new JsonArray();
+                responses["approved"] = approved;
+            }
+            if (responses["rejected"] is not JsonArray rejected)
+            {
+                rejected = new JsonArray();
+                responses["rejected"] = rejected;
+            }
+
+            bool approvedAlready = approved.Any(IsTail);
+            bool wasRejected = false;
+            for (int i = rejected.Count - 1; i >= 0; i--)
+            {
+                if (!IsTail(rejected[i])) continue;
+                rejected.RemoveAt(i);
+                wasRejected = true;
+            }
+            if (approvedAlready && !wasRejected) return; // 이미 승인돼 있다 — 쓰지 않는다
+
+            if (!approvedAlready) approved.Add(tail);
+            if (Path.GetDirectoryName(claudeJsonPath) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
+            SavePreservingStyle(claudeJsonPath, root, text);
+
+            bool IsTail(JsonNode? node) => node is JsonValue v && v.TryGetValue(out string? s) && s == tail;
+        }
+        catch { /* best effort — 못 올려도 claude 가 한 번 묻는 것으로 끝난다 */ }
+    }
+
     private static void Backup(string path, string prefix)
     {
         try

@@ -62,7 +62,7 @@ public sealed class SessionKeepAliveService
         {
             string? activeId = _store.Data.ActiveProfileId;
             var targets = _store.Data.Profiles
-                .Where(p => p.KeepSessionAlive && _store.HasCredentials(p))
+                .Where(p => p.KeepSessionAlive && !p.IsApiKey && _store.HasCredentials(p)) // API 키 계정엔 5시간 한도가 없다
                 .ToList(); // 컬렉션 변경 대비 스냅샷
             if (targets.Count == 0) return;
 

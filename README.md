@@ -35,6 +35,11 @@ Claude Code stores its login in `~/.claude/.credentials.json` (OAuth token) and 
   credentials are backed up first, and the account you switch away from keeps its refreshed token.)
 - **Concurrent** launches a new terminal with `CLAUDE_CONFIG_DIR=<profile folder>`, so it never
   touches `~/.claude` and accounts stay isolated.
+- **API key accounts** have no credentials file. The key (and optional endpoint / model) is written to the
+  `env` block of that profile's `settings.json` (`ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`,
+  `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`), which claude reads on every start. Switching to one puts the same
+  values into `~/.claude/settings.json` (the previous file is backed up) and leaves your subscription sign-in in
+  place — the key simply takes precedence; switching back to a subscription account removes them again.
 
 Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the repo).
 
@@ -95,6 +100,12 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
   **Re-login** re-authenticates in place: the stored credentials are backed up and the isolated window
   opens straight on the sign-in screen. Accounts whose token can no longer be refreshed are shown as
   **"Re-login required"** instead of *Active*, in both the list and the tray menu.
+- **API key accounts** — besides subscription sign-ins, add an account that uses an **API key** (plus an optional
+  endpoint and model, e.g. a company gateway or a compatible service) from **Add account ▾ → Add with an API key…**.
+  It switches, opens in its own window and resumes conversations like any other account, so you can move between a
+  subscription and pay-as-you-go usage. The key lives only in that account's `settings.json` (`env`), claude's
+  "use this API key?" question is pre-answered, and subscription-only columns (remaining limit, auto start) say what
+  applies instead of staying blank.
 - **Run options**: choose **PowerShell or cmd**, optionally **run as administrator** (Windows shows a
   UAC prompt each time), and decide whether to pass `--dangerously-skip-permissions` (with an optional
   *don't ask again* that remembers your choice — reset it any time in **Settings**). Applies to
@@ -176,8 +187,8 @@ To cut a release: run **bump-version** with the new version (or push a `vX.Y.Z` 
 ## Security note
 
 Claude Code itself stores `.credentials.json` in plaintext on Windows. This app keeps per-account
-credentials at the same level, under your user profile folder (`%APPDATA%`). DPAPI-based encryption
-at rest is on the roadmap.
+credentials at the same level, under your user profile folder (`%APPDATA%`). API keys you add are kept
+the same way, in that account's `settings.json`. DPAPI-based encryption at rest is on the roadmap.
 
 ## Disclaimer
 

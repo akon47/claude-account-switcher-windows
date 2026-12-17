@@ -69,20 +69,24 @@
                 Command="{Binding Owner.BeginRenameCommand}"
                 CommandParameter="{Binding}"
                 />
+            <!-- 구독은 "다시 로그인…", API 키 계정은 "API 키·주소 바꾸기…"(같은 명령이 계정 종류에 맞는 창을 연다) -->
             <MenuItem
-                Header="{loc:Loc CtxRelogin}"
+                Header="{Binding ReloginMenuText}"
                 Command="{Binding Owner.ReloginCommand}"
                 CommandParameter="{Binding}"
                 />
+            <!-- 자동 시작·이메일 복사는 구독 계정에만 있는 것이라 API 키 계정 메뉴에서는 뺀다(잠긴 항목으로 남기지 않는다) -->
             <MenuItem
                 Header="{loc:Loc CtxKeepAlive}"
                 IsEnabled="{Binding CanKeepAlive}"
+                Visibility="{Binding IsSubscription, Converter={StaticResource BoolToVisibility}}"
                 Command="{Binding Owner.KeepAliveSettingsCommand}"
                 CommandParameter="{Binding}"
                 />
             <Separator />
             <MenuItem
                 Header="{loc:Loc CtxCopyEmail}"
+                Visibility="{Binding IsSubscription, Converter={StaticResource BoolToVisibility}}"
                 Command="{Binding Owner.CopyEmailCommand}"
                 CommandParameter="{Binding}"
                 />
@@ -105,6 +109,8 @@
         <ContextMenu x:Key="AddMenu">
             <MenuItem Header="{loc:Loc AddMenuLogin}" InputGestureText="Ctrl+N" Command="{Binding AddNewCommand}" />
             <MenuItem Header="{loc:Loc AddMenuCapture}" InputGestureText="Ctrl+Shift+N" Command="{Binding CaptureCommand}" />
+            <Separator />
+            <MenuItem Header="{loc:Loc AddMenuApiKey}" Command="{Binding AddApiKeyCommand}" />
         </ContextMenu>
     </ctrl:ThemedWindow.Resources>
 
@@ -302,7 +308,7 @@
                     </ListView.ItemContainerStyle>
                     <ListView.View>
                         <GridView>
-                            <!-- 계정: 이름(굵게) + 이메일(흐리게) 두 줄 -->
+                            <!-- 계정: 이름(굵게) + 이메일(흐리게) 두 줄. API 키 계정의 둘째 줄은 "연결 서버 · 키 끝자리" -->
                             <GridViewColumn
                                 Header="{loc:Loc ColName}"
                                 Width="196"
@@ -318,18 +324,27 @@
                                                 AcceptCommand="{Binding DataContext.RenameProfileCommand, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"
                                                 AcceptCommandParameter="{Binding}"
                                                 />
-                                            <TextBlock
-                                                Margin="3 0 0 0"
-                                                FontSize="11"
-                                                TextTrimming="CharacterEllipsis"
-                                                Foreground="{DynamicResource SageMistBrush}"
-                                                Text="{Binding Email}"
-                                                />
+                                            <!-- 둘째 줄. 꼬리(API 키 끝자리)는 오른쪽에 먼저 자리를 잡아, 칸이 좁으면 앞쪽(서버 이름)만 줄인다 -->
+                                            <DockPanel Margin="3 0 0 0" HorizontalAlignment="Left">
+                                                <TextBlock
+                                                    DockPanel.Dock="Right"
+                                                    FontSize="11"
+                                                    Foreground="{DynamicResource SageMistBrush}"
+                                                    Text="{Binding SubtitleTail}"
+                                                    />
+                                                <TextBlock
+                                                    FontSize="11"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    Foreground="{DynamicResource SageMistBrush}"
+                                                    Text="{Binding Subtitle}"
+                                                    />
+                                            </DockPanel>
                                         </StackPanel>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <!-- Plan: 구독 종류별 색 뱃지 (Pro=Azure, Max=Violet, Ultra=Gold, Team=Emerald, Enterprise=Amber) -->
+                            <!-- Plan: 구독 종류별 색 뱃지 (Pro=Azure, Max=Violet, Ultra=Gold, Team=Emerald, Enterprise=Amber).
+                                 API 키 계정은 플랜이 없으므로 색 없는 밝은 "API" 뱃지(구독 색과 섞이지 않게) -->
                             <GridViewColumn
                                 Header="{loc:Loc ColPlan}"
                                 Width="74"
@@ -361,6 +376,9 @@
                                                         </DataTrigger>
                                                         <DataTrigger Binding="{Binding PlanKind}" Value="Enterprise">
                                                             <Setter Property="Background" Value="{DynamicResource AmberBrushOpacity20}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding PlanKind}" Value="Api">
+                                                            <Setter Property="Background" Value="{DynamicResource WhiteBrushOpacity10}" />
                                                         </DataTrigger>
                                                         <DataTrigger Binding="{Binding PlanKind}" Value="Free">
                                                             <Setter Property="Background" Value="{DynamicResource DimGrayBrushOpacity30}" />
@@ -395,6 +413,9 @@
                                                             <DataTrigger Binding="{Binding PlanKind}" Value="Enterprise">
                                                                 <Setter Property="Foreground" Value="{DynamicResource AmberBrush}" />
                                                             </DataTrigger>
+                                                            <DataTrigger Binding="{Binding PlanKind}" Value="Api">
+                                                                <Setter Property="Foreground" Value="{DynamicResource SoftAshBrush}" />
+                                                            </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
                                                 </TextBlock.Style>
@@ -418,11 +439,11 @@
                                             >
                                             <TextBlock
                                                 Text="{Binding SessionRemaining}"
-                                                FontWeight="SemiBold"
                                                 VerticalAlignment="Center"
                                                 >
                                                 <TextBlock.Style>
                                                     <Style TargetType="TextBlock">
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
                                                         <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding SessionLevel}" Value="High">
@@ -433,6 +454,10 @@
                                                             </DataTrigger>
                                                             <DataTrigger Binding="{Binding SessionLevel}" Value="Low">
                                                                 <Setter Property="Foreground" Value="{DynamicResource VermilionBrush}" />
+                                                            </DataTrigger>
+                                                            <!-- API 키 계정: 숫자가 아니라 "종량제" 같은 설명이라 굵게 강조하지 않는다 -->
+                                                            <DataTrigger Binding="{Binding IsApiKey}" Value="True">
+                                                                <Setter Property="FontWeight" Value="Normal" />
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
@@ -551,6 +576,17 @@
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
+                                        <Grid>
+                                        <!-- API 키 계정: 누를 수 없는 알약 대신 "필요 없음" 한마디(왜 그런지는 툴팁) -->
+                                        <TextBlock
+                                            Margin="6 0 0 0"
+                                            VerticalAlignment="Center"
+                                            Background="Transparent"
+                                            Foreground="{DynamicResource SageMistBrush}"
+                                            Text="{Binding KeepAliveSummary}"
+                                            ToolTip="{Binding KeepAliveTip}"
+                                            Visibility="{Binding IsApiKey, Converter={StaticResource BoolToVisibility}}"
+                                            />
                                         <Button
                                             HorizontalAlignment="Left"
                                             VerticalAlignment="Center"
@@ -558,6 +594,7 @@
                                             ToolTip="{Binding KeepAliveTipEffective}"
                                             ToolTipService.ShowOnDisabled="True"
                                             IsEnabled="{Binding CanKeepAlive}"
+                                            Visibility="{Binding IsSubscription, Converter={StaticResource BoolToVisibility}}"
                                             Command="{Binding DataContext.KeepAliveSettingsCommand, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"
                                             CommandParameter="{Binding}"
                                             >
@@ -573,6 +610,7 @@
                                                 </Style>
                                             </Button.Style>
                                         </Button>
+                                        </Grid>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
@@ -727,6 +765,15 @@
                             </Button.Style>
                         </Button>
                     </StackPanel>
+                    <!-- 구독이 아니라 API 키로 쓰는 사람을 위한 셋째 길(주 버튼 둘과 겨루지 않게 링크로) -->
+                    <Button
+                        Style="{DynamicResource LinkButtonStyle}"
+                        HorizontalAlignment="Center"
+                        Margin="0 12 0 0"
+                        FontSize="12"
+                        Content="{loc:Loc EmptyAddApiKey}"
+                        Command="{Binding AddApiKeyCommand}"
+                        />
                 </StackPanel>
 
                 <!-- 토스트: 전환/복사/삭제·로그인 완료 등 안내. 아래쪽 중앙에 떠서 살짝 올라오며 나타나고 사라진다.

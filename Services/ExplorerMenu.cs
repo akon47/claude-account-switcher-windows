@@ -102,8 +102,8 @@ public static class ExplorerMenu
             int order = 0;
             foreach (var p in profiles)
             {
-                if (!File.Exists(p.CredentialsPath)) continue; // 로그인된 계정만
-                string label = string.IsNullOrEmpty(p.Email) ? p.Name : $"{p.Name}  ({p.Email})";
+                if (!ProfileStore.HasLogin(p)) continue; // 로그인된(또는 API 키가 있는) 계정만
+                string label = p.Identity is { } identity ? $"{p.Name}  ({identity})" : p.Name;
                 desired[$"{order++:D3}_{p.Id}"] = (label, $"\"{ExePath}\" --launch {p.Id} --dir \"{ExplorerMenuContract.FolderPlaceholder}\"");
             }
 

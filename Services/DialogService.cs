@@ -70,6 +70,13 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
         return Show(new KeepAliveDialog { DataContext = vm }) ? new KeepAliveSettingsResult(vm.Result.Enabled, vm.Result.Schedule) : null;
     }
 
+    public ApiKeyAccountResult? ShowApiKeyAccount(Profile? existing = null)
+    {
+        ApiKeyDialogViewModel vm = new();
+        if (existing is not null) vm.LoadFrom(existing, ApiKeyAccount.Read(existing.ConfigDir));
+        return Show(new ApiKeyDialog { DataContext = vm }) ? vm.Result : null;
+    }
+
     public void ShowSessionBrowser() =>
         Show(new SessionBrowserWindow { DataContext = services.GetRequiredService<SessionBrowserViewModel>() });
 
