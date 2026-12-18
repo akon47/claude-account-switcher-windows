@@ -23,3 +23,8 @@ jobs:
       # Windows 11 새 우클릭 메뉴용 셸 확장(컴파일 검증만 — NativeAOT publish 와 패키징은 release 워크플로에서).
       - name: Build shell extension (Release)
         run: dotnet build ShellExtension/ShellExtension.csproj -c Release --nologo
+
+      # 계정 전환·API 키·자격증명 읽기 시험. 진짜 claude 와의 호환 시험(ClaudeCliCompatTests)은 CAS_CLAUDE_EXE 가 없으면 건너뛴다 —
+      # 그건 릴리스 전에 실제 Windows 11(ci/vm-test.ps1, 시험용 VM)에서 최신 Claude Code 로 돈다.
+      - name: Test
+        run: dotnet test tests/Claude-Account-Switcher.Tests -c Release --nologo
