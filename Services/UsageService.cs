@@ -102,6 +102,11 @@ public sealed class UsageService
     private readonly Lock _cacheLock = new();
 
     /// <summary>
+    /// 화면 확인용(--screenshot --demo): 서버에 묻지 않고 이 함수가 주는 결과를 쓴다(계정 Id → 결과). 평소에는 null.
+    /// </summary>
+    public Func<string, UsageResult?>? SampleSource { get; set; }
+
+    /// <summary>
     /// 캐시를 적용해 사용량을 조회한다. cacheKey 는 보통 프로필 Id.
     /// credentialsPaths 는 이 계정의 자격증명 후보(우선순위 순) — 활성 프로필이면 ~/.claude 의 라이브
     /// 토큰과 프로필 보관본이 모두 후보가 된다. 하나라도 살아 있으면 그 계정은 쓸 수 있는 것이다.
@@ -112,6 +117,7 @@ public sealed class UsageService
     /// </summary>
     public async Task<UsageResult> GetSessionUsageAsync(IReadOnlyList<string> credentialsPaths, string cacheKey, bool force = false)
     {
+        if (SampleSource?.Invoke(cacheKey) is { } sample) return sample;
         if (credentialsPaths.Count == 0) return UsageResult.Unauthorized; // 저장된 자격증명 자체가 없음
 
         long stamp = Stamp(credentialsPaths);

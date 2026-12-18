@@ -11,7 +11,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 <p align="center">
-  <img src="docs/images/main-window.png" alt="계정 관리 창 — 클릭 한 번으로 Claude Code 계정 전환" width="720">
+  <img src="docs/images/main-window.png" alt="계정 관리 창 — 클릭 한 번으로 Claude Code 계정 전환" width="860">
 </p>
 
 **Claude Account Switcher**는 Windows 시스템 트레이에 상주하며 여러 Claude Code(CLI) 로그인
@@ -119,9 +119,11 @@ Claude Code는 로그인 정보를 `~/.claude/.credentials.json`(OAuth 토큰)�
   <img src="docs/images/tray-menu.png" alt="시스템 트레이 메뉴 — 빠른 계정 전환" height="340">
   &nbsp;&nbsp;
   <img src="docs/images/settings.png" alt="설정 창" height="340">
+  &nbsp;&nbsp;
+  <img src="docs/images/api-key-account.png" alt="API 키로 쓰는 계정 추가" height="340">
 </p>
 
-<p align="center"><sub>트레이 메뉴(빠른 전환 · 토글) · 설정</sub></p>
+<p align="center"><sub>트레이 메뉴(기본 계정 · 새 창 · 최근 대화) · 설정 · API 키 계정 추가</sub></p>
 
 ## 설치
 

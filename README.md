@@ -15,7 +15,7 @@ click, or run several accounts side by side in parallel.
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 <p align="center">
-  <img src="docs/images/main-window.png" alt="Account manager — switch between Claude Code accounts with one click" width="720">
+  <img src="docs/images/main-window.png" alt="Account manager — subscription and API key accounts with plan, remaining limit, status and auto start" width="860">
 </p>
 
 ## What it does
@@ -137,9 +137,11 @@ in that folder running `claude` as the chosen account (no switching needed):
   <img src="docs/images/tray-menu.png" alt="System-tray menu with quick account switch" height="340">
   &nbsp;&nbsp;
   <img src="docs/images/settings.png" alt="Settings window" height="340">
+  &nbsp;&nbsp;
+  <img src="docs/images/api-key-account.png" alt="Add an account that uses an API key" height="340">
 </p>
 
-<p align="center"><sub>Tray menu (quick switch &amp; toggles) · Settings</sub></p>
+<p align="center"><sub>Tray menu (default account, new window, recent conversations) · Settings · Adding an API key account</sub></p>
 
 ## Install
 

@@ -525,10 +525,11 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu|keepalive|skip|confirm|input|update|apikey] [--height &lt;DIP&gt;] [--no-cli] [--lang &lt;culture&gt;]
-    /// [--update notice|badge] [--stage available|downloading|applying|uptodate|error] [--row &lt;n&gt;] [--edit] [--home &lt;dir&gt;] [--data &lt;dir&gt;]</c>: 해당 창을 띄워 렌더링한 뒤
-    /// PNG 로 저장하고 종료한다. --no-cli 는 claude 가 설치돼 있지 않은 것처럼 그린다. --home / --data 는 사용자 홈·앱 데이터 폴더를
-    /// 꾸며 놓은 폴더로 돌린다(실제 계정 없이 API 키 계정 같은 화면을 보려고). --row 는 rowmenu 가 열 행, --edit 는 apikey 를 수정 화면으로.
+    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu|tray|keepalive|skip|confirm|input|update|apikey] [--height &lt;DIP&gt;] [--no-cli] [--lang &lt;culture&gt;]
+    /// [--update notice|badge] [--stage available|downloading|applying|uptodate|error] [--row &lt;n&gt;] [--edit] [--demo] [--home &lt;dir&gt;] [--data &lt;dir&gt;]</c>: 해당 창을 띄워 렌더링한 뒤
+    /// PNG 로 저장하고 종료한다. --no-cli 는 claude 가 설치돼 있지 않은 것처럼 그린다. --demo 는 꾸민 예시 계정으로 그린다
+    /// (README 스크린샷용 — 실제 계정·이메일이 들어가지 않는다, <see cref="DemoData"/>). --home / --data 는 사용자 홈·앱 데이터 폴더를
+    /// 직접 꾸며 놓은 폴더로 돌린다. --row 는 rowmenu 가 열 행, --edit 는 apikey 를 수정 화면으로. tray 는 트레이 메뉴를 그린다.
     /// 사람이 보지 않고도(에이전트·CI) UI 변경을 확인하기 위한 개발용 모드. 처리했으면 true.
     /// </summary>
     private bool TryHandleScreenshot(string[] args)
@@ -542,7 +543,9 @@ public partial class App : Application
         AppPaths.IsReadOnly = true;
         AppPaths.HomeOverride = Option("--home");
         AppPaths.DataOverride = Option("--data");
+        string? demoDir = args.Contains("--demo") ? DemoData.Redirect() : null;
         _store.Load();
+        if (demoDir is not null) DemoData.Fill(_store, _services.GetRequiredService<UsageService>());
         InitLanguage();
         // --lang <culture>: 저장된 언어와 상관없이 그 언어로 그린다(다국어 문구 넘침 확인용, 설정은 바꾸지 않는다).
         int li = Array.IndexOf(args, "--lang");
@@ -603,15 +606,28 @@ public partial class App : Application
                     await Task.Delay(600);
                 }
                 if (page == "rowmenu") await RenderRowMenuAsync(window, output, int.TryParse(Option("--row"), out int row) ? row : 0);
+                else if (page == "tray") await RenderTrayMenuAsync(window, output);
                 else RenderToPng(window, output);
             }
             finally
             {
                 System.Diagnostics.Trace.Flush();
+                if (demoDir is not null) { try { Directory.Delete(demoDir, recursive: true); } catch { /* 임시 폴더 — 남아도 무해 */ } }
                 Shutdown();
             }
         });
         return true;
+    }
+
+    /// <summary>트레이 메뉴를 지금 목록으로 만들어 렌더한다(트레이 아이콘 없이, 창을 기준 삼아 연다).</summary>
+    private async Task RenderTrayMenuAsync(Window window, string output)
+    {
+        _menu = new ContextMenu { PlacementTarget = window };
+        RebuildMenu();
+        _menu.IsOpen = true;
+        await Task.Delay(600);
+        RenderToPng(_menu, output);
+        _menu.IsOpen = false;
     }
 
     private static UpdateInfo SampleUpdate() => new(new Version(9, 9, 0), "v9.9.0", "", 58_419_555,

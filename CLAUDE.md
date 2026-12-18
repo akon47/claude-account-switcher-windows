@@ -187,6 +187,7 @@ Services/SessionStore.cs   프로필별 대화 세션(트랜스크립트) 열거
 Services/SessionRetention.cs 대화 기록 보관 기간(cleanupPeriodDays)을 모든 설정 폴더에 맞춤 + 보관 중인 양 계산 + 트랜스크립트→설정 폴더
 Services/ClaudeSettingsJson.cs settings.json 안전 편집(JSONC 허용, 못 읽으면 안 씀, 바뀐 게 없으면 안 씀). 상태줄·보관 기간이 공유
 Services/ClaudeSessions.cs 설정 폴더의 살아 있는 claude 수(`sessions\<pid>.json` 의 pid + procStart(FILETIME) 확인). 전환 경고·토큰 갱신 양보에 씀
+Services/DemoData.cs       --screenshot --demo 의 예시 계정·꾸민 사용량(README 스크린샷용, 임시 폴더). UsageService.SampleSource 로 조회를 대신한다
 Services/SizeFormatter.cs  바이트 → "1.3 GB"
 Services/SessionBundle.cs  세션 내보내기/가져오기(단일 파일 `.claudesession`, 실체는 zip). 저장소 구조(projects\<enc>\)를 그대로 미러링
                           (본문 + 사이드카/서브에이전트) + manifest.json(id/enc/cwd/이름/미리보기/원본계정). Read 는 임시폴더에 풀어 ImportInto 가능.
@@ -404,6 +405,9 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   `--home <폴더> --data <폴더>` 는 사용자 홈·앱 데이터 폴더를 꾸며 놓은 폴더로 돌린다(`AppPaths.HomeOverride/DataOverride`) —
   실제 계정을 건드리지 않고 API 키 계정 같은 화면을 볼 수 있다(`--row <n>` = rowmenu 가 열 행, `--edit` = apikey 수정 화면).
   같은 두 속성을 켠 콘솔 하니스로 추가·전환·수정·삭제·되돌리기가 파일에 맞게 반영되는지도 확인했다.
+  **README 스크린샷은 `--demo`** 로 찍는다(`Services/DemoData.cs`: 임시 폴더에 예시 계정 다섯 개 — 구독 셋 + API 키 둘 — 와 꾸민 사용량.
+  실제 계정·이메일이 들어가지 않고 서버에 묻지 않는다). `--page main|tray|settings|apikey --demo --lang en-US` 결과를
+  `docs/images/` 의 main-window·tray-menu·settings·api-key-account.png 로 쓴다. explorer-context-menu.png 만 탐색기 실제 화면이라 손으로 찍는다.
 - **claude 설치/실행 함정(0.14.0)**:
   - 공식 install.ps1 을 `irm | iex` 로 돌리지 않는다 — 실행 정책·창 깜빡임·진행률 없음, 그리고 PATH 를 안 넣는다. 같은 절차를
     `ClaudeInstaller` 가 직접 밟는다. 엔드포인트·매니페스트 형식(`platforms.<plat>.checksum/size`)이 바뀌면 여기만 고치면 된다.
