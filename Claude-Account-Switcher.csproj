@@ -10,8 +10,8 @@
     <UseWPF>true</UseWPF>
     <Version>0.17.0</Version>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
-    <!-- ShellExtension\ 은 별도 프로젝트(NativeAOT 셸 확장)다. 루트 프로젝트의 기본 글롭에 딸려 들어오지 않게 뺀다. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);ShellExtension\**</DefaultItemExcludes>
+    <!-- ShellExtension\ 은 별도 프로젝트(NativeAOT 셸 확장), tests\ 는 시험 프로젝트다. 루트 프로젝트의 기본 글롭에 딸려 들어오지 않게 뺀다. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);ShellExtension\**;tests\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

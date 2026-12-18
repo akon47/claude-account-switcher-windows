@@ -1,0 +1,155 @@
+﻿<#
+  릴리스 전 전체 시험 — 실제 Windows 11 에서(릴리스 전 시험용 VM. 개발 PC 에서 돌려도 된다).
+  GitHub Actions 는 컴파일만 확인한다. 여기서는 설치·업데이트·제거, 진짜 Claude Code 와의 호환, 모든 화면·언어를 확인한다.
+
+    powershell -ExecutionPolicy Bypass -File ci\vm-test.ps1 -Version 0.18.0 [-Out C:\ci\out] [-SkipUpgrade]
+
+  단계(하나라도 실패하면 종료 코드 1):
+    1. claude      Claude Code 를 최신으로 올리고 버전을 남긴다(CAS_CLAUDE_EXE 로 2단계에 넘긴다)
+    2. unit        dotnet test — 전환·API 키·자격증명 읽기 + 진짜 claude 가 앱이 바꾼 파일을 읽는지(ClaudeCliCompatTests)
+    3. installer   build-installer.ps1 -Version 으로 서명 없는 설치 파일을 만든다
+    4. upgrade     GitHub 최신 릴리스를 조용히 설치 → 새 설치 파일로 덮어 설치 → 버전·locale·등록 정보 확인
+    5. screens     설치된 exe 로 모든 화면(--page) x 한국어·영어, 기본 화면 x 14개 언어를 PNG 로(예시 계정, 임시 홈)
+    6. uninstall   조용히 제거 → 파일·등록 정보가 남지 않았는지
+
+  결과: <Out>\result.json (단계별 ok·초·메모), <Out>\screens\*.png, <Out>\*.log
+  이 스크립트는 사용자의 실제 ~/.claude 를 건드리지 않는다(시험은 임시 폴더, 설치·제거는 이 PC 의 현재 사용자에).
+#>
+param(
+  [Parameter(Mandatory)][string]$Version,
+  [string]$Out = (Join-Path $env:TEMP 'cas-vm-test'),
+  [switch]$SkipUpgrade
+)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$env:DOTNET_CLI_UI_LANGUAGE = 'en'
+$env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+
+$root = Split-Path -Parent $PSScriptRoot
+$Version = $Version.TrimStart('v', 'V')
+if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
+New-Item -ItemType Directory -Force $Out, "$Out\screens" | Out-Null
+
+$results = [ordered]@{ version = $Version; started = (Get-Date).ToString('o'); steps = [ordered]@{} }
+$failed = $false
+
+function Step([string]$name, [scriptblock]$body) {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $note = ''
+  $ok = $true
+  try { $note = & $body | Out-String } catch { $ok = $false; $note = $_.Exception.Message + "`n" + $_.ScriptStackTrace }
+  $script:results.steps[$name] = [ordered]@{ ok = $ok; seconds = [int]$sw.Elapsed.TotalSeconds; note = $note.Trim() }
+  if (-not $ok) { $script:failed = $true }
+  Write-Host ("[{0}] {1} ({2}s)" -f ($(if ($ok) { 'PASS' } else { 'FAIL' }), $name, [int]$sw.Elapsed.TotalSeconds))
+  if (-not $ok) { Write-Host $note }
+}
+
+$instDir = Join-Path $env:LOCALAPPDATA 'Programs\Claude Account Switcher'
+$instExe = Join-Path $instDir 'Claude-Account-Switcher.exe'
+$uninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Claude Account Switcher'
+$localeCount = (Get-ChildItem "$root\Localization\*.json").Count
+
+function Stop-App { Get-Process Claude-Account-Switcher -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1 }
+# Start-Process -Wait 는 자식 프로세스까지 기다린다 — 설치가 띄운 앱 때문에 끝나지 않으므로 그 프로세스만 기다린다.
+function Wait-Exit([string]$exe, [string[]]$argv, [int]$seconds = 300) {
+  $p = Start-Process $exe -ArgumentList $argv -PassThru
+  $null = $p.Handle  # keeps ExitCode readable after exit
+  if (-not $p.WaitForExit($seconds * 1000)) { $p | Stop-Process -Force; throw "$([IO.Path]::GetFileName($exe)) did not finish in ${seconds}s" }
+  $p
+}
+function Run-Setup([string]$exe, [string[]]$extra = @()) {
+  $p = Wait-Exit $exe (@('/S') + $extra)
+  if ($p.ExitCode -ne 0) { throw "$([IO.Path]::GetFileName($exe)) exit $($p.ExitCode)" }
+  Start-Sleep 2
+  Stop-App  # 설치가 끝나면 앱을 띄울 수 있다 — 다음 단계와 겹치지 않게 끈다
+}
+
+Step 'claude' {
+  $claude = Join-Path $env:USERPROFILE '.local\bin\claude.exe'
+  if (-not (Test-Path $claude)) { Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression }
+  & $claude update *> "$Out\claude-update.log"
+  $v = (& $claude --version).Trim()
+  $script:results.claudeVersion = $v
+  $env:CAS_CLAUDE_EXE = $claude
+  $v
+}
+
+Step 'unit' {
+  dotnet test "$root\tests\Claude-Account-Switcher.Tests" --nologo --logger 'console;verbosity=normal' *> "$Out\unit.log"
+  $summary = Select-String -Path "$Out\unit.log" -Pattern '^\s*(Total tests|Passed|Failed|Skipped):' | ForEach-Object { $_.Line.Trim() }
+  if ($LASTEXITCODE -ne 0) { throw "dotnet test failed`n$($summary -join "`n")`n$((Select-String -Path "$Out\unit.log" -Pattern '^\s*Failed ' | Select-Object -First 10 | ForEach-Object Line) -join "`n")" }
+  $summary -join "`n"
+}
+
+$setup = $null
+Step 'installer' {
+  powershell -NoProfile -ExecutionPolicy Bypass -File "$root\Installer\build-installer.ps1" -Version $Version *> "$Out\installer.log"
+  if ($LASTEXITCODE -ne 0) { throw 'build-installer.ps1 failed (installer.log)' }
+  $script:setup = Get-ChildItem "$root\dist\*Setup_v$Version-x64.exe" | Select-Object -First 1
+  if (-not $script:setup) { throw 'no Setup exe in dist' }
+  "$($script:setup.Name) $([int]($script:setup.Length / 1MB)) MB"
+}
+
+Step 'upgrade' {
+  if (-not $setup) { throw 'no installer' }
+  Stop-App
+  $notes = @()
+  if (-not $SkipUpgrade) {
+    $rel = Invoke-RestMethod https://api.github.com/repos/akon47/claude-account-switcher-windows/releases/latest
+    $asset = $rel.assets | Where-Object name -like '*Setup*.exe' | Select-Object -First 1
+    $old = Join-Path $Out $asset.name
+    Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $old
+    Run-Setup $old
+    $notes += "installed previous $($rel.tag_name): $((Get-Item $instExe).VersionInfo.ProductVersion)"
+  }
+  Run-Setup $setup.FullName @('/UPDATE')
+  $fv = (Get-Item $instExe).VersionInfo
+  if ($fv.FileVersion -notlike "$Version*") { throw "installed FileVersion $($fv.FileVersion), expected $Version" }
+  $reg = Get-ItemProperty $uninstKey
+  if ($reg.DisplayVersion -notlike "$Version*") { throw "uninstall DisplayVersion $($reg.DisplayVersion)" }
+  $loc = (Get-ChildItem "$instDir\locale\*.json").Count
+  if ($loc -ne $localeCount) { throw "locale files $loc, expected $localeCount" }
+  $notes += "installed $Version, $loc locales"
+  $notes -join "`n"
+}
+
+Step 'screens' {
+  if (-not (Test-Path $instExe)) { throw 'not installed' }
+  $tmp = Join-Path $Out 'screen-home'
+  New-Item -ItemType Directory -Force "$tmp\h", "$tmp\d" | Out-Null
+  $pages = 'main', 'settings', 'sessions', 'rowmenu', 'tray', 'keepalive', 'skip', 'confirm', 'input', 'update', 'apikey'
+  $langs = (Get-ChildItem "$instDir\locale\*.json" | ForEach-Object BaseName)
+  $jobs = @()
+  foreach ($pg in $pages) { foreach ($l in 'ko-KR', 'en-US') { $jobs += , @($pg, $l) } }
+  foreach ($l in $langs) { if ($l -notin 'ko-KR', 'en-US') { $jobs += , @('main', $l); $jobs += , @('settings', $l) } }
+  $bad = @()
+  foreach ($j in $jobs) {
+    $png = Join-Path "$Out\screens" "$($j[1])-$($j[0]).png"
+    $p = Wait-Exit $instExe @('--screenshot', "`"$png`"", '--page', $j[0], '--lang', $j[1], '--demo', '--home', "`"$tmp\h`"", '--data', "`"$tmp\d`"") 60
+    if ($p.ExitCode -ne 0 -or -not (Test-Path $png) -or (Get-Item $png).Length -lt 2000) { $bad += "$($j[1])/$($j[0]) exit=$($p.ExitCode)" }
+  }
+  if ($bad) { throw "screens failed: $($bad -join ', ')" }
+  "$($jobs.Count) screens"
+}
+
+Step 'uninstall' {
+  Stop-App
+  $u = Join-Path $instDir 'uninst.exe'
+  if (-not (Test-Path $u)) { throw 'uninst.exe missing' }
+  $p = Wait-Exit $u @('/S', "_?=$instDir")
+  if ($p.ExitCode -ne 0) { throw "uninst exit $($p.ExitCode)" }
+  Remove-Item $u -Force -ErrorAction SilentlyContinue  # _?= 로 돌리면 uninst.exe 자신은 남는다
+  Start-Sleep 2
+  $left = @()
+  if (Test-Path $instExe) { $left += 'exe' }
+  if (Test-Path $uninstKey) { $left += 'uninstall key' }
+  if ($left) { throw "left behind: $($left -join ', ')" }
+  'clean'
+}
+
+$results.finished = (Get-Date).ToString('o')
+$results.ok = -not $failed
+$results | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 "$Out\result.json"
+Write-Host ("RESULT: {0}" -f ($(if ($failed) { 'FAIL' } else { 'PASS' })))
+exit ([int]$failed)

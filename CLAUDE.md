@@ -495,6 +495,13 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
 - 커밋 작성자는 이 repo 의 로컬 git config 에 설정된 값을 그대로 쓴다(바꾸거나 문서에 적지 말 것).
 - 외부 프로젝트명/브랜드는 코드·주석·식별자·경로 어디에도 넣지 말 것(사용자 요청).
 - 작업 방식: 모호하면 먼저 묻고, 큰 변경은 작은 마일스톤으로 나눠 진행(사용자 선호).
+- **시험(2026-12-18~)**: `tests/Claude-Account-Switcher.Tests`(xUnit) — 가짜 홈·데이터 폴더(`AppPaths.HomeOverride/DataOverride`)에서
+  캡처·전환·토큰 되돌려 저장·남의 로그인 보호·profiles.json 복구·API 키 얹기/걷기·자격증명 읽기·플랜 이름.
+  `ClaudeCliCompatTests` 는 `CAS_CLAUDE_EXE`(claude.exe 경로)가 있을 때만, 앱이 바꾼 파일을 **진짜** `claude auth status --json` 이
+  같은 계정으로 읽는지 본다(네트워크 안 씀) — Claude Code 가 로그인 파일 자리·필드를 바꾸면 여기서 깨진다.
+  **릴리스 전 전체 시험**: `ci/vm-test.ps1 -Version X.Y.Z` — 실제 Windows 11 에서 최신 Claude Code 받기 → 단위·호환 시험 → 설치 파일 빌드 →
+  최신 릴리스 설치 후 새 설치 파일로 업데이트(버전·locale·등록 정보) → 설치된 exe 로 화면 46장(모든 페이지 x 한/영, 기본·설정 x 14개 언어) → 조용한 제거.
+  결과는 `-Out` 폴더의 `result.json`·`screens\`. 하나라도 실패하면 릴리스하지 않는다.
 - **릴리스 모델**: `main`에 **일반 커밋**을 선형으로 쌓는다(squash/force-push 안 함 — CONTRIBUTING.md 기준).
   배포 시 `<Version>`을 올린 커밋을 푸시하고 `vX.Y.Z` 태그를 밀면 `release` 워크플로가 자기완결 인스톨러를
   빌드해 GitHub Release로 올린다(공개되면 `winget` 워크플로가 PR 생성). 브랜치는 `main` 유지(master로 안 바꿈).
