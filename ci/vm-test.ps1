@@ -24,11 +24,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $env:DOTNET_CLI_UI_LANGUAGE = 'en'
-<<<<<<< Updated upstream
 $env:DOTNET_NOLOGO = '1'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
-=======
->>>>>>> Stashed changes
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -43,13 +40,10 @@ function Step([string]$name, [scriptblock]$body) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $note = ''
   $ok = $true
-<<<<<<< Updated upstream
   # Windows PowerShell 5.1 turns any stderr line of a native command (dotnet's first-run banner, git progress) into an
   # error record; with 'Stop' that ends the step although the command succeeded. Steps judge native commands by
   # $LASTEXITCODE instead.
   $ErrorActionPreference = 'Continue'
-=======
->>>>>>> Stashed changes
   try { $note = & $body | Out-String } catch { $ok = $false; $note = $_.Exception.Message + "`n" + $_.ScriptStackTrace }
   $script:results.steps[$name] = [ordered]@{ ok = $ok; seconds = [int]$sw.Elapsed.TotalSeconds; note = $note.Trim() }
   if (-not $ok) { $script:failed = $true }

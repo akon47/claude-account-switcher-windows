@@ -498,11 +498,7 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
 - **시험(2026-12-18~)**: `tests/Claude-Account-Switcher.Tests`(xUnit) — 가짜 홈·데이터 폴더(`AppPaths.HomeOverride/DataOverride`)에서
   캡처·전환·토큰 되돌려 저장·남의 로그인 보호·profiles.json 복구·API 키 얹기/걷기·자격증명 읽기·플랜 이름.
   `ClaudeCliCompatTests` 는 `CAS_CLAUDE_EXE`(claude.exe 경로)가 있을 때만, 앱이 바꾼 파일을 **진짜** `claude auth status --json` 이
-<<<<<<< Updated upstream
-  같은 계정으로 읽는지 본다(네트워크 안 씀) — Claude Code 가 로그인 파일 자리·필드를 바꾸면 여기서 깨진다.
-=======
   같은 계정으로 읽는지 본다(네트워크 안 씀) — Claude Code 가 로그인 파일 자리·필드를 바꾸면 여기서 깨진다. build.yml 도 `dotnet test` 를 돈다(호환 시험은 건너뜀).
->>>>>>> Stashed changes
   **릴리스 전 전체 시험**: `ci/vm-test.ps1 -Version X.Y.Z` — 실제 Windows 11 에서 최신 Claude Code 받기 → 단위·호환 시험 → 설치 파일 빌드 →
   최신 릴리스 설치 후 새 설치 파일로 업데이트(버전·locale·등록 정보) → 설치된 exe 로 화면 46장(모든 페이지 x 한/영, 기본·설정 x 14개 언어) → 조용한 제거.
   결과는 `-Out` 폴더의 `result.json`·`screens\`. 하나라도 실패하면 릴리스하지 않는다.
