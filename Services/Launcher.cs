@@ -57,7 +57,7 @@ public static partial class Launcher
             if (allowAccountSwitch) command += " --allow-account-switch";
         }
 
-        return Build(p, cwd, shell, command, "Claude: " + p.Name, runAsAdmin);
+        return Build(p.ConfigDir, cwd, shell, command, "Claude: " + p.Name, runAsAdmin);
     }
 
     /// <summary>
@@ -66,13 +66,17 @@ public static partial class Launcher
     /// 새 계정 추가·다시 로그인에서 사용. 브라우저 인증이 끼어들므로 관리자 권한으로는 승격하지 않는다
     /// (승격된 셸에서 브라우저를 띄우면 로그인 세션이 없는 별도 인스턴스가 열릴 수 있음).
     /// </summary>
-    public static ShellCommand PrepareLogin(Profile p, ShellKind shell)
+    /// <param name="configDir">
+    /// 로그인을 치를 폴더. 계정 폴더가 아닌 임시 폴더를 주면(다시 로그인 — <see cref="ProfileStore.BeginRelogin"/>) 로그인이 끝날 때까지
+    /// 계정의 지금 로그인은 그대로 남는다.
+    /// </param>
+    public static ShellCommand PrepareLogin(Profile p, ShellKind shell, string? configDir = null)
     {
-        Directory.CreateDirectory(p.ConfigDir);
+        Directory.CreateDirectory(configDir ?? p.ConfigDir);
         // 다시 로그인이면 원래 이메일을 미리 채워 다른 계정으로 잘못 로그인하는 일을 막는다(--email, 로그인 화면에서 바꿀 수 있다).
         string command = "claude auth login";
         if (p.Email is { Length: > 0 } email && EmailRegex().IsMatch(email)) command += " --email " + email;
-        return Build(p, AppPaths.UserHome, shell, command, "Claude login: " + p.Name, runAsAdmin: false);
+        return Build(configDir ?? p.ConfigDir, AppPaths.UserHome, shell, command, "Claude login: " + p.Name, runAsAdmin: false);
     }
 
     // 셸 명령줄에 그대로 들어가므로 따옴표·공백·셸 메타문자가 없는 평범한 주소만 넘긴다.
@@ -84,7 +88,7 @@ public static partial class Launcher
     /// CLAUDE_CONFIG_DIR 은 ProcessStartInfo 가 아니라 셸 명령 안에서 설정한다 — 관리자 승격(runas)은
     /// ShellExecute 경로라 EnvironmentVariables 를 쓸 수 없기 때문에 두 경우를 같은 방식으로 통일한다.
     /// </summary>
-    private static ShellCommand Build(Profile p, string cwd, ShellKind shell, string command, string title, bool runAsAdmin)
+    private static ShellCommand Build(string configDir, string cwd, ShellKind shell, string command, string title, bool runAsAdmin)
     {
         // claude 가 있는 폴더를 셸의 PATH 앞에 둔다: 앱이 켜진 뒤 설치됐거나(앱의 환경 변수는 시작 시점 그대로) PATH 에 안 들어간
         // 네이티브 설치(~/.local/bin)도 바로 실행되고, 그 창에서 claude 를 다시 칠 때도 찾아진다.
@@ -97,12 +101,12 @@ public static partial class Launcher
         return shell switch
         {
             ShellKind.Cmd => new("cmd.exe",
-                $"/K set \"CLAUDE_CONFIG_DIR={p.ConfigDir}\""
+                $"/K set \"CLAUDE_CONFIG_DIR={configDir}\""
                 + (pathInCommand is null ? "" : $" & set \"PATH={pathInCommand};%PATH%\"")
                 + $" & title {EscapeCmdTitle(title)} & {command}",
                 cwd, runAsAdmin ? null : binDir),
             _ => new("powershell.exe",
-                $"-NoExit -Command \"$env:CLAUDE_CONFIG_DIR='{PsQuote(p.ConfigDir)}'; "
+                $"-NoExit -Command \"$env:CLAUDE_CONFIG_DIR='{PsQuote(configDir)}'; "
                 + (pathInCommand is null ? "" : $"$env:Path='{PsQuote(pathInCommand)};'+$env:Path; ")
                 + $"$Host.UI.RawUI.WindowTitle='{PsQuote(title)}'; {command}\"",
                 cwd, runAsAdmin ? null : binDir),

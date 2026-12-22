@@ -180,6 +180,13 @@
                             IsEnabled="{Binding OpenInApp}"
                             />
                         <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetTermNotifyDesc}" />
+                        <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Content="{loc:Loc SetKeepAwake}"
+                            IsChecked="{Binding KeepAwakeWhileWorking, Mode=TwoWay}"
+                            IsEnabled="{Binding OpenInApp}"
+                            />
+                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetKeepAwakeDesc}" />
                         <TextBlock Style="{StaticResource SectionDesc}" Margin="0 16 0 10" Text="{loc:Loc SetShellDesc}" />
                         <ComboBox
                             Width="220"
@@ -476,6 +483,12 @@
                                     Style="{DynamicResource SubtleButtonStyle}"
                                     Content="{loc:Loc SetOpenData}"
                                     Command="{Binding OpenDataFolderCommand}"
+                                    />
+                                <Button
+                                    Style="{DynamicResource SubtleButtonStyle}"
+                                    Content="{Binding DiagnosticsText}"
+                                    ToolTip="{loc:Loc SetCopyDiagnosticsTip}"
+                                    Command="{Binding CopyDiagnosticsCommand}"
                                     />
                             </WrapPanel>
                         </StackPanel>

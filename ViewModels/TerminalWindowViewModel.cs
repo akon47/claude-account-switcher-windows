@@ -165,6 +165,47 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         Workspace.Terminals.Close(s);
     }
 
+    /// <summary>
+    /// 가장 최근에 닫은 탭의 대화를 같은 계정·같은 폴더에서 다시 연다(지금 쓰는 칸에). 대화 기록이 남아 있으면 그 대화를 잇고,
+    /// 한 마디도 주고받지 않아 기록이 없으면 같은 곳에 새 탭을 연다.
+    /// </summary>
+    [RelayCommand]
+    private async Task ReopenClosed()
+    {
+        if (Workspace.TakeClosed() is not { } closed) return;
+        if (!Workspace.Store.Data.Profiles.Contains(closed.Profile)) return; // 그 사이 계정이 지워졌다
+
+        var group = ActiveGroup;
+        Workspace.PlaceNextIn(() => group);
+        bool opened = false;
+        try
+        {
+            bool isActive = closed.Profile.Id == Workspace.Store.Data.ActiveProfileId;
+            var entry = await Task.Run(() => Workspace.Sessions.ListForProfile(closed.Profile, isActive).FirstOrDefault(e => e.SessionId == closed.SessionId));
+            opened = entry is not null
+                ? await Workspace.Launch.ResumeAsync(entry, closed.Profile, inApp: true)
+                : await Workspace.Launch.LaunchNewWindowAsync(closed.Profile, closed.WorkingDirectory, inApp: true);
+        }
+        catch (Exception ex) { Workspace.Dialogs.ShowError(ex.Message); }
+        finally
+        {
+            Workspace.ClearNextPlacement();
+            if (!opened) Workspace.ReturnClosed(closed); // 권한 확인 등에서 그만뒀다 — 다음에 다시 열 수 있게
+        }
+    }
+
+    /// <summary>
+    /// 탭에 이름을 붙인다(같은 폴더의 탭 여럿을 내 말로 구분). 폴더·주제로 된 원래 이름을 그대로 두고 확인하면 붙인 이름을 떼고
+    /// 다시 자동으로 돌아간다.
+    /// </summary>
+    [RelayCommand]
+    private void Rename(TerminalSession? session)
+    {
+        if (Target(session) is not { Kind: TerminalKind.Chat } s) return;
+        if (Workspace.Dialogs.ShowInput(L["TermRenameTitle"], L.Tr("TermRenameMessage", s.Profile.Name), s.TabDetail, L.Tr("TermRenameHint", s.AutoDetail)) is not { } name) return;
+        s.CustomName = name.Length == 0 || name == s.AutoDetail ? null : name;
+    }
+
     [RelayCommand]
     private void NextTab() => StepTab(+1);
 
@@ -267,6 +308,17 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
                 Header = L.Tr("TermNewSame", current.Profile.Name, current.FolderName),
                 Tip = current.WorkingDirectory,
                 Command = new AsyncRelayCommand(() => OpenAsync(current.Profile, current.WorkingDirectory, () => group)),
+            });
+        }
+
+        if (Workspace.LastClosed is { } closed)
+        {
+            menu.Add(new TerminalMenuEntry
+            {
+                Header = L.Tr("TermReopenClosed", closed.Profile.Name, closed.Label),
+                Gesture = "Ctrl+Shift+Z",
+                Tip = closed.WorkingDirectory,
+                Command = ReopenClosedCommand,
             });
         }
 

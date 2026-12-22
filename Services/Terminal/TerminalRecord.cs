@@ -18,6 +18,9 @@ public sealed class TerminalRecord
     public string WorkingDirectory { get; set; } = "";
     public DateTime StartedAt { get; set; }
 
+    /// <summary>사용자가 붙인 탭 이름(없으면 null).</summary>
+    public string? Name { get; set; }
+
     public static string PathOf(string id) => Path.Combine(AppPaths.TerminalRecordsDir, id + ".json");
 
     public static void Save(TerminalSession session, ShellCommand command)
@@ -32,8 +35,22 @@ public sealed class TerminalRecord
             Arguments = command.Arguments,
             WorkingDirectory = command.WorkingDirectory,
             StartedAt = DateTime.Now,
+            Name = session.CustomName,
         };
         File.WriteAllText(PathOf(session.Id), JsonSerializer.Serialize(record));
+    }
+
+    /// <summary>적혀 있는 탭의 이름을 바꾼다. 기록이 없는 탭(앱이 직접 쥔 탭 · 이미 끝난 탭)이면 아무것도 하지 않는다.</summary>
+    public static void Rename(string id, string? name)
+    {
+        try
+        {
+            string path = PathOf(id);
+            if (!File.Exists(path) || JsonSerializer.Deserialize<TerminalRecord>(File.ReadAllText(path)) is not { } record || record.Name == name) return;
+            record.Name = name;
+            File.WriteAllText(path, JsonSerializer.Serialize(record));
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { /* 이름은 이번 실행 동안만 남는다 */ }
     }
 
     public static void Delete(string id)

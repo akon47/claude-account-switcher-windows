@@ -257,6 +257,12 @@
                             b:MenuBehaviors.SubmenuOpenedCommand="{Binding PlacementTarget.Tag.LoadContinueMenuCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                             />
                         <MenuItem
+                            Header="{loc:Loc CtxRename}"
+                            InputGestureText="F2"
+                            Command="{Binding PlacementTarget.Tag.RenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            CommandParameter="{Binding}"
+                            />
+                        <MenuItem
                             Header="{loc:Loc CtxOpenFolder}"
                             Command="{Binding PlacementTarget.Tag.OpenFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                             CommandParameter="{Binding}"
@@ -500,6 +506,8 @@
         <KeyBinding Key="Tab" Modifiers="Ctrl+Shift" Command="{Binding PreviousTabCommand}" />
         <KeyBinding Key="T" Modifiers="Ctrl+Shift" Command="{Binding DuplicateCommand}" />
         <KeyBinding Key="W" Modifiers="Ctrl+Shift" Command="{Binding CloseCommand}" />
+        <KeyBinding Key="Z" Modifiers="Ctrl+Shift" Command="{Binding ReopenClosedCommand}" />
+        <KeyBinding Key="F2" Command="{Binding RenameCommand}" />
         <KeyBinding Key="D" Modifiers="Ctrl+Shift" Command="{Binding SplitRightCommand}" />
         <KeyBinding Key="D" Modifiers="Alt+Shift" Command="{Binding SplitDownCommand}" />
         <KeyBinding Key="F6" Command="{Binding NextPaneCommand}" />

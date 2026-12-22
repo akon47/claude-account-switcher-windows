@@ -141,6 +141,79 @@ public class SwitchingTests
     }
 
     [Fact]
+    public void Signing_in_again_keeps_the_current_login_until_the_new_one_is_complete()
+    {
+        using var h = new FakeHome();
+        h.LoginHome("tok-a", "a@example.com");
+        var store = new ProfileStore();
+        store.Load();
+        var a = store.CaptureCurrent("A");                       // 기본 계정(~/.claude 도 이 계정)
+        var b = store.CreateForLogin("B");
+        FakeHome.LoginIsolated(b, "tok-b", "b@example.com");
+        File.WriteAllText(b.ClaudeJsonPath, new JsonObject { ["hasCompletedOnboarding"] = true, ["oauthAccount"] = FakeHome.Account("b@example.com") }.ToJsonString());
+        store.RefreshMetadata(b);
+
+        // 다시 로그인을 열었다: 임시 폴더만 생기고 계정의 로그인은 그대로다.
+        string staging = store.BeginRelogin(b);
+        Assert.Equal(ProfileStore.ReloginDir(b), staging);
+        Assert.Equal("tok-b", FakeHome.StoredToken(b));
+        Assert.Null(ProfileStore.FinishedRelogin(b));
+
+        // 브라우저를 닫아 버렸다(자격증명이 생기지 않았다) — 옮길 것이 없고 계정은 멀쩡하다.
+        File.WriteAllText(Path.Combine(staging, ".claude.json"), "{}");
+        store.CommitRelogin(b);
+        Assert.Equal("tok-b", FakeHome.StoredToken(b));
+        Assert.Null(ProfileStore.FinishedRelogin(b));
+
+        // 로그인을 마쳤다: 새 로그인으로 바뀌고, 온보딩 같은 계정 폴더의 나머지 상태는 남고, 임시 폴더는 사라진다.
+        File.WriteAllText(Path.Combine(staging, ".credentials.json"), FakeHome.Credentials("tok-b2", sub: "pro", tier: "default_claude_ai"));
+        File.WriteAllText(Path.Combine(staging, ".claude.json"), new JsonObject { ["oauthAccount"] = FakeHome.Account("b@example.com", "Pro") }.ToJsonString());
+        Assert.Equal("b@example.com", ProfileStore.FinishedRelogin(b)!.Email);
+        store.CommitRelogin(b);
+        Assert.Equal("tok-b2", FakeHome.StoredToken(b));
+        Assert.Equal("pro", b.SubscriptionType);
+        Assert.Equal("Pro", b.PlanDisplayName);
+        Assert.True(JsonNode.Parse(File.ReadAllText(b.ClaudeJsonPath))!["hasCompletedOnboarding"]!.GetValue<bool>());
+        Assert.False(Directory.Exists(staging));
+        Assert.Equal("tok-a", h.HomeToken()); // 기본 계정이 아닌 계정의 다시 로그인은 ~/.claude 를 건드리지 않는다
+
+        // 기본 계정의 다시 로그인은 ~/.claude 도 새 로그인으로 맞춘다 — 안 그러면 다른 계정으로 바꿀 때 옛 로그인이 되돌려 저장된다.
+        staging = store.BeginRelogin(a);
+        File.WriteAllText(Path.Combine(staging, ".credentials.json"), FakeHome.Credentials("tok-a2"));
+        File.WriteAllText(Path.Combine(staging, ".claude.json"), new JsonObject { ["oauthAccount"] = FakeHome.Account("a@example.com") }.ToJsonString());
+        store.CommitRelogin(a);
+        Assert.Equal("tok-a2", FakeHome.StoredToken(a));
+        Assert.Equal("tok-a2", h.HomeToken());
+        Assert.Equal(3, h.HomeConfig()["numStartups"]!.GetValue<int>());
+        store.SwitchTo(b);
+        Assert.Equal("tok-a2", FakeHome.StoredToken(a));
+
+        // 끝내지 않고 버려 둔 임시 폴더는 계정이 없어지면 시작할 때 치운다.
+        staging = store.BeginRelogin(a);
+        store.Data.Profiles.Remove(a);
+        store.PruneOrphanDirs();
+        Assert.False(Directory.Exists(staging));
+    }
+
+    [Fact]
+    public void Diagnostics_describe_the_setup_without_naming_the_person()
+    {
+        AppData data = new() { OpenInApp = true, Language = "ko-KR", LastWorkingDir = @"C:\secret-project" };
+        data.Profiles.Add(new Profile { Name = "회사 계정", Email = "someone@example.com" });
+        data.Profiles.Add(new Profile { Name = "Gateway", Kind = AccountKind.ApiKey, ApiKeyHint = "x7Qk", ApiBaseUrl = "https://gateway.example" });
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+        string text = Diagnostics.Build(data, "9.9.9", "2.1.355", Path.Combine(home, ".local", "bin", "claude.exe"), hasGitBash: true, openTabs: 2, hostAvailable: true);
+
+        Assert.Contains("Claude Account Switcher 9.9.9", text);
+        Assert.Contains(@"2.1.355 — %USERPROFILE%\.local\bin\claude.exe", text);
+        Assert.Contains("Accounts: 1 subscription, 1 API key", text);
+        Assert.Contains("Tabs in app: on (open: 2, host: available)", text);
+        foreach (string personal in new[] { "someone@example.com", "회사 계정", "x7Qk", "gateway.example", "secret-project", home })
+            Assert.DoesNotContain(personal, text);
+    }
+
+    [Fact]
     public void A_foreign_login_in_home_never_overwrites_the_saved_copy()
     {
         using var h = new FakeHome();

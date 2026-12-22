@@ -228,6 +228,9 @@ public static class TabDrag
                 var stripRect = ScreenRect(strip);
                 var tabs = FindAllRoles(strip, TabDragRole.Tab).Select(ScreenRect).ToList();
                 int index = tabs.Count(tab => cursor.X > tab.X + tab.Width / 2);
+                // 자기 자리의 앞이나 뒤에 놓으면 순서가 그대로다 — 놓을 자리 표시를 그리지 않는다(끌기 시작하자마자 자기 탭의
+                // 왼쪽·오른쪽으로 선이 오가서 옮겨지는 것처럼 보였다: 사용자 지적). 실제로 순서가 바뀌는 자리에서만 그린다.
+                if (own && group.Tabs.IndexOf(session) is var at && (index == at || index == at + 1)) return null;
                 int x = index == 0 ? (tabs.Count > 0 ? tabs[0].X : stripRect.X)
                     : tabs[index - 1].X + tabs[index - 1].Width;
                 return new Drop(group, index, null, new Int32Rect(x - 1, stripRect.Y, 3, stripRect.Height));

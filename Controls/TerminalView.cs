@@ -90,6 +90,12 @@ public sealed class TerminalView : Border
         Padding = new Thickness(8, 6, 2, 4);
         Focusable = false;
 
+        // 파일을 끌어다 놓으면 그 경로를 입력 자리에 넣는다. 터미널은 자식 창이라 놓는 자리에 따라 두 길 가운데 하나로 온다:
+        // 창이 직접 받는 옛 방식(WM_DROPFILES — TryConnect 에서 받겠다고 알린다)과 WPF 의 끌어다 놓기(가장자리 여백 등).
+        AllowDrop = true;
+        DragOver += OnDragOver;
+        Drop += OnDrop;
+
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         IsVisibleChanged += (_, _) => FocusIfActive();
@@ -166,6 +172,7 @@ public sealed class TerminalView : Border
         _host = host;
         _inputMethod.Attach(host);
         _host.MessageHook += OnTerminalMessage;
+        NativeMethods.DragAcceptFiles(host.Handle, true);
         _connected = true;
         _terminal.Connection = _session.Connection;
         ReportSizeLater();
@@ -274,14 +281,64 @@ public sealed class TerminalView : Border
         return true;
     }
 
-    /// <summary>클립보드의 글을 붙여넣는다. 글이 없으면 false.</summary>
+    private static void OnDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) DropFiles(paths);
+        e.Handled = true;
+    }
+
+    private void DropFiles(IReadOnlyCollection<string> paths)
+    {
+        if (paths.Count == 0) return;
+        _session.Touch(); // 놓은 칸이 쓰는 칸이 된다
+        _session.NoteUserAction();
+        _session.PasteFiles(paths);
+        FocusIfActive();
+    }
+
+    // WM_DROPFILES 의 파일 목록을 꺼낸다(다 읽은 뒤 DragFinish 로 놓아 준다).
+    private static List<string> ReadDroppedFiles(nint drop)
+    {
+        List<string> paths = [];
+        try
+        {
+            uint count = NativeMethods.DragQueryFile(drop, 0xFFFFFFFF, null, 0);
+            for (uint i = 0; i < count; i++)
+            {
+                uint length = NativeMethods.DragQueryFile(drop, i, null, 0);
+                char[] buffer = new char[length + 1];
+                if (NativeMethods.DragQueryFile(drop, i, buffer, (uint)buffer.Length) > 0) paths.Add(new string(buffer, 0, (int)length));
+            }
+        }
+        finally { NativeMethods.DragFinish(drop); }
+        return paths;
+    }
+
+    /// <summary>
+    /// 클립보드의 글을 붙여넣는다. 글 없이 그림만 있으면(화면 캡처 등) 그림을 파일로 적어 그 경로를 넣는다 — 터미널로는 그림 자체를
+    /// 보낼 수 없고, 창이 다른 프로그램(claude)은 이 PC 의 클립보드 그림을 읽지 못하는 일이 있다(사용자가 겪음: 파일을 복사한 것만 됐다).
+    /// 둘 다 없으면 false(키를 그대로 프로그램에 보낸다 — 복사한 파일은 claude 가 스스로 읽는다).
+    /// </summary>
     private bool PasteClipboard()
     {
         string? text = null;
         try { if (Clipboard.ContainsText()) text = Clipboard.GetText(); }
         catch { /* 클립보드가 잠겨 있다 */ }
-        if (string.IsNullOrEmpty(text)) return false;
+        if (string.IsNullOrEmpty(text))
+        {
+            if (ClipboardHelper.TrySaveImage(AppPaths.PastedImagesDir) is not { } image) return false;
+            _session.NoteUserAction();
+            _session.PasteFiles([image]);
+            return true;
+        }
 
+        _session.NoteUserAction();
         _session.Paste(text);
         return true;
     }
@@ -314,8 +371,18 @@ public sealed class TerminalView : Border
                 handled = true; // 컨트롤의 날것 붙여넣기를 막는다
                 break;
 
+            case NativeMethods.WmKeyDown or NativeMethods.WmSysKeyDown:
+                _session.NoteUserAction(); // 기다리던 물음에 답하는 중이다
+                break;
+
+            case NativeMethods.WmDropFiles:
+                DropFiles(ReadDroppedFiles(wParam));
+                handled = true;
+                return 0;
+
             case NativeMethods.WmLButtonDown:
                 _session.Touch();
+                _session.NoteUserAction();
                 _clickSerial++; // 두 번째 누름(낱말 선택)이면 기다리던 링크는 열지 않는다
                 _linkTimer?.Stop();
                 bool appOpensLinks = _session.MouseTracking && Keyboard.Modifiers == ModifierKeys.Control;

@@ -59,6 +59,15 @@ public sealed class ProfileStore
             foreach (string dir in Directory.GetDirectories(AppPaths.ProfilesDir))
             {
                 if (known.Contains(Path.GetFileName(dir))) continue;
+                if (dir.EndsWith(ReloginSuffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    // 다시 로그인의 임시 폴더: 계정이 없어졌거나, 끝내지 않은 채 하루가 지났으면 치운다(끝난 것은 관리 창이 옮긴다).
+                    bool owned = known.Contains(Path.GetFileName(dir)[..^ReloginSuffix.Length]);
+                    bool finished = File.Exists(Path.Combine(dir, ".credentials.json"));
+                    if (owned && (finished || Directory.GetLastWriteTimeUtc(dir) > DateTime.UtcNow.AddDays(-1))) continue;
+                    try { Directory.Delete(dir, recursive: true); } catch { /* 다음 시작 때 다시 */ }
+                    continue;
+                }
                 if (File.Exists(Path.Combine(dir, ".credentials.json"))) continue;
                 if (File.Exists(Path.Combine(dir, ".claude.json"))) continue;
                 if (Directory.Exists(Path.Combine(dir, "projects"))) continue;
@@ -284,6 +293,89 @@ public sealed class ProfileStore
         ClaudeConfig.RemoveOAuthAccount(p.ClaudeJsonPath);
     }
 
+    // ── 다시 로그인: 임시 폴더에서 치르고, 끝났을 때만 바꿔 넣는다 ──────────────────────────────
+    // 예전에는 계정 폴더의 로그인을 먼저 지우고 로그인 화면을 띄웠다 — 브라우저를 닫거나 로그인에 실패하면 멀쩡하던 계정이
+    // "로그인하기" 상태로 남았다. 이제 계정 폴더 옆의 임시 폴더(<id>.relogin)에서 로그인하고, 새 로그인이 다 적힌 뒤에 옮긴다.
+    // 같은 폴더(profiles) 아래라 파일 감시가 로그인이 끝난 것을 알아챈다.
+
+    private const string ReloginSuffix = ".relogin";
+
+    /// <summary>이 계정의 다시 로그인을 치르는 임시 폴더.</summary>
+    public static string ReloginDir(Profile p) => p.ConfigDir + ReloginSuffix;
+
+    /// <summary>다시 로그인할 임시 폴더를 비워서 만든다(지난번에 하다 만 것은 버린다). 계정 폴더는 건드리지 않는다.</summary>
+    public string BeginRelogin(Profile p)
+    {
+        DiscardRelogin(p);
+        string dir = ReloginDir(p);
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    /// <summary>임시 폴더의 로그인이 끝났으면(자격증명 + 계정 정보가 다 적혔으면) 그 계정 정보를, 아직이면 null.</summary>
+    public static OAuthAccountInfo? FinishedRelogin(Profile p)
+    {
+        string dir = ReloginDir(p);
+        if (!File.Exists(Path.Combine(dir, ".credentials.json"))) return null;
+        if (CredentialsReader.Read(Path.Combine(dir, ".credentials.json")) is null) return null; // 적는 중
+        return ClaudeConfig.FromClaudeJson(Path.Combine(dir, ".claude.json")) is { Email.Length: > 0 } account ? account : null;
+    }
+
+    /// <summary>
+    /// 임시 폴더의 새 로그인을 계정 폴더로 옮긴다(지금 것은 백업). ~/.claude 가 이 계정의 것이면(기본 계정) 거기도 새 로그인으로
+    /// 맞춘다 — 안 그러면 다른 계정으로 바꿀 때 ~/.claude 의 옛 로그인이 계정 폴더로 되돌려 저장돼 새 로그인을 덮는다.
+    /// </summary>
+    public void CommitRelogin(Profile p)
+    {
+        if (FinishedRelogin(p) is not { } account) return;
+        string dir = ReloginDir(p);
+        string credentials = Path.Combine(dir, ".credentials.json");
+        bool home = Active?.Id == p.Id && File.Exists(AppPaths.ClaudeCredentials) && HomeBelongsTo(p);
+
+        Directory.CreateDirectory(p.ConfigDir);
+        if (File.Exists(p.CredentialsPath)) BackupCredentials(p.CredentialsPath, $"credentials-{p.Id}");
+        ReplaceFile(credentials, p.CredentialsPath);
+
+        // 계정 정보: 온보딩·폴더 신뢰 같은 나머지 상태는 계정 폴더의 것을 그대로 둔다.
+        if (File.Exists(p.ClaudeJsonPath)) ClaudeConfig.PatchOAuthAccount(p.ClaudeJsonPath, account.Raw);
+        else File.Copy(Path.Combine(dir, ".claude.json"), p.ClaudeJsonPath);
+
+        if (home)
+        {
+            BackupCredentials(AppPaths.ClaudeCredentials, "credentials");
+            ReplaceFile(credentials, AppPaths.ClaudeCredentials);
+            ClaudeConfig.PatchHomeOAuthAccount(account.Raw);
+        }
+
+        // 서버에서 받아 둔 플랜은 옛 로그인의 것이다 — 새 로그인의 값으로 다시 받게 비운다.
+        p.PlanType = p.PlanTier = p.PlanDisplayName = null;
+        p.PlanCheckedAt = null;
+        RefreshMetadata(p);
+        Save();
+        DiscardRelogin(p);
+    }
+
+    /// <summary>하다 만(또는 옮기기를 마친) 다시 로그인의 임시 폴더를 지운다.</summary>
+    public static void DiscardRelogin(Profile p)
+    {
+        try
+        {
+            if (Directory.Exists(ReloginDir(p))) Directory.Delete(ReloginDir(p), recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 로그인 창이 아직 쥐고 있다 — 다음 시작 때 정리된다(PruneOrphanDirs).
+        }
+    }
+
+    // 읽는 쪽(claude)이 반쯤 적힌 파일을 보지 않게 옆에 적은 뒤 바꿔치기한다.
+    private static void ReplaceFile(string source, string destination)
+    {
+        string temp = destination + ".new";
+        File.Copy(source, temp, overwrite: true);
+        File.Move(temp, destination, overwrite: true);
+    }
+
     /// <summary>대상 프로필을 ~/.claude 활성 계정으로 전환한다.</summary>
     public void SwitchTo(Profile target)
     {
@@ -368,6 +460,7 @@ public sealed class ProfileStore
     {
         int index = Data.Profiles.IndexOf(p);
         string? archived = null;
+        DiscardRelogin(p);
 
         // 기본 계정이던 API 키 계정을 지우면 ~/.claude 에 얹어 둔 키도 걷어 낸다 — 목록에서 사라진 계정의 키로
         // 터미널의 claude 가 계속 도는 일이 없게(되돌리면 다시 얹는다). 폴더를 옮기기 전에 읽어 둔다.

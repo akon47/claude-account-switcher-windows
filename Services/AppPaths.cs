@@ -39,6 +39,9 @@ public static class AppPaths
     /// <summary>앱 안 탭마다 claude 가 상태(모델·한도)를 적어 주는 파일을 두는 곳. 탭이 닫히면 지우고, 앱을 켤 때 주인 없는 것을 비운다.</summary>
     public static string TerminalStatusDir => Path.Combine(AppDataDir, "terminal", "status");
 
+    /// <summary>탭에 붙여넣은 클립보드의 그림을 파일로 적어 두는 곳(하루 지나면 치운다).</summary>
+    public static string PastedImagesDir => Path.Combine(AppDataDir, "terminal", "pasted");
+
     /// <summary>호스트가 쥐고 있는(앱이 꺼져도 도는) 탭을 적어 두는 곳. 앱을 켜면 여기를 보고 다시 붙는다.</summary>
     public static string TerminalRecordsDir => Path.Combine(AppDataDir, "terminal", "hosts");
 

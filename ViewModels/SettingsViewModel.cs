@@ -51,9 +51,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>보관 기간을 바꾼 결과 한 줄("모든 계정에 적용했어요"). 비어 있으면 화면에 나오지 않는다.</summary>
     [ObservableProperty] private string _retentionStatus = "";
 
-    public SettingsViewModel(ProfileStore store, UpdateCoordinator updates, IDialogService dialogs, ClaudeCliService cli, LaunchService launch)
+    private readonly Services.Terminal.TerminalService _terminals;
+
+    public SettingsViewModel(ProfileStore store, UpdateCoordinator updates, IDialogService dialogs, ClaudeCliService cli, LaunchService launch,
+        Services.Terminal.TerminalService terminals)
     {
         _store = store;
+        _terminals = terminals;
         _launch = launch;
         _updates = updates;
         _dialogs = dialogs;
@@ -157,6 +161,18 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     /// <summary>앱 안 탭에서 Claude 가 일을 마치거나 확인을 기다릴 때 알릴지.</summary>
+    public bool KeepAwakeWhileWorking
+    {
+        get => _store.Data.KeepAwakeWhileWorking;
+        set
+        {
+            _store.Data.KeepAwakeWhileWorking = value;
+            _store.Save();
+            _terminals.KeepAwakeWhileWorking = value;
+            OnPropertyChanged();
+        }
+    }
+
     public bool TerminalNotifications
     {
         get => _store.Data.TerminalNotifications;
@@ -313,6 +329,21 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>지금 업데이트 확인: 업데이트 창이 확인부터 적용까지 이어 간다.</summary>
     [RelayCommand]
     private void CheckUpdates() => _updates.Open();
+
+    /// <summary>[진단 정보 복사] 버튼의 글자. 복사한 직후 잠깐 "복사했어요"로 바뀐다.</summary>
+    [ObservableProperty] private string _diagnosticsText = LocalizationManager.Instance["SetCopyDiagnostics"];
+
+    /// <summary>문제를 알릴 때 붙여 넣을 정보(버전·환경·설정)를 클립보드에 담는다. 이메일·키·폴더 이름은 들어가지 않는다.</summary>
+    [RelayCommand]
+    private async Task CopyDiagnostics()
+    {
+        string text = Diagnostics.Build(_store.Data, UpdateService.CurrentVersion.ToString(3), Cli.Version, Cli.Path, Cli.HasGitBash,
+            _terminals.Sessions.Count, Services.Terminal.TerminalHostLocator.Resolve() is not null);
+        if (!ClipboardHelper.TrySetText(text)) return;
+        DiagnosticsText = L["SetCopied"];
+        await Task.Delay(1800);
+        DiagnosticsText = L["SetCopyDiagnostics"];
+    }
 
     [RelayCommand]
     private static void OpenDataFolder()

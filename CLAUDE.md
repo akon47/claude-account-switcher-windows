@@ -79,7 +79,7 @@
   **인스톨러·언인스톨러에서 앱을 끝낼 때 `taskkill /T` 금지(0.15.1 수정)**: 앱이 띄운 새 창(PowerShell·cmd → claude)은 앱의 자식
   프로세스라, 트리째 끝내면 업데이트·제거할 때마다 사용자가 열어 둔 claude 대화가 전부 꺼졌다(0.15.0 까지 실제로 그랬고,
   0.15.1 시험 중에도 이 세션이 그렇게 꺼졌다). `taskkill /F /IM <exe>` 로 앱만 끝낸다 — 자식 창은 부모가 죽어도 살아 있다.
-- **버전**: csproj `<Version>`(현재 0.19.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.20.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -133,7 +133,7 @@
     (`PaneSplit`, 비율 15~85%). `TerminalWorkspace` 가 대화 창 하나와 떼어 낸 창들을 갖고 탭을 옮긴다. 탭을 끌어서: 탭 줄 = 그 자리에
     끼우기, 칸의 가장자리 20% = 그쪽으로 나누기, 가운데 = 그 칸으로 옮기기, 창 밖 = 새 창으로 떼기(`Controls/TabDrag.cs`).
     같은 일을 탭 우클릭 메뉴와 단축키로도 한다(끌기에만 기대지 않는다): Ctrl+Shift+D 오른쪽에 새 탭 · Alt+Shift+D 아래에 새 탭 ·
-    F6/Shift+F6 다음·이전 칸 · Ctrl+Tab · Ctrl+Shift+T(같은 곳 새 탭) · Ctrl+Shift+W · Ctrl+=/−/0 · Ctrl+휠(글자 크기).
+    F6/Shift+F6 다음·이전 칸 · Ctrl+Tab · Ctrl+Shift+T(같은 곳 새 탭) · Ctrl+Shift+W · Ctrl+Shift+Z(닫은 탭 다시 열기) · Ctrl+=/−/0 · Ctrl+휠(글자 크기).
     칸이 비면 접히고, 떼어 낸 창이 비면 닫히고, 떼어 낸 창을 X 로 닫으면 그 탭들은 대화 창으로 돌아간다(대화는 끝나지 않는다).
     탭의 화면(`TerminalView`)은 탭마다 하나뿐이고 칸·창을 옮길 때 그대로 옮겨 온다(`TerminalViewHost`) — 내용·스크롤이 유지된다.
   - **앱이 꺼져도 대화는 계속(터미널 호스트)**: 탭의 가상 콘솔은 앱이 아니라 **호스트 프로세스**(`TerminalHost\` — NativeAOT 2.3MB exe,
@@ -156,6 +156,16 @@
   - **탭의 상태 · 알림**: 점 = 쉬는 중(회색)/일하는 중(하늘색 깜빡임)/확인 필요(주황)/안 보는 사이 끝남(초록)/끝난 탭(빨강).
     claude 가 창 제목 앞에 두는 글리프로 읽는다(✳ = 쉬는 중, 돌아가는 글리프 = 일하는 중). 일하다 멈추면 — 그 탭을 보고 있지 않을 때 —
     트레이 알림("Claude가 기다리고 있어요", 누르면 그 탭). 설정 "Claude가 멈추면 알림"(`AppData.TerminalNotifications`, 기본 켜짐).
+    **"확인 필요"는 훅으로 가린다**(`Services/AttentionHooks.cs`): 제목으로는 일을 마친 것과 권한을 물으며 멈춘 것을 가릴 수 없어서,
+    계정 폴더 `settings.json` 의 `hooks` 에 `PermissionRequest` · `PreToolUse`(AskUserQuestion 만) · `Elicitation` 을 건다. 훅(`cas-hook.ps1`)은
+    탭의 사건 파일(`<상태 파일>.events`)에 "훅 이름 탭 도구 이름" 한 줄을 적을 뿐 아무것도 출력하지 않고, 이 앱의 탭이 아니면(`CAS_STATUS_FILE`
+    없음) 곧바로 끝난다. 1초 틱이 그 파일을 읽어 `TerminalSession.ReportWaiting` → 주황 점 + "권한 확인을 기다리고 있어요"/"질문에 답을
+    기다리고 있어요". 사용자가 그 탭에서 키·클릭·붙여넣기를 하거나 claude 가 다시 일하기 시작하면 푼다. 훅이 걸린 탭이 일하다 멈췄는데
+    기다린다는 소식이 없으면 "작업이 끝났어요"라고 알린다(그래서 멈춘 뒤 1.5초 기다렸다 알린다). 사용자의 훅은 건드리지 않는다 — 우리
+    스크립트 이름이 든 항목만 넣고 뺀다. "일하는 중"에 부르는 훅(도구를 쓸 때마다)은 걸지 않는다(훅 하나가 PowerShell 을 한 번 띄운다).
+    Claude Code 2.1.63 이상에만 걸고, 탭을 쓰지 않으면 걷어 낸다(`LaunchService.EnsureAttentionHooks`).
+    **절전 막기**: 설정 "Claude가 일하는 동안 PC 절전 막기"(`AppData.KeepAwakeWhileWorking`, 기본 꺼짐) — 일하는 탭이 있는 동안만
+    `SetThreadExecutionState`(화면은 꺼진다)를 걸고 틱에서 푼다(`TerminalService.UpdateKeepAwake`, 걸고 푸는 일은 같은 스레드에서).
     탭 글자 = 계정 · 폴더(· claude 가 정한 대화 주제). 셸이 종료 코드 0 으로 끝나면 탭도 닫고, 로그인 탭은 로그인이 끝나면 닫는다.
   - **창을 닫아도 대화는 계속**(숨기기만 한다, 처음 한 번 트레이 알림). 다시 여는 곳: 트레이 "대화 창 열기 (N)", 관리 창 머리줄 [대화 창 N].
   - **탐색기 메뉴**: `--launch` 실행은 띄우고 곧 끝나서 탭을 품지 못한다 → `Services/LaunchRelay`(이름 있는 파이프, 같은 사용자만)로
@@ -247,6 +257,7 @@ Services/Terminal/         앱 안 탭. PseudoConsole(ConPTY + 프로세스) · 
                           TerminalLinks(주소 찾기·열기) · TerminalAppearance(글자 크기)
 TerminalHost/              별도 프로젝트(NativeAOT exe): 탭 하나의 가상 콘솔을 쥐고 앱 밖에서 돈다. Program(파이프 서버·수명) · OutputHistory(지난 출력 +
                           터미널 모드 추적 → 다시 붙을 때 되살리기). PseudoConsole·NativeMethods·HostProtocol 을 앱과 함께 컴파일. 루트 csproj 는 이 폴더를 뺀다
+Services/AttentionHooks.cs 탭이 "답을 기다린다"를 알 수 있게 계정 폴더에 거는 Claude Code 훅(스크립트 + settings.json 의 hooks, 사용자 훅 보존)
 Services/LaunchRelay.cs    탐색기 메뉴 실행(--launch) → 트레이의 앱으로 "탭으로 열어 달라" 넘기기(이름 있는 파이프)
 Services/ClaudeCli.cs      claude 찾기(Locate)·버전(GetVersionAsync)·창 없는 실행(RunAsync/StartInfo)·사용자 PATH 추가(EnsureOnUserPath,
                           WM_SETTINGCHANGE)·Git Bash/winget 찾기. SimulateMissing 은 --screenshot --no-cli 전용
@@ -257,7 +268,8 @@ Services/UpdateCoordinator.cs  업데이트 상태(Available/IsNoticeVisible/IsB
                           창의 단계는 ViewModels/UpdateWindowViewModel, 속도·남은 시간은 Services/DownloadRateEstimator(Aurora 와 같은 계산).
 Services/SingleInstance.cs 뮤텍스 + 이름 있는 이벤트. 두 번째 인스턴스는 첫 인스턴스에 "창 보여라" 신호만 보내고 종료.
 Services/UsageFormatter.cs 사용량 → 문자열(목록/트레이 "73%" 또는 "주간 85%", 리셋 카운트다운, 상세 툴팁). 목록·트레이가 공유.
-Services/ClipboardHelper.cs 클립보드 쓰기(잠김 재시도).
+Services/ClipboardHelper.cs 클립보드 쓰기(잠김 재시도) + 클립보드의 그림을 PNG 파일로 적기(탭에 붙여넣을 때).
+Services/Diagnostics.cs    설정 > 정보의 [진단 정보 복사] 글(버전·환경·설정 — 누구인지 알 수 있는 것은 넣지 않는다)
 Services/Launcher.cs        CLAUDE_CONFIG_DIR 격리로 PowerShell/cmd + claude 를 띄우는 명령을 만든다(PrepareInProfile/PrepareLogin →
                           ShellCommand) + 새 창으로 실행(Start). 앱 안 탭은 같은 ShellCommand 를 가상 콘솔에 올린다.
                           (셸·스킵권한·관리자권한 선택).
@@ -419,7 +431,15 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
 - **세션 사용량 표시(UsageService)**: oauth/usage 의 `five_hour`(5시간) + `seven_day`(주간) 파싱. 평소엔 5시간
   잔여%+리셋 카운트다운 표시. **주간 소진 시(seven_day 잔여 0) 0%로 표시하고 카운트다운을 주간 리셋까지로 전환**
   (SessionUsage.DisplayPercent/DisplayResetsAt). 주간 소진이어도 keep-alive 5시간 판정엔 원본 five_hour resets_at 사용.
-- **다시 로그인(재로그인)**: 하단 버튼 바 "다시 로그인". 구독/플랜이 바뀌면 재로그인해야 새 값이 읽히는데,
+- **다시 로그인은 임시 폴더에서(0.20.0)**: 로그인이 있는 계정의 "다시 로그인"은 계정 폴더 옆의 임시 폴더(`profiles\<id>.relogin`)에서
+  `claude auth login` 을 치르고, 자격증명과 계정 정보가 다 적힌 뒤에만 옮겨 넣는다(`ProfileStore.BeginRelogin` → `FinishedRelogin` →
+  `CommitRelogin`, 옮기는 일은 `MainViewModel.FinishStagedLogins` — 파일 감시가 부르고, 앱이 꺼진 사이 끝난 로그인도 다음에 마무리된다).
+  예전에는 로그인을 먼저 지워서 브라우저를 닫거나 실패하면 멀쩡하던 계정이 "로그인하기"로 남았다. 이제 잃는 것이 없으므로 **묻지 않고
+  바로 연다**. 다른 이메일로 로그인했으면 바꿀지 묻고(그대로 두면 임시 폴더만 버린다), 기본 계정이면 `~/.claude` 도 새 로그인으로 맞춘다
+  (안 그러면 다른 계정으로 바꿀 때 `~/.claude` 의 옛 로그인이 계정 폴더로 되돌려 저장돼 새 로그인을 덮는다). 계정 폴더의 온보딩·폴더 신뢰는
+  그대로 두고 `oauthAccount` 만 바꾼다. 끝내지 않은 임시 폴더는 하루 뒤 시작할 때 치운다(`PruneOrphanDirs`). `--screenshot` 은 옮기지 않는다.
+  로그인이 없는 계정("로그인하기")은 잃을 것이 없어 아래의 예전 길로 계정 폴더에서 바로 로그인한다.
+- **다시 로그인(재로그인) — 로그인이 없는 계정의 길**: 하단 버튼 바 "다시 로그인". 구독/플랜이 바뀌면 재로그인해야 새 값이 읽히는데,
   삭제 후 재추가 대신 **프로필을 유지한 채 재로그인**한다. `ProfileStore.PrepareRelogin` 가 프로필 폴더의
   `.credentials.json` 을 백업 후 삭제하고 **`.claude.json` 의 `oauthAccount` 도 제거**(온보딩/폴더 신뢰 상태는 보존)
   → `Launcher.LaunchLogin` 이 격리(`CLAUDE_CONFIG_DIR`)로 **`claude auth login`** 을 띄워 로그인 화면이 곧바로 열린다.
@@ -474,6 +494,28 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   **.NET 10** · **단일 exe → 폴더 배포**(설치 파일 약 45MB) · `--sandbox`(끝까지 가는 시험용 실행) · `--screenshot --page terminal` ·
   시험 65개(터미널 33개 · 업데이트 서명 14개: 출력 훑기·주소 찾기·상태 JSON·가상 콘솔 실제 실행·상태줄 스크립트·배치·호스트를 실제로 띄워 붙었다 떨어지기).
 
+- **0.20.0**(2026-12-22): 다른 통합 터미널을 다시 조사해 추린 것들. 위 "탭의 상태 · 알림"·"다시 로그인은 임시 폴더에서" 참조.
+  ① 훅으로 "확인 필요" 구분(권한 확인·질문 / 끝남) ② 다시 로그인을 임시 폴더에서(끝났을 때만 바꿔 넣기, 확인 창 없음)
+  ③ 닫은 탭 다시 열기(Ctrl+Shift+Z · [+] 메뉴 — 대화가 있던 탭 10개까지 기억했다 같은 계정·폴더에서 `--resume`, `TerminalWorkspace.TakeClosed`)
+  ④ Claude 가 일하는 동안 PC 절전 막기(설정, 기본 꺼짐)
+  ⑤ **파일 끌어다 놓기**: 탭에 파일·폴더를 놓으면 경로가 입력 자리에 들어간다(빈칸이 있으면 따옴표, `TerminalSession.PasteFiles`). 터미널은
+  자식 창이라 창이 직접 받는 옛 방식(`DragAcceptFiles` + `WM_DROPFILES`)과 WPF 의 끌어다 놓기(가장자리) 두 길을 다 받는다.
+  ⑥ **클립보드의 그림 붙여넣기**(사용자가 겪음 — 캡처한 그림은 안 붙고 파일을 복사한 것만 됐다): Ctrl+V·우클릭 때 글이 없고 그림만 있으면
+  `terminal\pasted\` 에 PNG 로 적어 그 경로를 넣는다(`ClipboardHelper.TrySaveImage`, 하루 지난 것은 치운다). claude 는 붙여넣어진 그림 경로를
+  첨부(`[Image #1]`)로 읽는다(2.1.355 화면으로 확인). 클립보드의 "PNG" 를 먼저 쓰고, 없으면 비트맵의 알파를 떼어 적는다 — 클립보드 비트맵은
+  알파 자리가 0 으로 와서 그대로 적으면 통째로 투명해진다. 글이 있으면 글이 먼저다. 복사한 파일은 예전처럼 claude 가 스스로 읽게 둔다.
+  ⑦ **탭 이름 바꾸기**(F2 · 탭 메뉴): `TerminalSession.CustomName` 이 폴더·주제 자리에 보이고, 호스트가 쥔 탭은 기록(`TerminalRecord.Name`)에
+  적혀 앱을 다시 켜도 남는다. 원래 이름을 그대로 두고 확인하면 자동으로 돌아간다.
+  ⑧ **답을 기다리는 탭 모아 보기**: 트레이 메뉴에 "답을 기다려요: 계정 · 탭"(누르면 그 탭) + 툴팁에 개수 + 뒤에 있는 창의 작업 표시줄 단추
+  깜빡임(`FlashWindowEx`). ⑨ **한도를 다 쓰면 알림**(`TerminalService.LimitReached`, 한도가 풀릴 때까지 탭마다 한 번 — 누르면 그 탭, 상태 막대에
+  [다른 계정으로 이어하기]). ⑩ **진단 정보 복사**(설정 > 정보, `Services/Diagnostics.cs` — 버전·환경·설정만, 이메일·계정 이름·키·폴더는 넣지
+  않고 경로의 사용자 폴더는 %USERPROFILE% 로).
+  시험 74개. 진짜 claude 로 확인: 권한 확인·질문·답한 뒤 풀림 · 절전 요청이 일하는 동안만 걸림 · 놓은 그림 경로가 첨부로 읽힘.
+  `--screenshot --page terminal --dropfiles "a;b"` 는 WM_DROPFILES 를 만들어 터미널 창에 보낸다.
+  **사람 손으로 안 해 본 것**: 실제 브라우저 로그인으로 임시 폴더 로그인이 옮겨지는 것(폴더 모양은 새 계정 추가와 같다) · 닫은 탭을 단축키로
+  다시 여는 것 · 탐색기에서 실제로 끌어다 놓기(메시지를 받은 뒤의 길만 확인) · 실제 클립보드 그림으로 Ctrl+V(저장하는 부분만 시험) ·
+  알림 풍선의 문구와 작업 표시줄 깜빡임 · 트레이의 "답을 기다려요" 줄.
+
 ## 남은 일 / 다음 후보
 
 - **앱 안 탭에서 아직 사람 손으로 안 해 본 것(자동으로는 확인 못 함)**: ① **한글 입력기(IME)** — 실제 키 입력(SendInput)으로
@@ -487,10 +529,9 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   파일로 업데이트했을 때 탭이 이어지는 것(게시본을 `--sandbox` 로 띄워 "강제 종료 → 다시 켜기 → 탭·배치·화면 복원"은 확인했다).
   문제가 있으면 설정에서 끄면 예전 방식 그대로다.
 - **앱 안 탭 다음 단계**: ① 탭이 아주 많아 가장 작은 폭으로도 다 안 들어갈 때 넘겨 보기(지금은 줄어들다가 넘치면 잘린다 — Ctrl+Tab 으로는 간다). ② 떼어 낸 창의 제목 표시줄을 끌어
-  탭 줄에 다시 붙이기(Simple Remote Desktop 의 방식) — 지금은 탭을 끌거나 창을 닫아서 되돌린다. ③ 닫은 탭 다시 열기(`--resume`).
-  ④ 터미널 안 검색 · 색 테마 고르기. ⑤ claude 의 상태 프로토콜(OSC 7501)로 "확인 필요"를 가려 알리기 — 받는 코드는 들어 있지만
-  지금 Windows 의 가상 콘솔에서는 성립하지 않는다(아래 함정). 가상 콘솔(conpty.dll + OpenConsole.exe)을 앱에 함께 넣으면 된다.
-  ⑥ 떼어 낸 창의 자리 기억.
+  탭 줄에 다시 붙이기(Simple Remote Desktop 의 방식) — 지금은 탭을 끌거나 창을 닫아서 되돌린다. ③ 터미널 안 검색 · 색 테마 고르기. ④ 떼어 낸 창의 자리 기억.
+  ⑤ 답을 기다리는 탭만 모아 보기 · 앱에서 [허용]/[거절]로 답하기(훅이 결정을 돌려주면 된다 — 지금 훅은 알리기만 한다).
+  ⑥ 한도를 다 쓰면 다음 계정으로 자동 이어하기 · 한도가 풀리면 멈춘 대화 자동으로 잇기(다른 통합 터미널을 조사해 추린 후보, 2026-12-22).
 - **Windows 11 새 우클릭 메뉴에서 아직 안 해 본 것(0.13.0)**: ① 사람이 직접 하는 제거(조용하지 않은 제거)에서 certutil 로 인증서를
   지우는 UAC 단계, ② UAC 창이 실제로 뜨는 PC 에서의 옵션 켜기(개발 PC 는 "확인 없이 승격" 정책이라 창이 안 떴다),
   ③ KB5127936 이후 빌드의 새 메뉴 화면("앱 확장" 하위 메뉴로 묶이는 모습) — 개발 PC 는 26200.9457 이라 그 전 화면만 봤다.
@@ -596,6 +637,14 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
     붙여, DA1 의 답보다 먼저 온 답만 인정한다. 그런데 Windows 에 든 가상 콘솔은 DA1 에는 터미널을 거치지 않고 스스로 바로 답한다
     (우리 쪽에는 DA1 이 오지도 않는다) → 우리 답은 늘 늦다. 그래서 상태는 창 제목의 글리프로 읽는다(✳ 쉬는 중 / ◐◑… 일하는 중).
     답하는 코드와 보고를 읽는 코드는 남겨 두었다 — DA1 까지 터미널로 넘겨주는 가상 콘솔을 만나면 저절로 쓰인다.
+    "확인 필요"는 그래서 훅으로 가린다(위 "탭의 상태 · 알림").
+  - **훅에서 확인한 것(2.1.355, 가짜 서버로 claude 가 실제로 묻게 해서)**: 질문 도구(AskUserQuestion)는 `PreToolUse` 뒤에
+    `PermissionRequest` 도 부른다 — 뒤의 것을 "권한 확인"으로 읽으면 질문이 권한으로 보인다(도구 이름으로 가린다). 권한 확인 창이 떠 있는
+    동안 창 제목은 "쉬는 중"(✳)이다 → "다시 일하기 시작하면 답한 것"으로 풀 수 있다. `--type` 은 키 경로를 지나지 않으므로 화면 확인에서
+    답한 뒤의 상태는 이 길(제목)로 풀린다. **시험하는 법**: 가짜 API 키 계정의 주소를 로컬 서버로 두고, 서버가 마지막 **user** 메시지의
+    글에 따라 `tool_use`(Bash·AskUserQuestion)를 SSE 로 돌려준다 — 마지막 메시지는 role 이 system 일 수 있고, 계정 설정에
+    `permissions.defaultMode: "default"` 를 두지 않으면 묻지 않고 실행한다(auto mode). 한글 Windows 에서 파이썬 서버가 요청 글을 파일에
+    적으면 cp949 오류로 응답이 끊긴다(스트림이 빈 채 끝나 claude 가 비스트리밍으로 다시 묻는다). 결과는 `<png>.state.txt` 로 본다.
   - **호스트는 앱과 운명을 같이하면 안 된다**: 설치 폴더 밖에서 띄우고(복사), 핸들을 물려주지 않고, 작업 개체에서 빼서 띄우고
     (`CREATE_BREAKAWAY_FROM_JOB`, 안 되면 그냥), 이름으로 끝내는 대상(`taskkill /IM 앱.exe`)에 들지 않게 exe 이름을 달리한다.
     호스트는 새 프로세스 그룹이 아니어도 `SetConsoleCtrlHandler(NULL, FALSE)` 를 불러 둔다 — "Ctrl+C 무시"가 물려지면 claude 에서 ^C 가
@@ -615,6 +664,9 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
     마우스 이동을 한 번 더 일으켜 끌기 시작이 겹쳐 불리면, 표시 창이 두 벌 뜨고 한 벌은 닫히지 않는다. "끄는 중"을 붙잡기 전에 적고,
     끝날 때는 변수에 든 것만이 아니라 띄운 표시 창을 모두 닫는다(`OverlayWindow.CloseAll`). 단추를 뗀 소식이 안 올 때를 대비해
     끄는 동안 마우스 단추도 직접 지켜본다(`StartWatching`).
+  - **놓아도 제자리인 곳에는 놓을 자리 표시를 그리지 않는다**(0.20.0, 사용자 지적): 자기 탭의 앞·뒤(같은 칸의 자기 자리와 바로 다음 자리)는
+    순서가 바뀌지 않는데 파란 선이 자기 탭의 왼쪽·오른쪽을 오가서 옮겨지는 것처럼 보였다. `Resolve` 가 그 자리에서는 null 을 돌려준다
+    (`--drop` 으로 확인: 자기 탭의 양쪽 반·다음 탭의 왼쪽 반은 nothing, 다음 탭의 오른쪽 반은 moved).
   - **탭 끌기는 OLE 끌어놓기를 쓰지 않는다**: 터미널은 자식 창이라 그 위에서는 WPF 가 마우스를 받지 못하고, 놓을 자리 표시도 WPF 장식으로는
     터미널 위에 그릴 수 없다. 마우스를 붙잡아 `GetCursorPos`/`WindowFromPoint` 로 직접 보고, 표시는 클릭이 통과하는 투명 창으로 그린다.
   - **작은 아이콘은 글꼴 글리프로 그리지 않는다**: 아이콘 글꼴의 + 를 11px 로 쓰니 가로 획은 1px 또렷, 세로 획은 2px 에 번져 굵기가 달라
@@ -635,7 +687,7 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   cmd 를 돌린다. `--tabs <n>` 탭 여러 개, `--split right|down|grid|detach` 배치, `--drop "탭:x,y;탭:out"`(탭을 창 안의 그 자리·창 밖에
   끌어다 놓은 것처럼 — 결과는 `<png>.drop.txt`), `--wait <ms>` 기다림,
   `--type "<글>"`(`\r` Enter, `\e` Esc, `\p` 잠깐 쉼) 입력. 이 실행은 호스트를 쓰지 않는다(찍고 끝나므로 남기지 않는다). 터미널은 DirectX 자식 창이라
-  WPF 렌더에 안 잡혀 **PrintWindow** 로 찍고, 화면의 글자를 `<png>.screen.txt` 로도 남긴다(픽셀을 안 봐도 확인된다).
+  WPF 렌더에 안 잡혀 **PrintWindow** 로 찍고, 화면의 글자를 `<png>.screen.txt` 로, 탭의 상태(일하는 중·확인 필요·무엇을 기다리는지·절전 막기)를 `<png>.state.txt` 로도 남긴다(픽셀을 안 봐도 확인된다).
   `--home <폴더> --data <폴더>` 는 사용자 홈·앱 데이터 폴더를 꾸며 놓은 폴더로 돌린다(`AppPaths.HomeOverride/DataOverride`) —
   실제 계정을 건드리지 않고 API 키 계정 같은 화면을 볼 수 있다(`--row <n>` = rowmenu 가 열 행, `--edit` = apikey 수정 화면).
   같은 두 속성을 켠 콘솔 하니스로 추가·전환·수정·삭제·되돌리기가 파일에 맞게 반영되는지도 확인했다.

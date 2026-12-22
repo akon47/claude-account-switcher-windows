@@ -50,6 +50,13 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     private readonly TerminalOutputScanner _scanner = new();
     private readonly StringBuilder _pending = new();
     private readonly Lock _pendingLock = new();
+
+    /// <summary>일하다 멈춘 뒤 이만큼 기다렸다 알린다(훅의 "기다린다" 소식이 올 틈).</summary>
+    private static readonly TimeSpan IdleNotifyDelay = TimeSpan.FromSeconds(1.5);
+
+    private DateTime? _idleNotifyAt;
+    private ProgramStatus? _reported;
+    private bool _waiting;
     private bool _flushQueued;
     private ITerminalProcess? _pty;
     private bool _repaintAfterAttach;
@@ -94,7 +101,20 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     /// (같은 폴더로 연 탭 여럿을 구분한다). 로그인 탭은 "로그인".
     /// </summary>
     public string TabDetail => Kind == TerminalKind.Login ? LocalizationManager.Instance["TermLoginTab"]
-        : Topic is { } topic ? $"{FolderName} · {topic}" : FolderName;
+        : CustomName ?? AutoDetail;
+
+    /// <summary>이름을 붙이지 않았을 때 보이는 글(폴더 · 주제).</summary>
+    public string AutoDetail => Topic is { } topic ? $"{FolderName} · {topic}" : FolderName;
+
+    /// <summary>
+    /// 사용자가 붙인 탭 이름("이름 바꾸기"). 있으면 폴더·주제 대신 이 이름이 보인다(주제는 툴팁에 남는다). 호스트가 쥔 탭이면
+    /// 기록에 함께 적어 앱을 다시 켜도 남는다.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TabDetail))]
+    private string? _customName;
+
+    partial void OnCustomNameChanged(string? value) => TerminalRecord.Rename(Id, value);
 
     /// <summary>탭 툴팁: 대화 주제 · 계정 · 작업 폴더.</summary>
     public string TabTip => string.Join('\n', new[] { Topic, Profile.Identity, Kind == TerminalKind.Login ? null : WorkingDirectory }
@@ -156,11 +176,41 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     /// </summary>
     public event Action<TerminalSession, ProgramStatus?>? AttentionRequested;
 
+    /// <summary>
+    /// 이 탭의 claude 에 "답을 기다린다"를 알려 주는 훅이 걸려 있는지(<see cref="AttentionHooks"/>). 걸려 있으면 일하다 멈췄는데 기다린다는
+    /// 소식이 없을 때 "끝났다"고 말할 수 있다 — 없으면 끝났는지 확인이 필요한지 모른다.
+    /// </summary>
+    public bool HasAttentionHooks { get; init; }
+
+    /// <summary>
+    /// 훅이 알려 왔다: claude 가 권한 확인이나 질문의 답을 기다린다. 사용자가 이 탭에서 무엇이든 하면(키·클릭·붙여넣기 —
+    /// <see cref="NoteUserAction"/>) 답한 것으로 보고 푼다. 그 뒤는 다시 창 제목으로 읽는다.
+    /// </summary>
+    public void ReportWaiting(ProgramStatus status)
+    {
+        if (IsExited || _disposed) return;
+        _idleNotifyAt = null; // "멈췄어요"보다 이쪽이 정확하다
+        _waiting = true;
+        Program = status;
+    }
+
+    /// <summary>사용자가 이 탭에 무엇을 했다(키를 눌렀다 · 눌렀다 · 붙여넣었다).</summary>
+    public void NoteUserAction()
+    {
+        if (!_waiting) return;
+        _waiting = false;
+        Program = null;
+    }
+
     // 창 제목의 글리프로 읽은 상태. 일하다 쉬게 되면 "끝났거나 확인이 필요하다"는 뜻이다 — 제목만으로는 둘을 가를 수 없어
     // 알림은 "Claude 가 기다리고 있어요"로 뭉뚱그린다. 프로그램이 상태를 직접 알려 주면(Program) 그쪽을 따른다.
     private void OnTitleState(bool? working)
     {
-        if (working is not { } busy || Program is not null) return;
+        if (working is not { } busy) return;
+        // 물음이 떠 있는 동안 claude 의 제목은 "쉬는 중"이다(2.1.355 에서 확인) — 다시 일하기 시작했으면 답한 것이다
+        // (이 탭의 키·클릭이 아닌 길로 답했을 때를 위한 것).
+        if (_waiting && busy) NoteUserAction();
+        if (Program is not null) return;
         _titleDriven = true;
         if (busy)
         {
@@ -169,12 +219,10 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         else if (IsBusy && _busySince is { } since)
         {
             _busySince = null;
-            if (DateTime.Now - since >= MinWorkToNotify)
-            {
-                if (!IsActive) HasUnread = true;
-                AttentionRequested?.Invoke(this, null);
-            }
+            // 바로 알리지 않는다: 권한을 물으며 멈춘 것이라면 훅의 소식(ReportWaiting)이 곧 온다 — 그쪽이 더 정확한 알림이다.
+            if (DateTime.Now - since >= MinWorkToNotify) _idleNotifyAt = DateTime.Now + IdleNotifyDelay;
         }
+        if (busy) _idleNotifyAt = null;
         IsBusy = busy;
     }
 
@@ -335,6 +383,16 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     /// <summary>한 번씩 불러 "일하는 중"·"끝났어요" 표시를 맞춘다(탭 서비스의 타이머).</summary>
     public void Tick(DateTime now)
     {
+        if (_idleNotifyAt is { } due && now >= due)
+        {
+            _idleNotifyAt = null;
+            if (Program is null && !IsBusy && !IsExited)
+            {
+                if (!IsActive) HasUnread = true;
+                // 훅이 걸려 있는데 "기다린다"는 소식이 없었다 = 일을 마쳤다. 훅이 없으면 끝났는지 확인이 필요한지 모른다.
+                AttentionRequested?.Invoke(this, HasAttentionHooks ? new ProgramStatus(ProgramState.Done, null, null) : null);
+            }
+        }
         if (Program is not null || _titleDriven) return; // 프로그램이 상태를 알려 준다(직접 또는 창 제목으로) — 어림할 필요가 없다
         bool busy = !IsExited && now - _lastOutput < BusyWindow;
         if (busy)
@@ -394,7 +452,13 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         }
         // claude 가 "상태를 알려 줄까?" 하고 물으면 그렇다고 답한다 — 그 뒤로 일하는 중·확인 필요·끝남을 알려 온다.
         if (_scanner.TakeStatusQuery()) _pty?.Write(Encoding.UTF8.GetBytes(TerminalOutputScanner.StatusQueryReply));
-        if (!Equals(_scanner.Status, Program)) Program = _scanner.Status;
+        // 프로그램이 스스로 알려 온 상태(OSC 7501)가 바뀌었을 때만 따른다 — 훅이 알려 온 "기다림"을 여기서 덮지 않는다.
+        if (!Equals(_scanner.Status, _reported))
+        {
+            _reported = _scanner.Status;
+            _waiting = false;
+            Program = _reported;
+        }
     }
 
     private void OnExited(int exitCode) => _dispatcher.BeginInvoke(() =>
@@ -458,6 +522,20 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     }
 
     /// <summary>클립보드 글을 붙여넣는다. 프로그램이 묶음 붙여넣기를 켜 두었으면 표식으로 감싼다(여러 줄이 한 번에 실행되지 않게).</summary>
+    /// <summary>
+    /// 끌어다 놓은 파일·폴더의 경로를 입력 자리에 넣는다(터미널에 파일을 놓았을 때처럼). claude 는 그림 파일의 경로가 붙여넣어지면
+    /// 그 그림을 첨부로 읽는다.
+    /// </summary>
+    public void PasteFiles(IEnumerable<string> paths)
+    {
+        if (FormatPaths(paths) is { Length: > 0 } text) Paste(text);
+    }
+
+    /// <summary>경로들을 한 줄로: 빈칸이 든 경로는 따옴표로 감싸고, 사이와 끝에 빈칸을 둔다(이어서 글을 칠 수 있게).</summary>
+    public static string FormatPaths(IEnumerable<string> paths) =>
+        string.Concat(paths.Where(p => p.Length > 0 && !p.Contains('"') && !p.Any(char.IsControl))
+            .Select(p => (p.Contains(' ') ? $"\"{p}\"" : p) + " "));
+
     public void Paste(string text)
     {
         if (text.Length == 0 || IsExited) return;
@@ -500,7 +578,12 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
 
     private void DeleteFiles()
     {
-        try { File.Delete(StatusFile); } catch { /* 남아도 다음 시작 때 정리된다 */ }
+        try
+        {
+            File.Delete(StatusFile);
+            File.Delete(AttentionHooks.EventsFile(StatusFile));
+        }
+        catch { /* 남아도 다음 시작 때 정리된다 */ }
         TerminalRecord.Delete(Id);
     }
 }

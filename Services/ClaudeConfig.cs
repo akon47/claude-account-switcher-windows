@@ -84,9 +84,11 @@ public static class ClaudeConfig
     }
 
     /// <summary>~/.claude.json 의 oauthAccount 를 주어진 JSON 객체로 교체한다(교체 전 백업).</summary>
-    public static void PatchHomeOAuthAccount(string rawOAuthAccountJson)
+    public static void PatchHomeOAuthAccount(string rawOAuthAccountJson) => PatchOAuthAccount(HomeConfigPath, rawOAuthAccountJson);
+
+    /// <summary>주어진 .claude.json 의 oauthAccount 를 주어진 JSON 객체로 교체한다(교체 전 백업). 파일이 없으면 아무것도 하지 않는다.</summary>
+    public static void PatchOAuthAccount(string path, string rawOAuthAccountJson)
     {
-        string path = HomeConfigPath;
         if (!File.Exists(path)) return;
 
         string text = File.ReadAllText(path);

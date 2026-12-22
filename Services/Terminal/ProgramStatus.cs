@@ -29,6 +29,12 @@ public enum ProgramState
 /// <param name="Message">프로그램이 덧붙인 한마디(권한을 묻는 도구 이름 등). 없으면 null.</param>
 public sealed record ProgramStatus(ProgramState State, string? Kind, string? Message)
 {
+    /// <summary>막힌 까닭: 권한 확인을 기다린다.</summary>
+    public const string Permission = "permission";
+
+    /// <summary>막힌 까닭: 사용자에게 한 질문의 답을 기다린다.</summary>
+    public const string Question = "question";
+
     /// <summary>보고 본문을 읽는다. 상태가 없거나 모르는 상태면 null(<c>state=clear</c> 는 쉬는 중으로 본다).</summary>
     public static ProgramStatus? Parse(string report)
     {

@@ -41,6 +41,9 @@ public sealed class AppData
     /// </summary>
     public bool TerminalNotifications { get; set; } = true;
 
+    /// <summary>탭에서 Claude 가 일하는 동안 PC 가 절전으로 들어가지 않게 할지(화면이 꺼지는 것은 막지 않는다). 기본은 꺼짐.</summary>
+    public bool KeepAwakeWhileWorking { get; set; }
+
     /// <summary>
     /// 대화 창의 배치(첫째 = 대화 창, 나머지 = 떼어 낸 창들). 탭이 호스트에서 계속 돌고 있을 때, 앱을 다시 켜면 이 배치대로 되돌려 놓는다.
     /// </summary>

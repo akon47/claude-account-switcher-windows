@@ -42,7 +42,11 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     {
         store.Data.OpenInApp = value;
         store.Save();
-        foreach (var p in store.Data.Profiles) StatusLineProvisioner.Ensure(p, store.Data.StatusLine, value);
+        foreach (var p in store.Data.Profiles)
+        {
+            StatusLineProvisioner.Ensure(p, store.Data.StatusLine, value);
+            EnsureAttentionHooks(p);
+        }
     }
 
     /// <summary>
@@ -60,7 +64,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     /// <summary>명령을 탭 또는 새 창으로 띄운다.</summary>
     private void Run(Profile p, ShellCommand command, TerminalKind kind, bool inApp, bool runAsAdmin)
     {
-        if (inApp) terminals.Open(p, command, kind);
+        if (inApp) terminals.Open(p, command, kind, AttentionHooks.IsInstalled(p));
         else Launcher.Start(command, runAsAdmin);
     }
 
@@ -84,10 +88,10 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     /// 이 프로필로 로그인 창(`claude auth login`)을 띄운다(새 계정 추가·다시 로그인). claude 가 없으면 설치부터 제안한다.
     /// 설치를 거절·취소하면 false.
     /// </summary>
-    public async Task<bool> LaunchLoginAsync(Profile p)
+    public async Task<bool> LaunchLoginAsync(Profile p, string? configDir = null)
     {
         if (!await cli.EnsureInstalledAsync()) return false;
-        Run(p, Launcher.PrepareLogin(p, store.Data.Shell), TerminalKind.Login, OpensInApp(null), runAsAdmin: false);
+        Run(p, Launcher.PrepareLogin(p, store.Data.Shell, configDir), TerminalKind.Login, OpensInApp(null), runAsAdmin: false);
         return true;
     }
 
@@ -220,9 +224,19 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     /// 띄우기 직전에 이 계정 폴더를 손본다. 먼저 대화 보관 기간을 맞춘다. claude 는 세션을 시작하자마자 오래된 대화를 지우므로
     /// 시작 시 한 번 맞춘 뒤 새로 만든 프로필 폴더나 claude 가 다시 쓴 설정도 이 자리에서 바로잡힌다.
     /// </summary>
+    // 탭을 쓰지 않으면 걷어 낸다. 쓰는데 claude 의 버전을 아직 모르면(켠 직후) 있는 그대로 둔다 — 깔았다 지웠다 하지 않게.
+    private void EnsureAttentionHooks(Profile p)
+    {
+        if (store.Data.OpenInApp != true) AttentionHooks.Ensure(p, enabled: false);
+        else if (cli.Version is { Length: > 0 } version) AttentionHooks.Ensure(p, AttentionHooks.Supports(version));
+    }
+
     private void PrepareConfig(Profile p)
     {
         SessionRetention.Ensure(p.ConfigDir, store.Data.SessionRetentionDays);
+
+        // 앱 안 탭: claude 가 권한 확인·질문의 답을 기다릴 때 탭이 알 수 있게 훅을 걸어 둔다(탭이 아니면 훅은 아무 일도 하지 않는다).
+        EnsureAttentionHooks(p);
 
         // API 키 계정: claude 가 "이 키를 쓸까요?"(기본 "아니요")를 되묻지 않게 승인 목록을 다시 확인한다.
         // 키를 저장할 때 이미 올려 두지만, 계정 폴더의 .claude.json 이 지워졌다 새로 생겼으면 빠져 있을 수 있다.

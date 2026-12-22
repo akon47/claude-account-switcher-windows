@@ -94,9 +94,11 @@ public partial class App : Application
         // 앱 안 탭: 트레이에 상주하는 이 프로세스만 탭을 품는다. 탭이 열리면 대화 창을 앞으로, 수가 바뀌면 트레이 메뉴를 다시.
         _terminals.Changed += RebuildMenu;
         _terminals.AttentionRequested += OnTerminalAttention;
+        _terminals.LimitReached += OnTerminalLimitReached;
         // 탭으로 열지 못하면(가상 콘솔·터미널 컨트롤이 이 PC 에서 안 될 때) 예전처럼 새 창으로 연다.
         _terminals.StartFailed += (session, _) => _services.GetRequiredService<LaunchService>().FallBackToWindow(session);
         TerminalAppearance.FontSize = _store.Data.TerminalFontSize ?? TerminalAppearance.DefaultFontSize;
+        _terminals.KeepAwakeWhileWorking = _store.Data.KeepAwakeWhileWorking;
         TerminalAppearance.Changed += () =>
         {
             _store.Data.TerminalFontSize = TerminalAppearance.FontSize;
@@ -361,6 +363,13 @@ public partial class App : Application
         _menu.Items.Add(Item(L["TrayOpen"], ShowWindow, bold: true));
         // 앱 안 탭으로 열어 둔 대화가 있으면 그 창으로 가는 길을 바로 아래에 둔다(창을 닫아도 대화는 돌고 있다).
         if (_terminals.Sessions.Count > 0) _menu.Items.Add(Item(L.Tr("TrayTerminals", _terminals.Sessions.Count), ShowTerminalWindows));
+        // 답을 기다리는 탭(권한 확인·질문)은 하나씩 따로 보여 곧바로 그 탭으로 가게 한다.
+        foreach (var waiting in _terminals.Sessions.Where(s => s.NeedsAttention).ToList())
+        {
+            MenuItem item = Item(L.Tr("TrayWaitingTab", waiting.Profile.Name, waiting.TabDetail), () => OpenTab(waiting));
+            item.SetResourceReference(Control.ForegroundProperty, "AmberBrush");
+            _menu.Items.Add(item);
+        }
         _menu.Items.Add(new Separator());
 
         // 계정 전환: 작은 머리글 + 계정들. 기본 계정은 ✓ 로 표시(눌러도 그대로), 로그인이 안 된 계정은 흐리게.
@@ -417,7 +426,7 @@ public partial class App : Application
         _menu.Items.Add(new Separator());
         _menu.Items.Add(Item(L["TrayExit"], ExitApp));
 
-        if (_tray is not null) _tray.ToolTipText = BuildTrayTooltip(active);
+        if (_tray is not null) _tray.ToolTipText = BuildTrayTooltip(active, _terminals.Sessions.Count(s => s.NeedsAttention));
 
         static MenuItem Item(string header, Action onClick, bool bold = false)
         {
@@ -476,11 +485,12 @@ public partial class App : Application
         menu.Items.Add(browse);
     }
 
-    private string BuildTrayTooltip(Profile? active)
+    private string BuildTrayTooltip(Profile? active, int waitingTabs)
     {
-        if (active is null) return $"Claude Account Switcher\n{L["TrayNoActive"]}";
+        string waiting = waitingTabs > 0 ? "\n" + L.Tr("TrayWaitingCount", waitingTabs) : "";
+        if (active is null) return $"Claude Account Switcher\n{L["TrayNoActive"]}{waiting}";
         string usage = active.LastUsage is { } u ? $"  ·  {UsageFormatter.Inline(u)}" : "";
-        string tip = $"Claude Account Switcher\n{L["TrayActivePrefix"]}{active.Name}{usage}";
+        string tip = $"Claude Account Switcher\n{L["TrayActivePrefix"]}{active.Name}{usage}{waiting}";
         return tip.Length > 127 ? tip[..127] : tip; // Shell_NotifyIcon 툴팁 상한
     }
 
@@ -636,7 +646,7 @@ public partial class App : Application
         _store.Save();
     }
 
-    private readonly Dictionary<string, DateTime> _attentionNotified = [];
+    private readonly Dictionary<string, (DateTime At, bool Blocked)> _attentionNotified = [];
 
     /// <summary>
     /// 탭의 Claude 가 일을 마쳤거나 확인을 기다린다. 그 탭을 지금 보고 있으면(그 창이 앞에 있고 쓰는 탭이면) 알릴 것이 없고,
@@ -644,25 +654,57 @@ public partial class App : Application
     /// </summary>
     private void OnTerminalAttention(TerminalSession session, ProgramStatus? status)
     {
-        if (!_store.Data.TerminalNotifications || _workspace.Find(session)?.Window is not { } vm) return;
-        if (session.IsActive && _terminalWindows.TryGetValue(vm, out var window) && window.IsActive) return;
-        if (_attentionNotified.TryGetValue(session.Id, out var last) && DateTime.Now - last < TimeSpan.FromSeconds(5)) return;
-        _attentionNotified[session.Id] = DateTime.Now;
+        if (!_store.Data.TerminalNotifications || IsWatching(session)) return;
+        // 같은 탭의 알림이 잇달아 뜨지 않게 한다. 다만 "답을 기다려요"는 방금 뜬 "끝났어요" 때문에 묻히면 안 된다.
+        bool blocked = status is { State: ProgramState.Blocked };
+        if (_attentionNotified.TryGetValue(session.Id, out var last) && DateTime.Now - last.At < TimeSpan.FromSeconds(5) && (last.Blocked || !blocked)) return;
+        _attentionNotified[session.Id] = (DateTime.Now, blocked);
 
         string body = status switch
         {
             { State: ProgramState.Blocked, Message: { } message } => message,
+            { State: ProgramState.Blocked, Kind: ProgramStatus.Permission } => L["TermNotifyPermission"],
+            { State: ProgramState.Blocked, Kind: ProgramStatus.Question } => L["TermNotifyQuestion"],
             { State: ProgramState.Blocked } => L["TermNotifyBlocked"],
             { State: ProgramState.Error } => L["TermNotifyError"],
             { State: ProgramState.Done } => L["TermNotifyDone"],
             _ => L["TermNotifyWaiting"], // 창 제목으로 읽은 상태: 끝났는지 확인이 필요한지는 모른다
         };
-        Notify($"{session.Profile.Name} · {session.TabDetail}", body, () =>
+        FlashTaskbar(session);
+        Notify($"{session.Profile.Name} · {session.TabDetail}", body, () => OpenTab(session));
+    }
+
+    /// <summary>사용자가 지금 그 탭을 보고 있는지(그 탭이 보이는 칸에 있고 그 창이 앞에 있다) — 보고 있으면 알리지 않는다.</summary>
+    private bool IsWatching(TerminalSession session) =>
+        session.IsActive && _workspace.Find(session)?.Window is { } vm && _terminalWindows.TryGetValue(vm, out var window) && window.IsActive;
+
+    /// <summary>그 탭이 있는 창을 앞으로 가져오고 그 탭을 고른다(알림·트레이 메뉴에서).</summary>
+    private void OpenTab(TerminalSession session)
+    {
+        if (_workspace.Find(session)?.Window is not { } target) return;
+        ShowTerminalWindow(target);
+        target.SelectCommand.Execute(session);
+    }
+
+    // 창이 떠 있는데 뒤에 있으면 작업 표시줄 단추를 깜빡인다(앞으로 가져올 때까지). 알림 풍선을 놓쳐도 어느 창인지 보인다.
+    private void FlashTaskbar(TerminalSession session)
+    {
+        if (_workspace.Find(session)?.Window is not { } vm || !_terminalWindows.TryGetValue(vm, out var window) || !window.IsVisible) return;
+        Controls.NativeMethods.FlashInfo info = new()
         {
-            if (_workspace.Find(session)?.Window is not { } target) return;
-            ShowTerminalWindow(target);
-            target.SelectCommand.Execute(session);
-        });
+            Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<Controls.NativeMethods.FlashInfo>(),
+            Window = new System.Windows.Interop.WindowInteropHelper(window).Handle,
+            Flags = Controls.NativeMethods.FlashTray | Controls.NativeMethods.FlashUntilForeground,
+            Count = 3,
+        };
+        Controls.NativeMethods.FlashWindowEx(ref info);
+    }
+
+    // 탭의 계정이 한도를 다 썼다: 보고 있지 않으면 알린다 — 누르면 그 탭이 열리고, 상태 막대에 [다른 계정으로 이어하기]가 있다.
+    private void OnTerminalLimitReached(TerminalSession session)
+    {
+        if (!_store.Data.TerminalNotifications || IsWatching(session)) return;
+        Notify($"{session.Profile.Name} · {session.TabDetail}", L["TermNotifyLimit"], () => OpenTab(session));
     }
 
     private void CloseTerminalWindow(TerminalWindowViewModel vm)
@@ -874,7 +916,7 @@ public partial class App : Application
                     ShowSampleStage(update, stage);
                     await Task.Delay(600);
                 }
-                if (page == "terminal") await RenderTerminalAsync(window, output, int.TryParse(Option("--wait"), out int wait) ? wait : 3000, Option("--type"), Option("--drop"));
+                if (page == "terminal") await RenderTerminalAsync(window, output, int.TryParse(Option("--wait"), out int wait) ? wait : 3000, Option("--type"), Option("--drop"), Option("--dropfiles"));
                 else if (page == "rowmenu") await RenderRowMenuAsync(window, output, int.TryParse(Option("--row"), out int row) ? row : 0);
                 else if (page == "tray") await RenderTrayMenuAsync(window, output);
                 else RenderToPng(window, output);
@@ -895,6 +937,7 @@ public partial class App : Application
         _store.RefreshAll(); // 이메일·플랜을 파일에서 읽어 온다(평소에는 트레이 메뉴를 만들 때 한다)
         string cwd = dir is not null && Directory.Exists(dir) ? dir : AppPaths.UserHome;
         _workspace = _services.GetRequiredService<TerminalWorkspace>();
+        _terminals.KeepAwakeWhileWorking = _store.Data.KeepAwakeWhileWorking; // 평소 시작과 같게(<png>.state.txt 의 awake)
         TerminalWindow window = new(_workspace.Main);
 
         // --tabs n: 다음 계정들로 탭을 더 연다. --split right|down|grid 는 그 탭들을 칸으로 나눠 놓는다(배치 확인용).
@@ -905,7 +948,9 @@ public partial class App : Application
             ShellCommand command = run is null
                 ? Launcher.PrepareInProfile(p, cwd, _store.Data.Shell, skipPermissions: false, _store.Data.StatusLine, statusBridge: true)
                 : new ShellCommand("cmd.exe", "/D /K " + run, cwd, null);
-            opened.Add(_terminals.Open(p, command, TerminalKind.Chat));
+            // 진짜 claude 를 띄울 때는 평소의 탭처럼 "답을 기다린다" 훅도 건다(상태는 <png>.state.txt 로 남는다).
+            if (run is null) AttentionHooks.Ensure(p, enabled: true);
+            opened.Add(_terminals.Open(p, command, TerminalKind.Chat, attentionHooks: run is null));
         }
 
         var main = _workspace.Main;
@@ -951,9 +996,22 @@ public partial class App : Application
     /// 탭을 끌어다 놓은 것처럼 해 본다: <c>탭번호:x,y</c>(창 안의 자리, DIP)를 <c>;</c> 로 이어 적는다. <c>탭번호:out</c> 은 창 밖(떼어 내기).
     /// 마우스를 움직이지 않고, 놓았을 때 일어나는 일(어느 칸의 어디인지 찾기 → 옮기기·나누기·떼기)만 실제 창을 상대로 돌린다.
     /// </param>
-    private async Task RenderTerminalAsync(Window window, string output, int waitMs, string? type, string? drop)
+    private async Task RenderTerminalAsync(Window window, string output, int waitMs, string? type, string? drop, string? dropFiles)
     {
         await Task.Delay(waitMs);
+        if (dropFiles is not null && FindDescendant<System.Windows.Interop.HwndHost>(window) is { Handle: not 0 } dropTarget)
+        {
+            // --dropfiles "a;b": 탐색기에서 파일을 끌어다 놓았을 때 창이 받는 것(WM_DROPFILES)을 그대로 만들어 보낸다.
+            // DROPFILES { 목록의 자리 20, 좌표 0·0, 비클라이언트 아님, 유니코드 } + 널로 끝나는 경로들 + 널. 받는 쪽이 놓아 준다(DragFinish).
+            char[] list = (string.Join('\0', dropFiles.Split(';', StringSplitOptions.RemoveEmptyEntries)) + "\0\0").ToCharArray();
+            nint dropped = System.Runtime.InteropServices.Marshal.AllocHGlobal(20 + list.Length * 2);
+            foreach (int offset in new[] { 4, 8, 12 }) System.Runtime.InteropServices.Marshal.WriteInt32(dropped, offset, 0);
+            System.Runtime.InteropServices.Marshal.WriteInt32(dropped, 0, 20);
+            System.Runtime.InteropServices.Marshal.WriteInt32(dropped, 16, 1);
+            System.Runtime.InteropServices.Marshal.Copy(list, 0, dropped + 20, list.Length);
+            Controls.NativeMethods.SendMessage(dropTarget.Handle, Controls.NativeMethods.WmDropFiles, dropped, 0);
+            await Task.Delay(700);
+        }
         if (drop is not null)
         {
             var sessions = _terminals.Sessions.ToList();
@@ -983,6 +1041,11 @@ public partial class App : Application
                 await Task.Delay(1500);
             }
         }
+
+        // 탭의 상태(일하는 중 · 확인 필요 · 무엇을 기다리는지)도 남긴다.
+        await File.WriteAllLinesAsync(output + ".state.txt", _terminals.Sessions.Select(s =>
+            $"awake={_terminals.IsKeepingAwake} " +
+            $"{s.Profile.Name}: busy={s.IsBusy} attention={s.NeedsAttention} waiting={s.Program?.Kind ?? "-"} hooks={s.HasAttentionHooks} title={(s.ProgramTitle is { Length: > 0 } t ? $"U+{(int)t[0]:X4}" : "-")}"));
 
         // 화면의 글자도 <png>.screen.txt 로 남긴다(픽셀을 보지 않고도 무엇이 그려졌는지 확인할 수 있다).
         if (FindDescendant<System.Windows.Interop.HwndHost>(window) is { Handle: not 0 } host)
@@ -1177,7 +1240,11 @@ public partial class App : Application
 
     private void OnProfileFileChanged(object sender, FileSystemEventArgs e)
     {
-        if (!string.Equals(Path.GetFileName(e.FullPath), ".claude.json", StringComparison.OrdinalIgnoreCase)) return;
+        // 계정 정보(.claude.json)가 바뀌면 목록을 다시 그린다. 다시 로그인의 임시 폴더는 자격증명이 나중에 적힐 수 있어 그것도 본다.
+        string name = Path.GetFileName(e.FullPath);
+        bool staged = string.Equals(name, ".credentials.json", StringComparison.OrdinalIgnoreCase)
+                      && Path.GetDirectoryName(e.FullPath)?.EndsWith(".relogin", StringComparison.OrdinalIgnoreCase) == true;
+        if (!staged && !string.Equals(name, ".claude.json", StringComparison.OrdinalIgnoreCase)) return;
         // 워처 스레드 → UI 스레드로 옮겨 디바운스(연속 쓰기 합치기)
         Dispatcher.BeginInvoke(() =>
         {

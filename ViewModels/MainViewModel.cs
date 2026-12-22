@@ -127,6 +127,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <param name="forceUsage">true면 사용량 캐시를 무시하고 새로 조회한다(새로고침 버튼).</param>
     public void ReloadFromStore(bool forceUsage = false)
     {
+        FinishStagedLogins(); // 먼저: 옮겨 넣은 새 로그인이 아래에서 그려진다
         _store.RefreshAll();
         string? selectedId = SelectedProfile?.Profile.Id;
         string? activeId = _store.Data.ActiveProfileId;
@@ -246,21 +247,68 @@ public sealed partial class MainViewModel : ObservableObject
         ShowUnlistedHomeLogin = false;
     }
 
+    // 앱 안 탭으로 띄운 로그인이면 그 탭은 할 일을 마쳤다 — 빈 셸을 남기지 않고 닫는다.
+    private void CloseLoginTabs(Profile p)
+    {
+        foreach (var tab in Terminals.Sessions.Where(t => t.Kind == Services.Terminal.TerminalKind.Login && t.Profile.Id == p.Id).ToList())
+            Terminals.Close(tab);
+    }
+
+    /// <summary>
+    /// 임시 폴더에서 치른 다시 로그인이 끝났으면 계정에 옮겨 넣는다(<see cref="ProfileStore.CommitRelogin"/>). 다른 계정으로 로그인했으면
+    /// 바꿀지 묻는다 — 그대로 두면 계정의 지금 로그인은 손대지 않은 채 남는다. 앱이 꺼져 있던 사이에 끝난 로그인도 여기서 마무리된다.
+    /// </summary>
+    private void FinishStagedLogins()
+    {
+        // 화면 확인(--screenshot)은 아무것도 바꾸지 않는다. 묻는 창이 떠 있는 동안 목록이 다시 그려져도 겹쳐 묻지 않는다.
+        if (AppPaths.IsReadOnly || _finishingLogins) return;
+        _finishingLogins = true;
+        try
+        {
+            foreach (var p in _store.Data.Profiles.ToList())
+            {
+                if (ProfileStore.FinishedRelogin(p) is not { } account) continue;
+                CloseLoginTabs(p);
+
+                bool same = string.IsNullOrEmpty(p.Email) || string.Equals(p.Email, account.Email, StringComparison.OrdinalIgnoreCase);
+                if (!same && !_dialogs.Confirm(L["MsgReloginTitle"], L.Tr("MsgReloginOther", p.Name, p.Email!, account.Email!),
+                        L["MsgReloginOtherOk"], L["MsgReloginOtherCancel"]))
+                {
+                    ProfileStore.DiscardRelogin(p);
+                    continue;
+                }
+
+                try
+                {
+                    _store.CommitRelogin(p);
+                    string done = L.Tr("ToastReloginDone", $"{p.Name} ({account.Email})");
+                    ShowToast(done, ToastKind.Success);
+                    LoginCompleted?.Invoke(done);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _dialogs.ShowError(ex.Message); // 임시 폴더는 남아 있다 — 다음에 목록을 다시 그릴 때 다시 옮긴다
+                }
+            }
+        }
+        finally { _finishingLogins = false; }
+    }
+
+    private bool _finishingLogins;
+
     /// <summary>
     /// 로그인 창을 띄워 둔 프로필에 자격증명이 생겼으면(로그인 완료) 토스트로 알린다. 같은 이메일이 이미 다른 프로필에
     /// 있으면 중복임을 알린다(같은 계정을 두 번 추가하면 토큰이 서로를 밀어낸다).
     /// </summary>
     private void AnnounceCompletedLogins()
     {
+
         foreach (string id in _pendingLogins.ToList())
         {
             if (_store.Data.Profiles.FirstOrDefault(x => x.Id == id) is not { } p) { _pendingLogins.Remove(id); continue; }
             if (!_store.HasCredentials(p)) continue;
             _pendingLogins.Remove(id);
-
-            // 앱 안 탭으로 띄운 로그인이면 그 탭은 할 일을 마쳤다 — 빈 셸을 남기지 않고 닫는다.
-            foreach (var tab in Terminals.Sessions.Where(t => t.Kind == Services.Terminal.TerminalKind.Login && t.Profile.Id == id).ToList())
-                Terminals.Close(tab);
+            CloseLoginTabs(p);
 
             if (_autoName.Remove(id) && p.Name == L["NewAccountName"])
             {
@@ -592,17 +640,26 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (Target(item)?.Profile is not { } p) return;
         if (p.IsApiKey) { EditApiKey(p); return; } // 다시 로그인할 것이 없다 — 키·주소를 고치는 창을 연다
-        if (!await Cli.EnsureInstalledAsync()) return; // 자격증명을 비우기 전에 확인(설치를 거절하면 아무것도 바뀌지 않게)
-        if (!_dialogs.Confirm(L["MsgReloginTitle"], L.Tr("MsgReloginConfirm", p.Name), L["StatusReloginAction"])) return;
+        if (!await Cli.EnsureInstalledAsync()) return;
 
         try
         {
-            _store.PrepareRelogin(p);
-            if (!await _launch.LaunchLoginAsync(p)) return;
-            _pendingLogins.Add(p.Id);
+            // 로그인이 있는 계정은 임시 폴더에서 로그인하고, 끝났을 때만 바꿔 넣는다 — 중간에 그만두거나 실패해도 지금 로그인이
+            // 그대로라 묻지 않고 바로 연다. 로그인이 없는 계정은 잃을 것이 없으니 계정 폴더에서 바로 로그인한다.
+            bool staged = File.Exists(p.CredentialsPath);
+            if (staged)
+            {
+                if (!await _launch.LaunchLoginAsync(p, _store.BeginRelogin(p))) return;
+            }
+            else
+            {
+                _store.PrepareRelogin(p);
+                if (!await _launch.LaunchLoginAsync(p)) return;
+                _pendingLogins.Add(p.Id);
+            }
             ReloadFromStore();
             Changed?.Invoke();
-            ShowToast(L["ToastLoginOpened"], ToastKind.Info, duration: ToastWithActionDuration);
+            ShowToast(L[staged ? "ToastReloginOpened" : "ToastLoginOpened"], ToastKind.Info, duration: ToastWithActionDuration);
         }
         catch (Exception ex) { _dialogs.ShowError(ex.Message); }
     }

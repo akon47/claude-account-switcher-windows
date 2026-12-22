@@ -280,4 +280,183 @@ public class TerminalTests
         scanner.Scan("49l"); // 조각 경계에 걸려도
         Assert.False(scanner.AlternateScreen);
     }
+
+    [Fact]
+    public void Dropped_files_become_paths_on_one_line_quoted_when_they_hold_spaces()
+    {
+        Assert.Equal(@"C:\work\a.png ", TerminalSession.FormatPaths([@"C:\work\a.png"]));
+        Assert.Equal("\"C:\\my work\\스크린샷 1.png\" D:\\b.txt ", TerminalSession.FormatPaths([@"C:\my work\스크린샷 1.png", @"D:\b.txt"]));
+        // 명령으로 읽힐 수 있는 것(따옴표·줄바꿈이 든 이름)은 넣지 않는다.
+        Assert.Equal("", TerminalSession.FormatPaths(["C:\\a\"b.txt", "C:\\a\nb.txt", ""]));
+    }
+
+    [Fact]
+    public void A_picture_on_the_clipboard_is_saved_as_a_png_file_to_paste_by_path()
+    {
+        using var home = new FakeHome();
+        string folder = Path.Combine(home.Root, "pasted");
+        string? saved = null;
+
+        // 클립보드의 데이터 꼴(비트맵, 알파 자리가 0 으로 온다)을 그대로 만들어 넘긴다. 데이터 개체는 STA 스레드에서 다룬다.
+        Thread thread = new(() =>
+        {
+            byte[] pixels = new byte[4 * 3 * 2];
+            for (int i = 0; i < pixels.Length; i += 4) (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]) = (0x10, 0x80, 0xF0, 0x00);
+            var bitmap = System.Windows.Media.Imaging.BitmapSource.Create(3, 2, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, pixels, 12);
+            saved = ClipboardHelper.SaveImage(new System.Windows.DataObject(System.Windows.DataFormats.Bitmap, bitmap), folder);
+
+            Assert.Null(ClipboardHelper.SaveImage(new System.Windows.DataObject("글만 있다"), folder));
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        Assert.NotNull(saved);
+        Assert.Equal(".png", Path.GetExtension(saved));
+        using FileStream file = File.OpenRead(saved!);
+        var frame = System.Windows.Media.Imaging.BitmapFrame.Create(file, System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+        Assert.Equal((3, 2), (frame.PixelWidth, frame.PixelHeight));
+        byte[] read = new byte[4];
+        new System.Windows.Media.Imaging.FormatConvertedBitmap(frame, System.Windows.Media.PixelFormats.Bgra32, null, 0).CopyPixels(new System.Windows.Int32Rect(0, 0, 1, 1), read, 4, 0);
+        Assert.Equal(new byte[] { 0x10, 0x80, 0xF0, 0xFF }, read); // 색은 그대로, 투명하지 않게
+    }
+
+    [Fact]
+    public void A_tab_name_given_by_the_user_replaces_the_folder_and_is_kept_in_the_record()
+    {
+        using var home = new FakeHome();
+        TerminalSession session = new(new Profile { Id = "p1", Name = "A" }, new ShellCommand("cmd.exe", "", @"C:\work\site", null), TerminalKind.Chat);
+        Assert.Equal("site", session.TabDetail);
+
+        // 호스트가 쥔 탭은 기록이 있다 — 이름을 바꾸면 기록에도 적혀 앱을 다시 켜도 남는다.
+        TerminalRecord.Save(session, new ShellCommand("cmd.exe", "", @"C:\work\site", null));
+        session.CustomName = "결제 버그";
+        Assert.Equal("결제 버그", session.TabDetail);
+        Assert.Equal("결제 버그", Assert.Single(TerminalRecord.LoadAll()).Name);
+
+        session.CustomName = null;
+        Assert.Equal("site", session.TabDetail);
+        Assert.Null(Assert.Single(TerminalRecord.LoadAll()).Name);
+
+        // 기록이 없는 탭(이미 끝났거나 앱이 직접 쥔 탭)은 기록을 새로 만들지 않는다.
+        TerminalRecord.Delete(session.Id);
+        session.CustomName = "x";
+        Assert.Empty(TerminalRecord.LoadAll());
+        session.Dispose();
+    }
+
+    [Fact]
+    public void Attention_hooks_are_added_beside_the_users_own_and_removed_without_touching_them()
+    {
+        // 사용자가 걸어 둔 훅이 있다: 같은 이름(PermissionRequest)에 하나, 우리가 쓰지 않는 이름(Stop)에 하나.
+        var root = System.Text.Json.Nodes.JsonNode.Parse("""
+            { "model": "opus",
+              "hooks": { "PermissionRequest": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "my-audit.exe" } ] } ],
+                         "Stop": [ { "hooks": [ { "type": "command", "command": "notify.exe" } ] } ] } }
+            """)!.AsObject();
+
+        Assert.True(AttentionHooks.Apply(root, "powershell -File \"C:/x/cas-hook.ps1\""));
+        var hooks = root["hooks"]!.AsObject();
+        Assert.Equal(2, hooks["PermissionRequest"]!.AsArray().Count);            // 사용자 것 + 우리 것
+        Assert.Equal("my-audit.exe", (string?)hooks["PermissionRequest"]![0]!["hooks"]![0]!["command"]);
+        Assert.Equal("AskUserQuestion", (string?)hooks["PreToolUse"]![0]!["matcher"]); // 질문 도구에만 건다(도구를 쓸 때마다 부르지 않는다)
+        Assert.Single(hooks["Elicitation"]!.AsArray());
+        Assert.Single(hooks["Stop"]!.AsArray());
+
+        Assert.False(AttentionHooks.Apply(root, "powershell -File \"C:/x/cas-hook.ps1\"")); // 다시 해도 바뀌는 것이 없다(늘어나지 않는다)
+        Assert.True(AttentionHooks.Apply(root, "powershell -File \"D:/moved/cas-hook.ps1\"")); // 경로가 바뀌면 우리 것만 갈아 끼운다
+        Assert.Equal(2, root["hooks"]!["PermissionRequest"]!.AsArray().Count);
+
+        Assert.True(AttentionHooks.Apply(root, null)); // 걷어 내기
+        hooks = root["hooks"]!.AsObject();
+        Assert.Single(hooks["PermissionRequest"]!.AsArray());
+        Assert.Equal("my-audit.exe", (string?)hooks["PermissionRequest"]![0]!["hooks"]![0]!["command"]);
+        Assert.False(hooks.ContainsKey("PreToolUse"));
+        Assert.False(hooks.ContainsKey("Elicitation"));
+        Assert.Single(hooks["Stop"]!.AsArray());
+        Assert.Equal("opus", (string?)root["model"]);
+
+        // 훅이 우리 것뿐이었으면 hooks 자체가 사라진다.
+        var bare = new System.Text.Json.Nodes.JsonObject();
+        AttentionHooks.Apply(bare, "powershell -File \"C:/x/cas-hook.ps1\"");
+        AttentionHooks.Apply(bare, null);
+        Assert.Empty(bare);
+    }
+
+    [Fact]
+    public void The_hook_script_records_what_claude_is_waiting_for_and_stays_silent()
+    {
+        using var home = new FakeHome();
+        Profile p = new() { Id = "hook1", Name = "A" };
+        AttentionHooks.Ensure(p, enabled: true);
+        Assert.True(AttentionHooks.IsInstalled(p));
+        string script = Path.Combine(p.ConfigDir, "cas-hook.ps1");
+        string statusFile = Path.Combine(home.Root, "tab.json");
+
+        // 이 앱의 탭이 아니면(환경 변수 없음) 아무것도 하지 않는다.
+        Assert.Equal("", RunHook(script, null, """{"hook_event_name":"PermissionRequest","tool_name":"Bash"}"""));
+        Assert.False(File.Exists(AttentionHooks.EventsFile(statusFile)));
+
+        // 탭에서는 사건을 한 줄씩 적고, 아무것도 출력하지 않는다(출력이 있으면 claude 가 그것을 훅의 결정으로 읽는다).
+        Assert.Equal("", RunHook(script, statusFile, """{"session_id":"s","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"한글 \"따옴표\""}}"""));
+        Assert.Equal("", RunHook(script, statusFile, """{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion"}"""));
+        Assert.Equal("", RunHook(script, statusFile, """{"hook_event_name":"Elicitation","mcp_server_name":"x"}"""));
+        string[] lines = File.ReadAllLines(AttentionHooks.EventsFile(statusFile));
+        Assert.Equal(["PermissionRequest\tBash", "PreToolUse\tAskUserQuestion", "Elicitation\t"], lines);
+
+        Assert.Equal(ProgramStatus.Permission, AttentionHooks.Parse(lines[0])!.Kind);
+        Assert.Equal(ProgramStatus.Question, AttentionHooks.Parse(lines[1])!.Kind);
+        Assert.Equal(ProgramStatus.Question, AttentionHooks.Parse(lines[2])!.Kind);
+        Assert.Equal(ProgramStatus.Question, AttentionHooks.Parse("PermissionRequest\tAskUserQuestion")!.Kind); // 질문 도구는 두 훅을 다 부른다
+        Assert.Null(AttentionHooks.Parse("PreToolUse\tBash")); // 다른 도구는 기다림이 아니다
+
+        AttentionHooks.Ensure(p, enabled: false);
+        Assert.False(AttentionHooks.IsInstalled(p));
+        Assert.False(File.Exists(script));
+    }
+
+    [Fact]
+    public void A_tab_told_that_claude_is_waiting_needs_attention_until_the_user_acts()
+    {
+        using var home = new FakeHome();
+        TerminalSession session = new(new Profile { Id = "p1", Name = "A" }, new ShellCommand("cmd.exe", "", Path.GetTempPath(), null), TerminalKind.Chat) { HasAttentionHooks = true };
+        List<ProgramStatus?> notified = [];
+        session.AttentionRequested += (_, status) => notified.Add(status);
+
+        session.ReportWaiting(new ProgramStatus(ProgramState.Blocked, ProgramStatus.Permission, null));
+        Assert.True(session.NeedsAttention);
+        Assert.Equal(ProgramStatus.Permission, Assert.Single(notified)!.Kind);
+
+        session.ReportWaiting(new ProgramStatus(ProgramState.Blocked, ProgramStatus.Permission, null)); // 같은 물음 — 또 알리지 않는다
+        Assert.Single(notified);
+
+        session.NoteUserAction(); // 답했다
+        Assert.False(session.NeedsAttention);
+        Assert.Null(session.Program);
+        session.Dispose();
+    }
+
+    private static string RunHook(string script, string? statusFile, string stdin)
+    {
+        ProcessStartInfo info = new("powershell.exe")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+        };
+        foreach (string arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script }) info.ArgumentList.Add(arg);
+        if (statusFile is null) info.Environment.Remove(StatusLineProvisioner.StatusFileVariable);
+        else info.Environment[StatusLineProvisioner.StatusFileVariable] = statusFile;
+
+        using var process = Process.Start(info)!;
+        process.StandardInput.Write(stdin);
+        process.StandardInput.Close();
+        string output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+        return output;
+    }
 }

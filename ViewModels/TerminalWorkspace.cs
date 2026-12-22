@@ -16,8 +16,39 @@ namespace ClaudeAccountSwitcher.ViewModels;
 /// 대화 창은 비어도 남는다(숨길지는 창이 정한다) · 떼어 낸 창을 닫으면 그 탭들은 대화 창으로 돌아간다(대화를 끝내지 않는다).
 /// </para>
 /// </summary>
+/// <summary>닫은 탭: 같은 계정·같은 폴더에서 그 대화를 다시 열 수 있게 기억해 둔 것.</summary>
+public sealed record ClosedTab(Profile Profile, string WorkingDirectory, string SessionId, string Label);
+
 public sealed class TerminalWorkspace
 {
+    /// <summary>기억해 두는 닫은 탭의 수.</summary>
+    private const int MaxClosed = 10;
+
+    private readonly List<ClosedTab> _closed = [];
+
+    /// <summary>가장 최근에 닫은 탭(다시 열 수 있는 것). 없으면 null.</summary>
+    public ClosedTab? LastClosed => _closed.Count > 0 ? _closed[^1] : null;
+
+    /// <summary>가장 최근에 닫은 탭을 꺼낸다(다시 열려고).</summary>
+    public ClosedTab? TakeClosed()
+    {
+        if (LastClosed is not { } closed) return null;
+        _closed.RemoveAt(_closed.Count - 1);
+        return closed;
+    }
+
+    /// <summary>꺼냈던 것을 되돌려 놓는다(다시 여는 도중에 그만뒀을 때).</summary>
+    public void ReturnClosed(ClosedTab closed) => _closed.Add(closed);
+
+    // 대화가 있던 탭만 기억한다: claude 가 대화 ID 를 알려 주기 전에 닫힌 탭(막 열었거나 열지 못한 탭)은 되살릴 것이 없다.
+    private void RememberClosed(TerminalSession session)
+    {
+        if (session.Kind != TerminalKind.Chat || session.Status?.SessionId is not { Length: > 0 } id) return;
+        _closed.RemoveAll(c => c.SessionId == id);
+        _closed.Add(new ClosedTab(session.Profile, session.WorkingDirectory, id, session.TabDetail));
+        if (_closed.Count > MaxClosed) _closed.RemoveAt(0);
+    }
+
     /// <summary>칸을 나눌 때 한쪽이 차지할 수 있는 가장 작은·큰 비율.</summary>
     public const double MinRatio = 0.15;
     public const double MaxRatio = 0.85;
@@ -110,6 +141,7 @@ public sealed class TerminalWorkspace
         foreach (TerminalSession session in e.OldItems)
         {
             session.Touched -= OnTouched;
+            RememberClosed(session);
             if (Find(session) is not { } group) continue;
             group.Remove(session);
             CollapseIfEmpty(group);

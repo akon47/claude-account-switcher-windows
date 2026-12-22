@@ -69,8 +69,12 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
     right there.
   - **Chats outlive the app**: close the window, exit the app or update it — Claude keeps working in its tabs. Start
     the app again and the tabs and their layout come back. To end a chat, close its tab.
-  - **Notifications**: you're told when a tab you aren't looking at finishes or waits for your input (a dot on the tab
-    shows it too).
+  - **Notifications**: you're told whether a tab you aren't looking at has finished or is waiting for a permission
+    answer or a question (a dot on the tab, a "Waiting for you" entry in the tray menu, a flashing taskbar button),
+    and when an account reaches its limit. Optionally the PC stays awake while Claude works.
+  - **Files and pictures**: drop files or folders on a tab to insert their paths, and paste a screenshot straight from
+    the clipboard with Ctrl+V.
+  - **Tidy tabs**: name a tab with F2, and reopen a closed tab with its conversation with Ctrl+Shift+Z.
   - Links open with a click, multi-line pastes go in as one block, and Ctrl+C on a selection copies instead of
     interrupting. Ctrl + wheel changes the text size. Run as administrator still opens a separate window.
 - **Up to date at launch** — right before opening a new window or resuming a session, the app checks your update

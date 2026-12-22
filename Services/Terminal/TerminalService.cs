@@ -15,6 +15,7 @@ public sealed class TerminalService : IDisposable
     private static LocalizationManager L => LocalizationManager.Instance;
 
     private readonly Dictionary<string, DateTime> _statusStamps = [];
+    private readonly Dictionary<string, long> _eventOffsets = [];
     private DispatcherTimer? _timer;
 
     /// <summary>열려 있는 탭(끝난 탭 포함 — 화면을 읽을 수 있게 남겨 둔 것).</summary>
@@ -50,9 +51,10 @@ public sealed class TerminalService : IDisposable
     public int SurvivingCount => Sessions.Count(s => s.SurvivesApp);
 
     /// <summary>이 계정으로 탭을 열고 프로그램을 띄운다.</summary>
-    public TerminalSession Open(Profile profile, ShellCommand command, TerminalKind kind)
+    /// <param name="attentionHooks">이 계정 폴더에 "답을 기다린다"를 알려 주는 훅이 걸려 있는지(<see cref="AttentionHooks"/>).</param>
+    public TerminalSession Open(Profile profile, ShellCommand command, TerminalKind kind, bool attentionHooks = false)
     {
-        TerminalSession session = new(profile, command, kind);
+        TerminalSession session = new(profile, command, kind) { HasAttentionHooks = attentionHooks };
         Track(session);
         Opened?.Invoke(session); // 창이 먼저 보여야 컨트롤이 크기를 알려 온다
         session.Start();
@@ -64,12 +66,16 @@ public sealed class TerminalService : IDisposable
     public void Close(TerminalSession session)
     {
         if (!Sessions.Remove(session)) return;
+        session.PropertyChanged -= OnSessionPropertyChanged;
+        _limitNotified.Remove(session.Id);
         session.Exited -= OnExited;
         session.AttentionRequested -= OnAttention;
         session.StartFailed -= OnStartFailed;
         session.Dispose();
         _statusStamps.Remove(session.Id);
+        _eventOffsets.Remove(session.Id);
         if (Sessions.Count == 0) _timer?.Stop();
+        UpdateKeepAwake(); // 일하던 탭을 닫았으면(마지막 탭이면 틱도 멈춘다) 여기서 푼다
         Changed?.Invoke();
     }
 
@@ -91,7 +97,10 @@ public sealed class TerminalService : IDisposable
                 continue;
             }
 
-            TerminalSession session = new(profile, record.ToCommand(), record.Kind, record.Id);
+            TerminalSession session = new(profile, record.ToCommand(), record.Kind, record.Id) { HasAttentionHooks = AttentionHooks.IsInstalled(profile), CustomName = record.Name };
+            // 앱이 꺼져 있던 사이의 사건은 이미 지난 일이다 — 지금부터 적히는 것만 본다.
+            try { _eventOffsets[record.Id] = new FileInfo(AttentionHooks.EventsFile(session.StatusFile)) is { Exists: true } events ? events.Length : 0; }
+            catch (IOException) { /* 처음부터 읽는다 */ }
             if (!session.Reattach())
             {
                 TerminalRecord.Delete(record.Id);
@@ -116,15 +125,35 @@ public sealed class TerminalService : IDisposable
             if (!Directory.Exists(AppPaths.TerminalStatusDir)) return;
             foreach (string file in Directory.EnumerateFiles(AppPaths.TerminalStatusDir))
             {
-                string id = Path.GetFileNameWithoutExtension(file);
+                string name = Path.GetFileName(file);
+                string id = name.IndexOf('.') is > 0 and var dot ? name[..dot] : name; // <id>.json · <id>.json.events
                 if (!Sessions.Any(s => s.Id == id)) File.Delete(file);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 남아도 무해 */ }
     }
 
+    // 답을 기다리는 탭이 생기거나 없어지면 듣는 쪽(트레이 메뉴·툴팁)이 다시 그리게 한다.
+    private void OnSessionPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(TerminalSession.NeedsAttention)) Changed?.Invoke();
+    }
+
+    /// <summary>이 탭의 계정이 한도를 다 썼다(claude 가 알려 준 값으로 안다). 한도가 풀릴 때까지 탭마다 한 번만 알린다.</summary>
+    public event Action<TerminalSession>? LimitReached;
+
+    private readonly HashSet<string> _limitNotified = [];
+
+    private void CheckLimit(TerminalSession session, TerminalStatus status)
+    {
+        bool exhausted = status.Session is { RemainingPercent: <= 0 } || status.Weekly is { RemainingPercent: <= 0 };
+        if (!exhausted) _limitNotified.Remove(session.Id);
+        else if (session.Kind == TerminalKind.Chat && _limitNotified.Add(session.Id)) LimitReached?.Invoke(session);
+    }
+
     private void Track(TerminalSession session)
     {
+        session.PropertyChanged += OnSessionPropertyChanged;
         session.Exited += OnExited;
         session.AttentionRequested += OnAttention;
         session.StartFailed += OnStartFailed;
@@ -158,17 +187,67 @@ public sealed class TerminalService : IDisposable
         _timer.Start();
     }
 
+    /// <summary>
+    /// 탭에서 Claude 가 일하는 동안 PC 가 절전으로 들어가지 않게 할지(설정). 긴 작업을 맡겨 두고 자리를 비웠을 때 PC 가 잠들어
+    /// 일이 멈추는 것을 막는다. 화면이 꺼지는 것은 막지 않고, 일하는 탭이 없으면 곧바로 평소대로 돌아간다.
+    /// </summary>
+    public bool KeepAwakeWhileWorking { get; set; }
+
+    /// <summary>지금 절전을 막고 있는지.</summary>
+    public bool IsKeepingAwake { get; private set; }
+
+    private void UpdateKeepAwake()
+    {
+        bool want = KeepAwakeWhileWorking && Sessions.Any(s => s is { Kind: TerminalKind.Chat, IsBusy: true, IsExited: false });
+        if (want == IsKeepingAwake) return;
+        IsKeepingAwake = want;
+        Controls.NativeMethods.SetThreadExecutionState(want
+            ? Controls.NativeMethods.EsContinuous | Controls.NativeMethods.EsSystemRequired
+            : Controls.NativeMethods.EsContinuous);
+    }
+
     private void Tick()
     {
         var now = DateTime.Now;
         foreach (var session in Sessions)
         {
+            if (!session.IsExited)
+            {
+                ReadStatus(session);
+                ReadEvents(session);
+            }
             session.Tick(now);
-            if (!session.IsExited) ReadStatus(session);
         }
+        UpdateKeepAwake();
     }
 
     /// <summary>상태 파일이 새로 쓰였으면 읽어 탭에 둔다. 스크립트가 임시 파일로 쓴 뒤 바꿔치기하므로 반쯤 쓰인 내용은 오지 않는다.</summary>
+    // 훅이 적어 둔 사건(권한 확인·질문을 기다린다)을 읽는다. 읽은 데까지를 기억했다 그 뒤만 본다.
+    private void ReadEvents(TerminalSession session)
+    {
+        if (!session.HasAttentionHooks) return;
+        try
+        {
+            FileInfo file = new(AttentionHooks.EventsFile(session.StatusFile));
+            long seen = _eventOffsets.GetValueOrDefault(session.Id);
+            if (!file.Exists || file.Length <= seen) return;
+
+            using FileStream stream = new(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            stream.Position = seen;
+            using StreamReader reader = new(stream);
+            string added = reader.ReadToEnd();
+            int end = added.LastIndexOf('\n');
+            if (end < 0) return; // 줄이 아직 다 적히지 않았다
+            _eventOffsets[session.Id] = seen + System.Text.Encoding.UTF8.GetByteCount(added[..(end + 1)]);
+
+            // 가장 최근 것만 뜻이 있다(지나간 물음은 이미 답했다).
+            if (added[..end].Split('\n').Select(AttentionHooks.Parse).LastOrDefault(status => status is not null) is { } waiting)
+                session.ReportWaiting(waiting);
+        }
+        catch (IOException) { /* 적는 중 — 다음 틱에 다시 */ }
+        catch (UnauthorizedAccessException) { /* 위와 같음 */ }
+    }
+
     private void ReadStatus(TerminalSession session)
     {
         try
@@ -176,7 +255,9 @@ public sealed class TerminalService : IDisposable
             FileInfo file = new(session.StatusFile);
             if (!file.Exists || (_statusStamps.TryGetValue(session.Id, out var seen) && seen == file.LastWriteTimeUtc)) return;
             _statusStamps[session.Id] = file.LastWriteTimeUtc;
-            if (TerminalStatus.Parse(File.ReadAllBytes(file.FullName)) is { } status) session.Status = status;
+            if (TerminalStatus.Parse(File.ReadAllBytes(file.FullName)) is not { } status) return;
+            session.Status = status;
+            CheckLimit(session, status);
         }
         catch (IOException) { /* 바꿔치기하는 순간 — 다음 틱에 다시 */ }
         catch (UnauthorizedAccessException) { /* 위와 같음 */ }
@@ -188,5 +269,6 @@ public sealed class TerminalService : IDisposable
         _timer?.Stop();
         foreach (var session in Sessions) session.Detach();
         Sessions.Clear();
+        UpdateKeepAwake();
     }
 }

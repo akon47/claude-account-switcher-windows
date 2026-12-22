@@ -136,6 +136,48 @@ internal static class NativeMethods
     public static extern int GetSystemMetricsForDpi(int index, uint dpi);
 
     // 터미널 탭의 입력기(IME) 처리: 조합 글자를 창 메시지로 받아 직접 그린다(TerminalInputMethod).
+    // 절전 막기(SetThreadExecutionState): 부른 스레드에 걸리는 요청이라 걸고 푸는 일을 같은 스레드에서 한다.
+    public const uint EsContinuous = 0x80000000;
+    public const uint EsSystemRequired = 0x00000001;
+
+    [DllImport("kernel32.dll")]
+    public static extern uint SetThreadExecutionState(uint flags);
+
+    // 작업 표시줄 단추 깜빡이기.
+    public const uint FlashTray = 0x00000002;
+    public const uint FlashUntilForeground = 0x0000000C;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlashInfo
+    {
+        public uint Size;
+        public nint Window;
+        public uint Flags;
+        public uint Count;
+        public uint Timeout;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool FlashWindowEx(ref FlashInfo info);
+
+    // 파일 끌어다 놓기(자식 창이 직접 받는 옛 방식).
+    public const int WmDropFiles = 0x0233;
+
+    [DllImport("shell32.dll")]
+    public static extern void DragAcceptFiles(nint hwnd, [MarshalAs(UnmanagedType.Bool)] bool accept);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern uint DragQueryFile(nint drop, uint index, [Out] char[]? buffer, uint size);
+
+    [DllImport("shell32.dll")]
+    public static extern void DragFinish(nint drop);
+
+    [DllImport("user32.dll")]
+    public static extern nint SendMessage(nint hwnd, int msg, nint wParam, nint lParam);
+
+    public const int WmKeyDown = 0x0100;
+    public const int WmSysKeyDown = 0x0104;
     public const int WmSetFocus = 0x0007;
     public const int WmKillFocus = 0x0008;
     public const int WmImeStartComposition = 0x010D;

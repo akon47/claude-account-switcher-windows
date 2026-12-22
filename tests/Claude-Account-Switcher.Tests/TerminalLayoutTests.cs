@@ -51,6 +51,33 @@ public class TerminalLayoutTests : IDisposable
     }
 
     [Fact]
+    public void Closed_tabs_with_a_chat_are_remembered_newest_first_so_they_can_be_reopened()
+    {
+        var a = Open("A");
+        var b = Open("B");
+        var untouched = Open("C"); // claude 가 대화 ID 를 알려 주기 전에 닫힌 탭 — 되살릴 것이 없다
+        a.Status = new TerminalStatus(null, null, null, null, null, "session-a");
+        b.Status = new TerminalStatus(null, null, null, null, null, "session-b");
+        string folder = a.WorkingDirectory;
+
+        _terminals.Close(untouched);
+        Assert.Null(_workspace.LastClosed);
+
+        _terminals.Close(a);
+        _terminals.Close(b);
+        Assert.Equal("session-b", _workspace.LastClosed!.SessionId);
+
+        var first = _workspace.TakeClosed()!;
+        Assert.Equal(("B", "session-b"), (first.Profile.Name, first.SessionId));
+        var second = _workspace.TakeClosed()!;
+        Assert.Equal(("A", "session-a", folder), (second.Profile.Name, second.SessionId, second.WorkingDirectory));
+        Assert.Null(_workspace.TakeClosed());
+
+        _workspace.ReturnClosed(second); // 다시 여는 도중에 그만두면 되돌려 놓는다
+        Assert.Same(second, _workspace.LastClosed);
+    }
+
+    [Fact]
     public void Splitting_moves_a_tab_into_a_new_pane_on_the_chosen_side()
     {
         var a = Open();
