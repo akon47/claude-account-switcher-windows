@@ -140,9 +140,9 @@ public sealed partial class UpdateCoordinator : ObservableObject
         finally { _busy = false; }
     }
 
-    /// <summary>설치 파일을 내려받는다.</summary>
-    /// <returns>받은 파일의 경로</returns>
-    public async Task<string> DownloadAsync(UpdateInfo info, IProgress<UpdateProgress> progress, CancellationToken ct)
+    /// <summary>서명을 확인하고 설치 파일을 내려받는다. 확인하지 못하면 <see cref="UpdateVerificationException"/>.</summary>
+    /// <returns>확인을 마친 설치 파일(실행할 때까지 쥐고 있는다)</returns>
+    public async Task<VerifiedInstaller> DownloadAsync(UpdateInfo info, IProgress<UpdateProgress> progress, CancellationToken ct)
     {
         _busy = true;
         try { return await UpdateService.DownloadAsync(info, progress, ct); }
@@ -157,9 +157,9 @@ public sealed partial class UpdateCoordinator : ObservableObject
         || _dialogs.Confirm(L["UpdTitle"], L.Tr("TermUpdateAsk", count), L["TermUpdateOk"], danger: true);
 
     /// <summary>받아 둔 인스톨러를 띄우고 앱을 끝낸다(인스톨러가 교체한 뒤 다시 켠다).</summary>
-    public void Install(string installerPath)
+    public void Install(VerifiedInstaller installer)
     {
-        UpdateService.RunInstaller(installerPath, IsWindowVisible?.Invoke() == true);
+        UpdateService.RunInstaller(installer, IsWindowVisible?.Invoke() == true);
         RestartRequested?.Invoke();
     }
 

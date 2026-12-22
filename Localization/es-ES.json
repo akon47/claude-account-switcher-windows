@@ -433,5 +433,8 @@
   "TabsIntroTry": "Probar",
   "TabsIntroLater": "No, gracias",
   "ToastTabsOn": "Los chats nuevos se abren ahora como pestañas en la app.",
-  "ToastTabFallback": "No se pudo abrir la pestaña, así que '{0}' se abrió en una ventana nueva."
+  "ToastTabFallback": "No se pudo abrir la pestaña, así que '{0}' se abrió en una ventana nueva.",
+  "UpdVerifyFailed": "Por seguridad, no se instaló la actualización",
+  "UpdErrSignature": "No se pudo confirmar que esta actualización sea la versión oficial. Inténtalo de nuevo más tarde.",
+  "UpdErrFileMismatch": "El instalador descargado no coincidía con la versión firmada y se eliminó. Inténtalo de nuevo."
 }

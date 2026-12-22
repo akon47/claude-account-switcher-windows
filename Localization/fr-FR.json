@@ -433,5 +433,8 @@
   "TabsIntroTry": "Essayer",
   "TabsIntroLater": "Non merci",
   "ToastTabsOn": "Les nouvelles conversations s'ouvrent désormais en onglets dans l'app.",
-  "ToastTabFallback": "Impossible d'ouvrir l'onglet : '{0}' s'est ouvert dans une nouvelle fenêtre."
+  "ToastTabFallback": "Impossible d'ouvrir l'onglet : '{0}' s'est ouvert dans une nouvelle fenêtre.",
+  "UpdVerifyFailed": "Par sécurité, la mise à jour n'a pas été installée",
+  "UpdErrSignature": "Impossible de confirmer que cette mise à jour est la version officielle. Réessayez plus tard.",
+  "UpdErrFileMismatch": "Le programme d'installation téléchargé ne correspondait pas à la version signée et a été supprimé. Réessayez."
 }

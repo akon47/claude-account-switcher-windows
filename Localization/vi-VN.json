@@ -433,5 +433,8 @@
   "TabsIntroTry": "Dùng thử",
   "TabsIntroLater": "Không, cảm ơn",
   "ToastTabsOn": "Cuộc trò chuyện mới giờ mở dưới dạng tab trong ứng dụng.",
-  "ToastTabFallback": "Không mở được tab nên '{0}' đã mở trong cửa sổ mới."
+  "ToastTabFallback": "Không mở được tab nên '{0}' đã mở trong cửa sổ mới.",
+  "UpdVerifyFailed": "Để đảm bảo an toàn, bản cập nhật chưa được cài đặt",
+  "UpdErrSignature": "Không thể xác nhận bản cập nhật này là bản phát hành chính thức. Vui lòng thử lại sau.",
+  "UpdErrFileMismatch": "Trình cài đặt đã tải không khớp với bản phát hành đã ký nên đã bị xóa. Vui lòng thử lại."
 }

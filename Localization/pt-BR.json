@@ -433,5 +433,8 @@
   "TabsIntroTry": "Experimentar",
   "TabsIntroLater": "Não, obrigado",
   "ToastTabsOn": "Novas conversas agora abrem como abas no app.",
-  "ToastTabFallback": "Não foi possível abrir a aba, então '{0}' abriu em uma nova janela."
+  "ToastTabFallback": "Não foi possível abrir a aba, então '{0}' abriu em uma nova janela.",
+  "UpdVerifyFailed": "Por segurança, a atualização não foi instalada",
+  "UpdErrSignature": "Não foi possível confirmar que esta atualização é a versão oficial. Tente novamente mais tarde.",
+  "UpdErrFileMismatch": "O instalador baixado não correspondia à versão assinada e foi excluído. Tente novamente."
 }

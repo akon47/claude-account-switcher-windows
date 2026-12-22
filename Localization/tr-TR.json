@@ -433,5 +433,8 @@
   "TabsIntroTry": "Dene",
   "TabsIntroLater": "Hayır, teşekkürler",
   "ToastTabsOn": "Yeni sohbetler artık uygulama içinde sekme olarak açılıyor.",
-  "ToastTabFallback": "Sekme açılamadığı için '{0}' yeni bir pencerede açıldı."
+  "ToastTabFallback": "Sekme açılamadığı için '{0}' yeni bir pencerede açıldı.",
+  "UpdVerifyFailed": "Güvenliğiniz için güncelleme yüklenmedi",
+  "UpdErrSignature": "Bu güncellemenin resmî sürüm olduğu doğrulanamadı. Lütfen daha sonra yeniden deneyin.",
+  "UpdErrFileMismatch": "İndirilen yükleyici imzalı sürümle eşleşmediği için silindi. Lütfen yeniden deneyin."
 }

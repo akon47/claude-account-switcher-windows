@@ -205,16 +205,22 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
         _cancellation = new CancellationTokenSource();
         try
         {
-            string path = await updates.DownloadAsync(info, this, _cancellation.Token);
+            var installer = await updates.DownloadAsync(info, this, _cancellation.Token);
 
             ProgressDetail = "";
             Show(UpdateStage.Applying, L["UpdApplying"], L["UpdApplyingBody"]);
             IsIndeterminate = true;
             TaskbarState = TaskbarItemProgressState.Indeterminate;
             await Task.Delay(900, _cancellation.Token); // 창이 왜 꺼지는지 읽을 시간
-            updates.Install(path);
+            updates.Install(installer);
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested) { CloseRequested?.Invoke(); }
+        catch (UpdateVerificationException ex)
+        {
+            // 서명이 없거나 맞지 않는다 — 설치하지 않는다. "그래도 설치"는 없다: 다시 시도하면 처음부터 다시 받아 확인한다.
+            _isDownloadFailed = true;
+            ShowError(L["UpdVerifyFailed"], ex);
+        }
         catch (Exception ex)
         {
             _isDownloadFailed = true;
@@ -248,7 +254,13 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
         IsIndeterminate = false;
         TaskbarState = TaskbarItemProgressState.Error;
         // 연결이 안 되거나 시간이 초과된 경우의 영어 예외 문구는 쓰는 사람에게 도움이 되지 않는다.
-        Show(UpdateStage.Error, headline, ex is HttpRequestException or OperationCanceledException ? L["UpdErrNetwork"] : ex.Message);
+        Show(UpdateStage.Error, headline, ex switch
+        {
+            UpdateVerificationException { Reason: UpdateFailure.FileMismatch } => L["UpdErrFileMismatch"],
+            UpdateVerificationException => L["UpdErrSignature"],
+            HttpRequestException or OperationCanceledException => L["UpdErrNetwork"],
+            _ => ex.Message,
+        });
     }
 
     private void Show(UpdateStage stage, string headline, string detail)

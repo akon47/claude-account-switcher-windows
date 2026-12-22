@@ -433,5 +433,8 @@
   "TabsIntroTry": "試試看",
   "TabsIntroLater": "不用了",
   "ToastTabsOn": "新對話現在會在應用程式內以分頁開啟。",
-  "ToastTabFallback": "無法以分頁開啟，已在新視窗中開啟「{0}」。"
+  "ToastTabFallback": "無法以分頁開啟，已在新視窗中開啟「{0}」。",
+  "UpdVerifyFailed": "為了安全，未安裝此更新",
+  "UpdErrSignature": "無法確認此更新是否為官方發行版本。請稍後再試。",
+  "UpdErrFileMismatch": "下載的安裝程式與已簽署的發行版本不一致，已將其刪除。請再試一次。"
 }

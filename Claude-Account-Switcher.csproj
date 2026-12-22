@@ -8,7 +8,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>0.18.2</Version>
+    <Version>0.19.0</Version>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
     <!-- ShellExtension\ 은 별도 프로젝트(NativeAOT 셸 확장), TerminalHost\ 도 별도 프로젝트(NativeAOT 터미널 호스트), tests\ 는 시험 프로젝트다. 루트 프로젝트의 기본 글롭에 딸려 들어오지 않게 뺀다. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);ShellExtension\**;TerminalHost\**;tests\**</DefaultItemExcludes>
@@ -38,6 +38,11 @@
     <Resource Include="Resources\app.png" />
     <!-- 스파스 패키지 서명 인증서(공개 부분). "새 메뉴에 표시"를 처음 켤 때 이 인증서를 신뢰 등록한다(Services\ShellPackage.cs). -->
     <EmbeddedResource Include="Installer\Package\signing.cer" LogicalName="PackageSigning.cer" />
+    <!-- 자동 업데이트의 서명을 확인하는 공개키들(Services/UpdateVerifier.cs). 개인키는 GitHub 시크릿에만 있다. -->
+    <EmbeddedResource Include="Installer\update-keys\*.pub" LogicalName="UpdateKey.%(Filename)" />
+    <!-- 시험 빌드 전용(-p:UpdateTestKey=<공개키 파일>): 시험 키로 서명한 업데이트를 받아들이는 설치 파일을 만들어 업데이트 흐름을
+         끝까지 돌려 볼 때만 쓴다. 릴리스 워크플로는 이 속성을 주지 않는다. -->
+    <EmbeddedResource Include="$(UpdateTestKey)" LogicalName="UpdateKey.test" Condition="'$(UpdateTestKey)' != ''" />
   </ItemGroup>
 
   <ItemGroup>

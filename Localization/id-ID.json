@@ -433,5 +433,8 @@
   "TabsIntroTry": "Coba",
   "TabsIntroLater": "Tidak, terima kasih",
   "ToastTabsOn": "Obrolan baru kini dibuka sebagai tab di aplikasi.",
-  "ToastTabFallback": "Tab tidak bisa dibuka, jadi '{0}' dibuka di jendela baru."
+  "ToastTabFallback": "Tab tidak bisa dibuka, jadi '{0}' dibuka di jendela baru.",
+  "UpdVerifyFailed": "Demi keamanan, pembaruan tidak dipasang",
+  "UpdErrSignature": "Tidak dapat memastikan bahwa pembaruan ini adalah rilis resmi. Coba lagi nanti.",
+  "UpdErrFileMismatch": "Penginstal yang diunduh tidak cocok dengan rilis bertanda tangan, jadi dihapus. Coba lagi."
 }

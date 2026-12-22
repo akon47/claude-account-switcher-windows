@@ -433,5 +433,8 @@
   "TabsIntroTry": "켜 보기",
   "TabsIntroLater": "괜찮아요",
   "ToastTabsOn": "이제 새 대화가 앱 안의 탭으로 열려요.",
-  "ToastTabFallback": "탭으로 열지 못해서 '{0}' 계정을 새 창으로 열었어요."
+  "ToastTabFallback": "탭으로 열지 못해서 '{0}' 계정을 새 창으로 열었어요.",
+  "UpdVerifyFailed": "안전을 위해 업데이트를 설치하지 않았어요",
+  "UpdErrSignature": "이 업데이트가 정식 배포본인지 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.",
+  "UpdErrFileMismatch": "받은 설치 파일이 서명된 내용과 달라서 지웠어요. 다시 시도해 주세요."
 }

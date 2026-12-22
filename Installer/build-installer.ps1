@@ -7,15 +7,18 @@
   3) NSIS(makensis)로 Setup.nsi 컴파일 → dist\Claude-Account-Switcher-Setup_v<버전>-x64.exe
 
   -Version 0.2.0  으로 버전을 주입할 수 있다(CI에서 태그 기반으로 전달). 생략 시 csproj 의 <Version> 사용.
+  -OutRoot <폴더>  publish\ 와 dist\ 를 저장소가 아니라 그 폴더 아래에 만든다(쓰고 있는 빌드를 건드리지 않고 시험용 설치 파일을 만들 때).
+  -UpdateTestKey <공개키 파일>  시험 키로 서명한 업데이트도 받아들이는 설치 파일을 만든다(업데이트 흐름을 끝까지 시험할 때만. 배포 금지).
 #>
 #Requires -Version 5
-param([string]$Version)
+param([string]$Version, [string]$OutRoot, [string]$UpdateTestKey)
 $ErrorActionPreference = 'Stop'
 
 $root       = Split-Path -Parent $PSScriptRoot          # 저장소 루트
 $proj       = Join-Path $root 'Claude-Account-Switcher.csproj'
-$publishDir = Join-Path $root 'publish\win-x64'
-$distDir    = Join-Path $root 'dist'
+$outRoot    = if ($OutRoot) { (New-Item -ItemType Directory -Force $OutRoot).FullName } else { $root }
+$publishDir = Join-Path $outRoot 'publish\win-x64'
+$distDir    = Join-Path $outRoot 'dist'
 $nsi        = Join-Path $PSScriptRoot 'Setup.nsi'
 
 # 단일 exe(압축)로 묶지 않는다. 어차피 설치 프로그램이 풀어 놓는 앱이라 묶어서 얻는 것이 없고, 재 보니(0.17.0, 같은 PC)
@@ -36,6 +39,10 @@ if ($Version) {
   $v = $Version.TrimStart('v', 'V')
   $pubArgs += "-p:Version=$v"
   Write-Host "   injected version = $v"
+}
+if ($UpdateTestKey) {
+  $pubArgs += "-p:UpdateTestKey=$((Resolve-Path $UpdateTestKey).Path)"
+  Write-Host "   TEST BUILD: also trusts update key $UpdateTestKey" -ForegroundColor Yellow
 }
 & dotnet @pubArgs
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish 실패' }

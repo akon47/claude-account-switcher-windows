@@ -136,6 +136,9 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
   announced without interrupting you: a banner at the top of the main window (**Update** / **Skip this version**) and a
   tray notification. You can also check by hand from the tray menu or Settings. Updating is hands-off: the installer
   shows only a progress bar (no Next buttons), then restarts the app and tells you which version you're on.
+  Updates are **signature-checked**: each release carries a signed manifest, and the app runs an installer only after
+  verifying that signature with the public key built into it and matching the file's size and SHA-256. An unsigned or
+  altered download is deleted, never run.
 - **14 UI languages**, auto-detected from your Windows display language (English, 한국어, 日本語,
   简体中文, 繁體中文, Español, Français, Deutsch, Português, Русский, Italiano, Türkçe, Tiếng Việt,
   Bahasa Indonesia). Each is a self-describing `Localization/<culture>.json` discovered at runtime —

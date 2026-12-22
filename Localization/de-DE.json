@@ -433,5 +433,8 @@
   "TabsIntroTry": "Ausprobieren",
   "TabsIntroLater": "Nein danke",
   "ToastTabsOn": "Neue Chats öffnen sich jetzt als Tabs in der App.",
-  "ToastTabFallback": "Der Tab ließ sich nicht öffnen, daher wurde '{0}' in einem neuen Fenster geöffnet."
+  "ToastTabFallback": "Der Tab ließ sich nicht öffnen, daher wurde '{0}' in einem neuen Fenster geöffnet.",
+  "UpdVerifyFailed": "Zur Sicherheit wurde das Update nicht installiert",
+  "UpdErrSignature": "Es ließ sich nicht bestätigen, dass dieses Update die offizielle Version ist. Bitte später erneut versuchen.",
+  "UpdErrFileMismatch": "Das heruntergeladene Installationsprogramm stimmte nicht mit der signierten Version überein und wurde gelöscht. Bitte erneut versuchen."
 }

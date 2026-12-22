@@ -433,5 +433,8 @@
   "TabsIntroTry": "Prova",
   "TabsIntroLater": "No, grazie",
   "ToastTabsOn": "Le nuove chat ora si aprono come schede nell'app.",
-  "ToastTabFallback": "Impossibile aprire la scheda: '{0}' è stato aperto in una nuova finestra."
+  "ToastTabFallback": "Impossibile aprire la scheda: '{0}' è stato aperto in una nuova finestra.",
+  "UpdVerifyFailed": "Per sicurezza, l'aggiornamento non è stato installato",
+  "UpdErrSignature": "Non è stato possibile confermare che questo aggiornamento sia la versione ufficiale. Riprova più tardi.",
+  "UpdErrFileMismatch": "Il programma di installazione scaricato non corrispondeva alla versione firmata ed è stato eliminato. Riprova."
 }

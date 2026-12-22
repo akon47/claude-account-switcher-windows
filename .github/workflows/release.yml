@@ -3,6 +3,10 @@ name: release
 # vX.Y.Z 태그를 푸시하면 자기완결 설치 파일을 빌드해 GitHub Release 로 올린다.
 # 버전은 태그에서 결정된다(build-installer.ps1 -Version).
 #
+# 자동 업데이트의 서명: 설치 파일의 설명서(update.json)를 만들어 UPDATE_SIGNING_KEY 로 서명하고(update.json.sig) 함께 올린다.
+# 앱은 그 서명을 자기 안의 공개키(Installer/update-keys/*.pub)로 확인한 설치 파일만 실행한다(Services/UpdateVerifier.cs).
+# 릴리스는 초안으로 만들어 자산이 모두 올라간 것을 확인한 뒤에 공개한다 — 서명이 빠진 채로 "최신 릴리스"가 되는 순간이 없게.
+#
 # 수동 실행(Actions > release > Run workflow)은 시험용이다: 같은 단계로 인스톨러를 빌드하되 릴리스를 만들지 않고
 # 워크플로 아티팩트로만 올린다(버전은 csproj 값). 태그를 밀기 전에 러너에서 빌드·서명이 되는지 확인할 때 쓴다.
 on:
@@ -121,12 +125,35 @@ jobs:
             throw '서명 인증서가 있는데 스파스 패키지가 만들어지지 않았습니다.'
           }
 
+      # 자동 업데이트용 서명. 개인키는 이 단계에만 넘긴다(MSIX 서명 키와는 다른 키다 — Installer/new-update-key.ps1 로 만든다).
+      # 스크립트가 서명한 뒤 앱에 든 공개키로 다시 확인하므로, 시크릿의 키가 앱이 아는 키가 아니면 여기서 멈춘다.
+      # 태그 릴리스에서 키가 없으면 실패한다(서명 없는 릴리스는 내보내지 않는다). 수동 실행은 키가 있을 때만 서명해 본다.
+      - name: Sign update manifest
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = @(Get-ChildItem dist/Claude-Account-Switcher-Setup_v*-x64.exe)
+          if ($setup.Count -ne 1) { throw "설치 파일이 하나가 아닙니다: $($setup.Name -join ', ')" }
+          if (-not $env:UPDATE_SIGNING_KEY) {
+            if ($env:REF_TYPE -eq 'tag') { throw 'UPDATE_SIGNING_KEY 시크릿이 없습니다. 서명 없는 릴리스는 내보내지 않습니다.' }
+            Write-Host '::warning::UPDATE_SIGNING_KEY 시크릿이 없어 서명을 건너뜁니다(수동 실행).'
+            exit 0
+          }
+          $version = $setup[0].Name -replace '^.*Setup_v([\d.]+)-x64\.exe$', '$1'
+          ./Installer/sign-update.ps1 -Installer $setup[0].FullName -Version $version
+
       - name: Upload installer (manual run only)
         if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
         with:
           name: installer
-          path: dist/Claude-Account-Switcher-Setup_v*.exe
+          path: |
+            dist/Claude-Account-Switcher-Setup_v*.exe
+            dist/update.json
+            dist/update.json.sig
           retention-days: 7
 
       # 앱의 업데이트 창이 이 본문을 "바뀐 점"으로 보여 준다(Services/ReleaseNotes.cs 가 접두사·해시를 떼고 묶는다).
@@ -142,15 +169,43 @@ jobs:
           Get-Content notes.md
           exit 0
 
-      - name: Publish GitHub Release
+      # 초안으로 만든다: 자산이 올라가는 동안에는 "최신 릴리스"가 아니다(앱의 업데이트 확인·winget 이 반쯤 올라간 릴리스를 보지 않는다).
+      # 서드파티 액션은 태그가 아니라 커밋으로 고정한다(태그는 나중에 다른 코드를 가리키게 바뀔 수 있다). v2 = 3bb1273…
+      - name: Create draft release
         if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           name: ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
           body_path: notes.md
           generate_release_notes: true
-          files: dist/Claude-Account-Switcher-Setup_v*.exe
+          draft: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/Claude-Account-Switcher-Setup_v*.exe
+            dist/update.json
+            dist/update.json.sig
+
+      # 세 파일이 모두 올라간 것을 확인하고 공개한다. 하나라도 빠졌으면 초안으로 남는다(아무에게도 나가지 않는다).
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # 초안은 태그로는 찾을 수 없어 목록에서 찾는다.
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=30" | ConvertFrom-Json | Where-Object tag_name -eq $env:REF_NAME | Select-Object -First 1
+          if (-not $release) { throw "릴리스를 찾지 못했습니다: $env:REF_NAME" }
+          if (-not $release.draft) { Write-Host "이미 공개돼 있습니다: $env:REF_NAME"; exit 0 }
+          $names = @($release.assets | Where-Object state -eq 'uploaded' | ForEach-Object name)
+          $setup = @($names | Where-Object { $_ -match '^Claude-Account-Switcher-Setup_v[\d.]+-x64\.exe$' })
+          if ($setup.Count -ne 1 -or $names -notcontains 'update.json' -or $names -notcontains 'update.json.sig') {
+            throw "릴리스 자산이 모자랍니다(올라온 것: $($names -join ', ')). 초안으로 둡니다."
+          }
+          gh api -X PATCH "repos/$env:GITHUB_REPOSITORY/releases/$($release.id)" -F draft=false --silent
+          Write-Host "공개: $env:REF_NAME ($($names -join ', '))"
 
   # winget-pkgs 로 매니페스트 갱신 PR 자동 생성.
   # 같은 워크플로 실행 안에서 돌려야 한다(GITHUB_TOKEN 으로 만든 릴리스는 release 이벤트를
@@ -164,7 +219,8 @@ jobs:
     # 최초 1회 winget-pkgs 등록 전에는 실패하는 게 정상이므로 릴리스 런을 빨갛게 만들지 않는다.
     continue-on-error: true
     steps:
-      - uses: vedantmgoyal9/winget-releaser@v2
+      # v2 = b7370d4…(커밋으로 고정. 위 release 잡이 릴리스를 공개한 뒤에 돈다 — needs: release)
+      - uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54
         with:
           identifier: akon47.ClaudeAccountSwitcher
           release-tag: ${{ github.ref_name }}

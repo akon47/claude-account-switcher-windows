@@ -37,6 +37,25 @@
   복사하고, 인스톨러 `File /r`가 설치 폴더로 옮긴다. 각 JSON이 `_culture`/`_name` 메타를 품는다.
   **언어 추가 = 설치 폴더 `locale\`에 JSON 1개 떨궈 넣기(재컴파일 불필요)** 또는 `Localization\`에 추가 후 빌드.
   첫 실행 시 윈도우 UI 언어로 자동 선택.
+- **자동 업데이트의 서명 확인(0.19.0)**: 예전에는 릴리스의 Setup.exe 를 받아 그대로 실행했다 — 릴리스 자산이 바꿔치기되면 모든 사용자 PC 에서
+  실행된다. 이제 릴리스에 설명서 `update.json`(앱 식별자·버전·파일 이름·크기·SHA-256)과 그 서명 `update.json.sig`(ECDSA P-256/SHA-256,
+  r·s 를 이은 64바이트의 Base64)가 함께 올라오고, 앱은 **자기 안의 공개키로 서명을 확인한 설치 파일만** 실행한다(`Services/UpdateVerifier.cs`).
+  - **순서**: 서명 확인 → 그때서야 설명서를 읽어 앱 식별자·"태그의 버전 = 설명서의 버전"·지금보다 높은 버전·파일 이름꼴 확인 → 설명서가
+    말한 파일을 받아 크기·해시 대조(말한 크기를 넘으면 받다가 그만둔다) → 확인한 핸들을 쥔 채(쓰기·지우기 막음, `VerifiedInstaller`) 실행.
+    GitHub 가 알려 준 값(자산 크기 등)은 화면 표시에만 쓴다. 확인하지 못하면 파일을 지우고 오류 화면 — **"그래도 설치"는 만들지 않는다**.
+  - **키**: 공개키는 `Installer\update-keys\*.pub`(여러 개 가능, csproj 가 `UpdateKey.*` 로 임베드). 개인키는 GitHub 시크릿
+    `UPDATE_SIGNING_KEY`(PKCS#8 의 Base64)에만 있다 — MSIX 서명 키와 다른 키다. `Installer\new-update-key.ps1` 이 키를 만들어 개인키를
+    메모리에서 곧바로 `gh secret set` 의 표준 입력으로 보낸다(파일·화면·명령줄에 남기지 않는다). **시크릿은 다시 꺼낼 수 없다** — 지우면
+    그 키로는 더 서명할 수 없다. 키를 바꿀 때는 새 공개키를 더한 버전을 **예전 키로 서명해 먼저 내보낸 뒤** 시크릿을 바꾼다
+    (`-ReserveKeyFile` 로 예비 키를 만들어 두면 주 키를 잃어도 이어 갈 수 있다).
+  - **릴리스 쪽**: `Installer\sign-update.ps1`(Windows PowerShell 로도 돈다: CNG)이 설명서를 만들고 서명한 뒤 앱에 넣는 공개키로 다시 확인한다 —
+    맞지 않으면 릴리스가 멈춘다. release.yml 은 서명 단계에만 키를 넘기고, 태그 릴리스에서 키가 없으면 실패하며, 릴리스를 **초안으로 만들어
+    세 파일이 모두 올라간 것을 확인한 뒤 공개**한다. 서드파티 액션은 커밋 SHA 로 고정했다.
+  - **호환**: 0.18.x 까지의 앱은 서명을 모르고 이름에 "Setup" 이 든 .exe 를 받아 실행한다 → Setup exe 의 이름·자산 형식을 바꾸지 말 것.
+  - **시험**: `UpdateVerifierTests`(정상·서명 없음·틀린 서명·변조·다른 앱·낮은 버전·태그 불일치·이상한 파일 이름·키 여러 개 + 서명 스크립트를
+    실제로 돌려 앱이 받아들이는지). 끝까지 가는 시험은 시험 키로: `build-installer.ps1 -OutRoot <폴더> -UpdateTestKey <공개키>` 로 두 버전을
+    만들고 Windows Sandbox 에서 `--sandbox S --update-feed <로컬 주소> --apply-update <결과 파일>`(쓰는 앱에는 없는 길 — `--sandbox` 에서만 읽고,
+    주소를 바꿔도 서명 확인은 그대로다)로 "서명 없음·다른 키·변조는 거절, 정상은 설치"를 돌린다.
 - **자동 업데이트**: `Services/UpdateService.cs` 가 GitHub `releases/latest` 태그를 현재 어셈블리 버전과
   비교 → 새 버전이면 `*Setup.exe` 자산을 받아 인스톨러 실행(켜자마자 1회 + 6시간마다, 실패하면 30초~30분 간격 재시도, 트레이·설정의 수동 확인).
   **알림은 한 번에 한 군데**(Simple Remote Desktop·SimpleVPN 과 같은 흐름): 관리 창이 보이면 안내 띠 [나중에][업데이트] → 나중에/창을 닫으면
@@ -50,7 +69,7 @@
   **인스톨러·언인스톨러에서 앱을 끝낼 때 `taskkill /T` 금지(0.15.1 수정)**: 앱이 띄운 새 창(PowerShell·cmd → claude)은 앱의 자식
   프로세스라, 트리째 끝내면 업데이트·제거할 때마다 사용자가 열어 둔 claude 대화가 전부 꺼졌다(0.15.0 까지 실제로 그랬고,
   0.15.1 시험 중에도 이 세션이 그렇게 꺼졌다). `taskkill /F /IM <exe>` 로 앱만 끝낸다 — 자식 창은 부모가 죽어도 살아 있다.
-- **버전**: csproj `<Version>`(현재 0.18.2). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.19.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -240,7 +259,8 @@ Services/ApiKeyAccount.cs   API 키 계정의 연결 정보(settings.json env) �
 Services/ProfileStore.cs    캡처/전환/삭제/메타갱신 핵심 로직. CredentialSources(계정의 자격증명 후보:
                           활성이면 ~/.claude + 프로필 보관본) / HomeBelongsTo(~/.claude 가 이 프로필 계정인지).
                           Save 는 tmp→Replace(+.bak), Load 는 깨지면 .bak 폴백. oauthAccount.json 은 내용이 바뀔 때만 쓴다.
-Services/UpdateService.cs   GitHub Releases 기반 자동 업데이트(최신 확인/다운로드/인스톨러 실행)
+Services/UpdateService.cs   GitHub Releases 기반 자동 업데이트(최신 확인 → 서명된 설명서 확인 → 다운로드·대조 → 인스톨러 실행)
+Services/UpdateVerifier.cs  업데이트 서명 확인: 임베드한 공개키들 · 설명서(update.json) 검증 · 설치 파일 크기/해시 대조
 Services/SessionStore.cs   프로필별 대화 세션(트랜스크립트) 열거 + 다른 계정으로 복사해 이어하기(resume) 지원.
                           세션 파일 `<configdir>\projects\<enc>\<id>.jsonl`(enc 는 cwd 로만 결정→계정 무관).
                           ListForProfile: 프로필 폴더(+활성이면 ~/.claude) 훑어 cwd/미리보기/이름 파싱(양쪽에 있으면 더 최근 것).
@@ -325,6 +345,7 @@ powershell Installer\build-installer.ps1                  # 인스톨러 빌드 
 powershell Installer\build-installer.ps1 -Version 0.3.0   # 버전 주입(CI는 태그값 전달)
 powershell Resources\generate-icon.ps1                    # app.ico + 패키지 로고(Installer\Package\shell\*.png) 재생성
 powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키를 GitHub 시크릿(MSIX_CERT_PFX/PASSWORD)으로 등록
+powershell Installer\new-update-key.ps1                  # 자동 업데이트 서명 키 만들기(공개키 → update-keys\, 개인키 → 시크릿 UPDATE_SIGNING_KEY)
 ```
 
 - 인스톨러 빌드는 터미널 호스트(NativeAOT)와 스파스 패키지도 만든다 → **VS C++ 빌드 도구**(NativeAOT 링크)와 **Windows SDK**(makeappx/signtool)가 필요.
@@ -341,7 +362,8 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   설치 파일 57MB → 44MB 였다(묶으면 켤 때마다 압축을 풀고 네이티브 DLL 을 임시 폴더에 푼다). 설치 폴더에 파일이 420개쯤 놓인다.
   업데이트는 옛 제거 프로그램이 폴더를 통째로 비운 뒤 새로 깔아서 남는 파일이 없다. ReadyToRun 은 차이가 없어(268ms) 쓰지 않는다.
 - **릴리스**: `vX.Y.Z` 태그 푸시(또는 Actions의 `bump-version` 수동 실행) → `release` 워크플로가
-  자기완결 인스톨러를 빌드해 GitHub Release 로 올림 → 공개되면 `winget` 워크플로가 winget-pkgs PR 생성.
+  자기완결 인스톨러를 빌드하고 업데이트 설명서에 서명해(`UPDATE_SIGNING_KEY` 필수 — 없으면 실패) **초안 릴리스**로 올린 뒤,
+  설치 파일·update.json·update.json.sig 가 모두 올라간 것을 확인하고 공개 → 같은 워크플로의 `winget` 잡이 winget-pkgs PR 생성.
 
 ## 진행 상황
 
@@ -440,7 +462,7 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   칸 나누기·탭 옮기기·떼어 내기·배치 복원 / 터미널 호스트(앱이 꺼지거나 업데이트돼도 대화 유지, 다시 붙기) / 상태 막대(모델·컨텍스트·한도) /
   탭 상태 점 + "Claude가 멈추면 알림" / 한도를 다 쓰면 다른 계정으로 이어하기 / 링크 클릭 · 안전한 붙여넣기 · 선택 복사 · 글자 크기.
   **.NET 10** · **단일 exe → 폴더 배포**(설치 파일 약 45MB) · `--sandbox`(끝까지 가는 시험용 실행) · `--screenshot --page terminal` ·
-  시험 51개(터미널 33개: 출력 훑기·주소 찾기·상태 JSON·가상 콘솔 실제 실행·상태줄 스크립트·배치·호스트를 실제로 띄워 붙었다 떨어지기).
+  시험 65개(터미널 33개 · 업데이트 서명 14개: 출력 훑기·주소 찾기·상태 JSON·가상 콘솔 실제 실행·상태줄 스크립트·배치·호스트를 실제로 띄워 붙었다 떨어지기).
 
 ## 남은 일 / 다음 후보
 

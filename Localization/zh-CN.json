@@ -433,5 +433,8 @@
   "TabsIntroTry": "试试看",
   "TabsIntroLater": "不用了",
   "ToastTabsOn": "新对话现在会在应用内以标签页打开。",
-  "ToastTabFallback": "无法以标签页打开，已在新窗口中打开“{0}”。"
+  "ToastTabFallback": "无法以标签页打开，已在新窗口中打开“{0}”。",
+  "UpdVerifyFailed": "为了安全，未安装此更新",
+  "UpdErrSignature": "无法确认此更新是否为官方发布版本。请稍后重试。",
+  "UpdErrFileMismatch": "下载的安装程序与已签名的发布版本不一致，已将其删除。请重试。"
 }

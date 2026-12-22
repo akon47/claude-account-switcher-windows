@@ -62,6 +62,10 @@ public partial class App : Application
             SingleInstance.Scope = scope;
             LaunchRelay.Scope = scope;
             _sandboxed = true;
+
+            // --update-feed <주소>: 최신 릴리스를 그 주소에 묻는다(자동 업데이트를 끝까지 시험할 때). 서명 확인은 그대로다 —
+            // 주소를 바꿔도 앱에 든 공개키로 서명된 것만 설치된다. 쓰는 앱에는 이 길이 없다(--sandbox 에서만 읽는다).
+            if (Array.IndexOf(e.Args, "--update-feed") is >= 0 and var fi && fi + 1 < e.Args.Length) UpdateService.FeedOverride = e.Args[fi + 1];
         }
 
         FixToolTipBetweenShowDelay();
@@ -145,7 +149,12 @@ public partial class App : Application
             else Notify(L["UpdTitle"], updated);
         }
         else if (!e.Args.Contains("--show") && !firstRun && !e.Args.Contains("--autostart") && !_sandboxed) Notify("Claude Account Switcher", L["TrayRunningBody"]);
-        if (_sandboxed) return;
+        if (_sandboxed)
+        {
+            // --apply-update <결과 파일>: 화면을 거치지 않고 확인 → 받기 → 서명 확인 → 설치까지 돌리고 결과를 적는다(시험용).
+            if (Array.IndexOf(e.Args, "--apply-update") is >= 0 and var ai && ai + 1 < e.Args.Length) _ = ApplyUpdateForTestAsync(e.Args[ai + 1]);
+            return;
+        }
         _ = ShowModernMenuHintOnceAsync();
 
         // 세션 자동 유지 감시 시작(KeepSessionAlive 켜진 프로필의 5시간 창을 리셋 즉시 재시작).
@@ -680,6 +689,31 @@ public partial class App : Application
     /// 트레이의 [종료]. 앱이 직접 쥔 탭의 대화는 앱과 함께 닫히므로 먼저 묻는다. 호스트가 쥔 탭은 앱이 꺼져도 계속 돈다 —
     /// 모르고 있으면 "껐는데 왜 돌고 있지"가 되므로 처음 한 번 알려 준다(다시 켜면 탭이 돌아온다는 것, 끝내려면 탭을 닫으라는 것).
     /// </summary>
+    /// <summary>
+    /// 시험용(<c>--sandbox … --apply-update</c>): 업데이트 창이 하는 일을 화면 없이 그대로 한다 — 최신 릴리스 확인, 서명된 설명서 확인,
+    /// 설치 파일 받기·대조, 설치 프로그램 실행. 무슨 일이 있었는지 한 줄을 결과 파일에 적는다
+    /// (<c>verified 버전</c> · <c>none</c> · <c>refused 까닭</c> · <c>error …</c>).
+    /// </summary>
+    private async Task ApplyUpdateForTestAsync(string resultFile)
+    {
+        string result;
+        try
+        {
+            if (await UpdateService.CheckAsync() is not { } info) result = "none";
+            else
+            {
+                var installer = await UpdateService.DownloadAsync(info);
+                await File.WriteAllTextAsync(resultFile, $"verified {info.Version.ToString(3)}");
+                UpdateService.RunInstaller(installer, reopenWindow: false);
+                Shutdown();
+                return;
+            }
+        }
+        catch (UpdateVerificationException ex) { result = $"refused {ex.Reason}: {ex.Message}"; }
+        catch (Exception ex) { result = $"error {ex.GetType().Name}: {ex.Message}"; }
+        await File.WriteAllTextAsync(resultFile, result);
+    }
+
     private void ExitApp()
     {
         if (_terminals.LiveLocalCount is > 0 and var closing
@@ -994,8 +1028,8 @@ public partial class App : Application
         _menu.IsOpen = false;
     }
 
-    private static UpdateInfo SampleUpdate() => new(new Version(9, 9, 0), "v9.9.0", "", 58_419_555,
-        "- feat: 최신 Claude Code(2.1.348) 대응 + 대화 기록 보관 기간 설정 (7e31edc)\n- feat: 곧 지워질 대화 표시 + 백업에서 되살리기 (4402bcd)\n- docs: 문서 갱신 (b4eb05e)\n- fix: 업데이트가 열어 둔 claude 창을 모두 끄던 문제 (f73756d)\n\n**Full Changelog**: https://github.com");
+    private static UpdateInfo SampleUpdate() => new(new Version(9, 9, 0), "v9.9.0", 58_419_555,
+        "- feat: 최신 Claude Code(2.1.348) 대응 + 대화 기록 보관 기간 설정 (7e31edc)\n- feat: 곧 지워질 대화 표시 + 백업에서 되살리기 (4402bcd)\n- docs: 문서 갱신 (b4eb05e)\n- fix: 업데이트가 열어 둔 claude 창을 모두 끄던 문제 (f73756d)\n\n**Full Changelog**: https://github.com", new Dictionary<string, string>());
 
     private static void ShowSampleStage(UpdateWindowViewModel vm, string stage)
     {
