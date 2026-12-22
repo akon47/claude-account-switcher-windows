@@ -79,7 +79,7 @@
   **인스톨러·언인스톨러에서 앱을 끝낼 때 `taskkill /T` 금지(0.15.1 수정)**: 앱이 띄운 새 창(PowerShell·cmd → claude)은 앱의 자식
   프로세스라, 트리째 끝내면 업데이트·제거할 때마다 사용자가 열어 둔 claude 대화가 전부 꺼졌다(0.15.0 까지 실제로 그랬고,
   0.15.1 시험 중에도 이 세션이 그렇게 꺼졌다). `taskkill /F /IM <exe>` 로 앱만 끝낸다 — 자식 창은 부모가 죽어도 살아 있다.
-- **버전**: csproj `<Version>`(현재 0.21.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.21.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -532,6 +532,7 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   시험 78개. 화면 확인: `--split grid+zoom|grid+equal|none+last`, `--tabs 16`(넘침), `--page sessions --search <글>`.
   **사람 손으로 안 해 본 것**: 단축키로 크게 보기를 오가는 것(화면이 칸을 옮겨 다닌다 — 그리기는 찍어서 확인) · 탭 목록 메뉴에서 고르기 ·
   한도 풀림 알림(시각이 지나야 뜬다) · 대화가 아주 많을 때 내용 검색의 속도.
+- **0.21.1**(2026-12-22): 떼어 낸 창을 X 로 닫으면 "예상하지 못한 오류" 창이 뜨고 빈 창이 남던 것(아래 함정).
 
 ## 남은 일 / 다음 후보
 
@@ -681,6 +682,12 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
     마우스 이동을 한 번 더 일으켜 끌기 시작이 겹쳐 불리면, 표시 창이 두 벌 뜨고 한 벌은 닫히지 않는다. "끄는 중"을 붙잡기 전에 적고,
     끝날 때는 변수에 든 것만이 아니라 띄운 표시 창을 모두 닫는다(`OverlayWindow.CloseAll`). 단추를 뗀 소식이 안 올 때를 대비해
     끄는 동안 마우스 단추도 직접 지켜본다(`StartWatching`).
+  - **떼어 낸 창을 X 로 닫을 때 그 창에 Close 를 또 부르지 않는다(0.21.1 수정, 0.18.0 부터 있던 버그 — 사용자가 겪음)**: X → Closing 에서
+    탭을 대화 창으로 돌려보내면 "창이 없어졌다"(WindowRemoved)가 오고, 거기서 닫히는 중인 창에 `Close()` 를 불러 WPF 가
+    "창을 닫는 중에는 … Close … 를 호출할 수 없습니다"를 던졌다(오류 창이 뜨고, 닫기를 취소해 둔 탓에 빈 창이 남았다). 이제 Closing 에서
+    닫기를 취소하지 않고, 창을 목록(`_terminalWindows`)에서 먼저 뺀 뒤 탭을 돌려보낸다 — 창은 그대로 닫힌다(`App.ReturnTabsOnClose`).
+    배치 모델 시험만으로는 못 잡는다(창의 닫기 처리는 앱에 있다) → `--screenshot --page terminal --tabs 2 --split detach+close` 가 같은
+    닫기 처리를 단 창을 실제로 닫는다(`<png>.state.txt` 의 open=1 · tabsInMain=2, 고치기 전에는 같은 예외로 죽는다).
   - **놓아도 제자리인 곳에는 놓을 자리 표시를 그리지 않는다**(0.20.0, 사용자 지적): 자기 탭의 앞·뒤(같은 칸의 자기 자리와 바로 다음 자리)는
     순서가 바뀌지 않는데 파란 선이 자기 탭의 왼쪽·오른쪽을 오가서 옮겨지는 것처럼 보였다. `Resolve` 가 그 자리에서는 null 을 돌려준다
     (`--drop` 으로 확인: 자기 탭의 양쪽 반·다음 탭의 왼쪽 반은 nothing, 다음 탭의 오른쪽 반은 moved).

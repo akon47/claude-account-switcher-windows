@@ -160,10 +160,16 @@ Step 'screens' {
     $text = if (Test-Path "$png.screen.txt") { Get-Content "$png.screen.txt" -Raw } else { '' }
     if ($p.ExitCode -ne 0 -or -not (Test-Path $png) -or $text -notmatch 'cas-terminal-ok') { $bad += "$l/terminal exit=$($p.ExitCode)" }
   }
+  # 떼어 낸 창을 X 로 닫기: 탭이 대화 창으로 돌아오고 창이 닫혀야 한다(0.21.0 까지는 여기서 예외가 났다 — 창의 닫기 처리는
+  # 앱에 있어 단위 시험으로는 못 잡는다).
+  $png = Join-Path "$Out\screens" 'ko-KR-terminal-detach-close.png'
+  $p = Wait-Exit $instExe @('--screenshot', "`"$png`"", '--page', 'terminal', '--lang', 'ko-KR', '--demo', '--tabs', '2', '--split', 'detach+close', '--run', '"echo cas-terminal-ok"', '--wait', '3000') 60
+  $state = if (Test-Path "$png.state.txt") { Get-Content "$png.state.txt" -Raw } else { '' }
+  if ($p.ExitCode -ne 0 -or $state -notmatch 'open=1 tabsInMain=2') { $bad += "detached window close exit=$($p.ExitCode)" }
   # 터미널 호스트(앱이 꺼져도 탭의 대화를 살려 두는 exe)가 설치 폴더에 들어 있어야 한다 — 없으면 탭이 앱과 함께 꺼진다.
   if (-not (Test-Path "$instDir\terminal-host\Claude-Account-Switcher.TerminalHost.exe")) { $bad += 'terminal host exe missing' }
   if ($bad) { throw "screens failed: $($bad -join ', ')" }
-  "$($jobs.Count + 2) screens"
+  "$($jobs.Count + 3) screens"
 }
 
 Step 'uninstall' {

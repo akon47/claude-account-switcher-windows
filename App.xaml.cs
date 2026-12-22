@@ -589,13 +589,7 @@ public partial class App : Application
             }
             else
             {
-                // 닫기 = 탭들을 대화 창으로 돌려보내기. 창 자체는 그 뒤에(WindowRemoved) 닫힌다.
-                window.Closing += (_, args) =>
-                {
-                    if (!_terminalWindows.ContainsKey(vm)) return;
-                    args.Cancel = true;
-                    _workspace.CloseWindow(vm);
-                };
+                ReturnTabsOnClose(window, vm);
                 PlaceDetachedWindow(window, position);
             }
         }
@@ -711,6 +705,20 @@ public partial class App : Application
         if (!_store.Data.TerminalNotifications || IsWatching(session)) return;
         Notify($"{session.Profile.Name} · {session.TabDetail}", L["TermNotifyLimit"], () => OpenTab(session));
     }
+
+    /// <summary>
+    /// 떼어 낸 창을 X 로 닫으면 그 탭들을 대화 창으로 돌려보낸다(대화는 끝나지 않는다). 창은 그대로 닫히게 둔다.
+    /// <para>
+    /// 여기서 창을 또 닫으려 하면 안 된다: 탭을 돌려보내면 창이 없어졌다는 소식(WindowRemoved → <see cref="CloseTerminalWindow"/>)이
+    /// 오는데, 닫히는 중인 창에 Close 를 부르면 WPF 가 예외를 던진다 — 0.21.0 까지 X 를 누르면 "예상하지 못한 오류" 창이 뜨고 빈 창이
+    /// 남았다(사용자가 겪음). 그래서 목록에서 먼저 빼 둔다: 그 소식이 왔을 때 닫을 창이 없다.
+    /// 탭이 다 빠져서 닫히는 경우(앱이 Close 를 부른다)는 이미 목록에 없어 아무것도 하지 않는다.
+    /// </para>
+    /// </summary>
+    private void ReturnTabsOnClose(TerminalWindow window, TerminalWindowViewModel vm) => window.Closing += (_, _) =>
+    {
+        if (_terminalWindows.Remove(vm)) _workspace.CloseWindow(vm);
+    };
 
     private void CloseTerminalWindow(TerminalWindowViewModel vm)
     {
@@ -984,6 +992,17 @@ public partial class App : Application
                 TerminalWindow? detached = null;
                 _workspace.WindowAdded += (vm, _) => detached = new TerminalWindow(vm) { Width = 760, Height = 420 };
                 _workspace.Detach(opened[1]);
+                if (detached is not null && after == "close")
+                {
+                    // "detach+close": 떼어 낸 창을 X 로 닫은 것처럼 — 평소와 같은 닫기 처리를 달아 닫는다(탭이 대화 창으로 돌아와야 한다).
+                    var detachedVm = (TerminalWindowViewModel)detached.DataContext;
+                    _terminalWindows[detachedVm] = detached;
+                    _workspace.WindowRemoved += CloseTerminalWindow;
+                    ReturnTabsOnClose(detached, detachedVm);
+                    detached.Show();
+                    detached.Close();
+                    break;
+                }
                 if (detached is not null)
                 {
                     window.Show();
@@ -1063,6 +1082,7 @@ public partial class App : Application
 
         // 탭의 상태(일하는 중 · 확인 필요 · 무엇을 기다리는지)도 남긴다.
         await File.WriteAllLinesAsync(output + ".state.txt", _terminals.Sessions.Select(s =>
+            $"windows={_workspace.Windows.Count} open={Windows.OfType<TerminalWindow>().Count()} tabsInMain={_workspace.Main.Root.Groups.Sum(g => g.Tabs.Count)} " +
             $"awake={_terminals.IsKeepingAwake} " +
             $"{s.Profile.Name}: busy={s.IsBusy} attention={s.NeedsAttention} waiting={s.Program?.Kind ?? "-"} hooks={s.HasAttentionHooks} title={(s.ProgramTitle is { Length: > 0 } t ? $"U+{(int)t[0]:X4}" : "-")}"));
 
