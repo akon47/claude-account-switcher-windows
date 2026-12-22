@@ -167,6 +167,14 @@ internal static class NativeMethods
         public Rect Area;
     }
 
+    // WPF 가 가로채는 키(Tab·방향키)를 터미널의 창에 직접 넘길 때 쓴다(TerminalView.SendToTerminal).
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool TranslateMessage(ref System.Windows.Interop.MSG message);
+
+    [DllImport("user32.dll", EntryPoint = "DispatchMessageW")]
+    public static extern nint DispatchMessage(ref System.Windows.Interop.MSG message);
+
     [DllImport("user32.dll")]
     public static extern nint SetFocus(nint hwnd);
 

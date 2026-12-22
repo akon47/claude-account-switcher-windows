@@ -240,6 +240,30 @@ public sealed class TerminalView : Border
         // 프로그램이 처리하게 둔다 — claude 는 클립보드의 그림을 직접 읽는다.
         if (copy) e.Handled = CopySelection();
         else if (paste) e.Handled = PasteClipboard();
+        else if (IsNavigationKey(e, modifiers)) e.Handled = SendToTerminal();
+    }
+
+    // WPF 는 Tab 과 방향키를 "다음 컨트롤로 옮기기"로 쓴다 — 터미널에 포커스가 있어도 그렇다. 옮겨 갈 컨트롤(탭의 닫기 버튼, [+],
+    // 상태 막대의 버튼)이 있으면 포커스가 그리로 가고 키는 터미널에 닿지 않는다: claude 에서 Tab 으로 추천 글을 받아들일 수 없었다
+    // (사용자가 겪음). 이 키들은 터미널의 것이다. Ctrl+Tab(다음 탭)만 창의 단축키로 남긴다.
+    private static bool IsNavigationKey(KeyEventArgs e, ModifierKeys modifiers) => e.Key switch
+    {
+        Key.Tab => !modifiers.HasFlag(ModifierKeys.Control),
+        Key.Left or Key.Right or Key.Up or Key.Down => true,
+        _ => false,
+    };
+
+    /// <summary>
+    /// 지금 처리 중인 키 메시지를 터미널의 창에 직접 넘긴다 — WPF 가 "처리했다"고 친 키는 창에 가지 않으므로, 우리가 처리했다고 하려면
+    /// 창에 넘기는 일도 우리가 해야 한다. 메시지 그대로 넘기므로 터미널이 평소처럼 키를 바꿔 보낸다(조합키·입력 방식 그대로).
+    /// </summary>
+    private bool SendToTerminal()
+    {
+        var message = ComponentDispatcher.CurrentKeyboardMessage;
+        if (_host is not { Handle: not 0 } host || message.hwnd != host.Handle) return false;
+        NativeMethods.TranslateMessage(ref message);
+        NativeMethods.DispatchMessage(ref message);
+        return true;
     }
 
     /// <summary>선택한 글을 클립보드로 옮긴다(선택은 풀린다). 선택이 없었으면 false.</summary>

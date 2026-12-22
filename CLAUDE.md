@@ -78,7 +78,7 @@
   **인스톨러·언인스톨러에서 앱을 끝낼 때 `taskkill /T` 금지(0.15.1 수정)**: 앱이 띄운 새 창(PowerShell·cmd → claude)은 앱의 자식
   프로세스라, 트리째 끝내면 업데이트·제거할 때마다 사용자가 열어 둔 claude 대화가 전부 꺼졌다(0.15.0 까지 실제로 그랬고,
   0.15.1 시험 중에도 이 세션이 그렇게 꺼졌다). `taskkill /F /IM <exe>` 로 앱만 끝낸다 — 자식 창은 부모가 죽어도 살아 있다.
-- **버전**: csproj `<Version>`(현재 0.19.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.19.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -568,6 +568,12 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
     "붙어 있는지"는 잠금으로 지키고, 컨트롤을 놓기 전에는 `Connection.Suspend()` 로 멈춘다(사라진 컨트롤로 출력이 가면 죽는다).
   - **키는 WPF 가 먼저 본다**: 안쪽 창으로 가는 키도 `PreviewKeyDown` 이 뜬다(확인함) → 창의 단축키(Ctrl+Tab 등)와 복사·붙여넣기를
     거기서 처리하면 터미널로 가지 않는다. 마우스는 안쪽 창이 직접 받으므로 `MessageHook` 으로 본다.
+  - **Tab·방향키는 터미널에 직접 넘긴다(0.19.1, 사용자가 겪음 — claude 에서 Tab 으로 추천 글을 받아들일 수 없고 포커스가 창의 버튼으로 갔다)**:
+    WPF 의 키보드 탐색(KeyboardNavigation)이 KeyDown 뒤에 Tab·방향키로 "다음 컨트롤"을 찾아 포커스를 옮기고 키를 처리한 것으로 친다 —
+    그러면 메시지가 안쪽 창에 가지 않는다. HwndHost 를 직접 만든 것이라면 `TranslateAcceleratorCore` 로 "내 키"라고 하면 되지만 컨트롤은
+    패키지의 것이라, `PreviewKeyDown` 에서 지금의 키 메시지(`ComponentDispatcher.CurrentKeyboardMessage`)를 `TranslateMessage`·`DispatchMessage`
+    로 안쪽 창에 직접 넘기고 처리했다고 한다(`TerminalView.SendToTerminal`). 메시지 그대로라 조합키·입력 방식이 평소와 같다.
+    Ctrl+Tab(다음 탭)만 창의 단축키로 남긴다. 실제 키 입력으로 확인: cmd 에서 ↑ 로 지난 명령, Tab 으로 파일 이름 완성.
   - **claude 는 전체 화면에서 마우스를 직접 받는다**(DECSET 1000 계열 — 2.1.354 기본 화면에서 켜지는 것을 확인). 그동안 클릭·끌기·휠은
     컨트롤이 claude 로 보낸다. 앱은 그 위에 우클릭(복사/붙여넣기)과 "링크를 그냥 클릭하면 열기"만 얹는다. claude 의 규칙은 Ctrl+클릭이
     링크 열기라서(그때는 claude 가 스스로 연다) Ctrl+클릭에는 앱이 나서지 않는다 — 둘 다 열면 두 번 열린다.
