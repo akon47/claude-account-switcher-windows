@@ -36,6 +36,20 @@ public static class AppPaths
     public static string BackupsDir => Path.Combine(AppDataDir, "backups");
     public static string DataFile => Path.Combine(AppDataDir, "profiles.json");
 
+    /// <summary>앱 안 탭마다 claude 가 상태(모델·한도)를 적어 주는 파일을 두는 곳. 탭이 닫히면 지우고, 앱을 켤 때 주인 없는 것을 비운다.</summary>
+    public static string TerminalStatusDir => Path.Combine(AppDataDir, "terminal", "status");
+
+    /// <summary>호스트가 쥐고 있는(앱이 꺼져도 도는) 탭을 적어 두는 곳. 앱을 켜면 여기를 보고 다시 붙는다.</summary>
+    public static string TerminalRecordsDir => Path.Combine(AppDataDir, "terminal", "hosts");
+
+    /// <summary>
+    /// 터미널 호스트 실행 파일을 복사해 두고 띄우는 곳 — 설치 폴더 밖이어야 한다(설치 폴더에서 돌면 업데이트가 그 파일을 바꾸지 못한다).
+    /// 실행 파일이라 로밍되는 %APPDATA% 가 아니라 %LOCALAPPDATA% 에 둔다.
+    /// </summary>
+    public static string TerminalHostDir => DataOverride is { } data
+        ? Path.Combine(data, "terminal-host")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeAccountSwitcher", "terminal-host");
+
     public static void EnsureDirs()
     {
         Directory.CreateDirectory(AppDataDir);

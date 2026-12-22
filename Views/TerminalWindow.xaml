@@ -1,0 +1,691 @@
+<ctrl:ThemedWindow
+    x:Class="ClaudeAccountSwitcher.Views.TerminalWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:b="clr-namespace:ClaudeAccountSwitcher.Behaviors"
+    xmlns:ctrl="clr-namespace:ClaudeAccountSwitcher.Controls"
+    xmlns:loc="clr-namespace:ClaudeAccountSwitcher.Localization"
+    xmlns:term="clr-namespace:ClaudeAccountSwitcher.Services.Terminal"
+    xmlns:vm="clr-namespace:ClaudeAccountSwitcher.ViewModels"
+    mc:Ignorable="d"
+    Title="{loc:Loc TermWindowTitle}"
+    Icon="pack://application:,,,/Resources/app.ico"
+    Width="1100"
+    Height="700"
+    MinWidth="560"
+    MinHeight="360"
+    ResizeMode="CanResize"
+    WindowStartupLocation="CenterScreen"
+    Style="{DynamicResource ThemedWindowStyle}"
+    b:WindowPlacementBehavior.Placement="{Binding WindowPlacement}"
+    b:WindowPlacementBehavior.SaveCommand="{Binding SavePlacementCommand}"
+    >
+    <ctrl:ThemedWindow.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+
+        <!-- 상태 막대의 버튼(폴더 열기 · 다른 계정으로 이어하기): 올리면 막대 높이를 꽉 채우는 네모로 밝아진다.
+             막대에 붙어 있는 항목이라 모서리를 둥글리지 않는다 — 알약 모양은 막대 안에서 따로 떠 보인다. -->
+        <Style x:Key="FooterButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Padding" Value="8 0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border
+                            x:Name="Back"
+                            Background="{TemplateBinding Background}"
+                            Padding="{TemplateBinding Padding}"
+                            >
+                            <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="False" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Back" Property="Background" Value="{DynamicResource CharcoalAshBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource WhiteBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Back" Property="Background" Value="{DynamicResource DimGrayBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 메뉴 한 줄(TerminalMenuEntry)을 그리는 모양: "다른 계정으로 이어하기"의 계정 목록 -->
+        <Style x:Key="MenuEntryStyle" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+            <Setter Property="Header" Value="{Binding Header}" />
+            <Setter Property="InputGestureText" Value="{Binding Gesture}" />
+            <Setter Property="ToolTip" Value="{Binding Tip}" />
+            <Setter Property="Command" Value="{Binding Command}" />
+        </Style>
+
+        <!-- 상태 막대의 [다른 계정으로 이어하기 ▾] -->
+        <ContextMenu
+            x:Key="ContinueMenu"
+            ItemsSource="{Binding ContinueMenu}"
+            ItemContainerStyle="{StaticResource MenuEntryStyle}"
+            b:MenuBehaviors.OpenedCommand="{Binding LoadContinueMenuCommand}"
+            />
+
+        <!-- [+] 메뉴와 그 하위 메뉴(계정 ▸ 최근 폴더)가 같은 모양을 쓴다. DataContext 는 TerminalMenuEntry. -->
+        <ContextMenu
+            x:Key="NewTabMenu"
+            x:Shared="False"
+            ItemsSource="{Binding NewTabMenu}"
+            b:MenuBehaviors.OpenedCommand="{Binding LoadNewTabMenuCommand}"
+            >
+            <ContextMenu.Resources>
+                <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                    <Setter Property="Header" Value="{Binding Header}" />
+                    <Setter Property="InputGestureText" Value="{Binding Gesture}" />
+                    <Setter Property="ToolTip" Value="{Binding Tip}" />
+                    <Setter Property="Command" Value="{Binding Command}" />
+                    <Setter Property="ItemsSource" Value="{Binding Children}" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsAccent}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource AzureMistBrush}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ContextMenu.Resources>
+        </ContextMenu>
+
+        <!-- 한도 표시 하나: 이름 · 막대 · 남은 비율 · 초기화까지. 색은 남은 양(넉넉=초록, 줄어듦=주황, 거의 없음=빨강). -->
+        <DataTemplate DataType="{x:Type vm:UsageMeter}">
+            <StackPanel
+                Orientation="Horizontal"
+                Margin="16 0 0 0"
+                VerticalAlignment="Center"
+                Background="Transparent"
+                ToolTip="{Binding Tip}"
+                >
+                <TextBlock
+                    Text="{Binding Label}"
+                    FontSize="11"
+                    VerticalAlignment="Center"
+                    Foreground="{DynamicResource SageMistBrush}"
+                    />
+                <ProgressBar
+                    Width="52"
+                    Height="4"
+                    Margin="7 1 7 0"
+                    VerticalAlignment="Center"
+                    Maximum="100"
+                    Value="{Binding Percent, Mode=OneWay}"
+                    >
+                    <ProgressBar.Style>
+                        <Style TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
+                            <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Level}" Value="High">
+                                    <Setter Property="Foreground" Value="{DynamicResource EmeraldBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Level}" Value="Medium">
+                                    <Setter Property="Foreground" Value="{DynamicResource AmberBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Level}" Value="Low">
+                                    <Setter Property="Foreground" Value="{DynamicResource VermilionBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ProgressBar.Style>
+                </ProgressBar>
+                <TextBlock
+                    Text="{Binding Text}"
+                    VerticalAlignment="Center"
+                    FontWeight="SemiBold"
+                    >
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Level}" Value="High">
+                                    <Setter Property="Foreground" Value="{DynamicResource EmeraldBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Level}" Value="Medium">
+                                    <Setter Property="Foreground" Value="{DynamicResource AmberBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Level}" Value="Low">
+                                    <Setter Property="Foreground" Value="{DynamicResource VermilionBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBlock
+                    Text="{Binding Reset}"
+                    Margin="7 0 0 0"
+                    FontSize="11"
+                    VerticalAlignment="Center"
+                    Foreground="{DynamicResource SageMistBrush}"
+                    >
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Reset}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 탭 하나. DataContext 는 TerminalSession, 명령은 Tag 에 실어 둔 창의 뷰모델에 있다(메뉴는 시각 트리 밖이라 Tag 를 거친다). -->
+        <DataTemplate x:Key="TabTemplate" DataType="{x:Type term:TerminalSession}">
+            <Border
+                x:Name="Tab"
+                Height="30"
+                MaxWidth="260"
+                Margin="0 0 2 0"
+                CornerRadius="6 6 0 0"
+                Background="Transparent"
+                SnapsToDevicePixels="True"
+                Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
+                ToolTip="{Binding TabTip}"
+                ctrl:TabDrag.Role="Tab"
+                >
+                <Border.InputBindings>
+                    <MouseBinding
+                        MouseAction="LeftClick"
+                        Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        CommandParameter="{Binding}"
+                        />
+                    <!-- 우클릭한 탭이 메뉴의 대상이 되게 먼저 고른다 -->
+                    <MouseBinding
+                        MouseAction="RightClick"
+                        Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        CommandParameter="{Binding}"
+                        />
+                    <MouseBinding
+                        MouseAction="MiddleClick"
+                        Command="{Binding DataContext.CloseCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                        CommandParameter="{Binding}"
+                        />
+                </Border.InputBindings>
+                <Border.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem
+                            Header="{loc:Loc TermDuplicate}"
+                            InputGestureText="Ctrl+Shift+T"
+                            Command="{Binding PlacementTarget.Tag.DuplicateCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            CommandParameter="{Binding}"
+                            />
+                        <MenuItem
+                            Header="{loc:Loc TermSplitRight}"
+                            InputGestureText="Ctrl+Shift+D"
+                            Command="{Binding PlacementTarget.Tag.SplitRightCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            CommandParameter="{Binding}"
+                            />
+                        <MenuItem
+                            Header="{loc:Loc TermSplitDown}"
+                            InputGestureText="Alt+Shift+D"
+                            Command="{Binding PlacementTarget.Tag.SplitDownCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            CommandParameter="{Binding}"
+                            />
+                        <Separator />
+                        <MenuItem
+                            Header="{loc:Loc TermMoveRight}"
+                            Command="{Binding PlacementTarget.Tag.MoveRightCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            CommandParameter="{Binding}"
+                            />
+                        <MenuItem
+                            Header="{loc:Loc TermMoveDown}"
+                            Command="{Binding PlacementTarget.Tag.MoveDownCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            CommandParameter="{Binding}"
+                            />
+                        <MenuItem
+                            Header="{loc:Loc TermDetach}"
+                            Command="{Binding PlacementTarget.Tag.DetachCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            CommandParameter="{Binding}"
+                            />
+                        <Separator />
+                        <!-- 한도를 다 썼을 때: 이 대화를 다른 계정으로 넘겨 같은 칸에서 이어한다 -->
+                        <MenuItem
+                            Header="{loc:Loc TermContinue}"
+                            ItemsSource="{Binding PlacementTarget.Tag.ContinueMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            ItemContainerStyle="{StaticResource MenuEntryStyle}"
+                            b:MenuBehaviors.SubmenuOpenedCommand="{Binding PlacementTarget.Tag.LoadContinueMenuCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            />
+                        <MenuItem
+                            Header="{loc:Loc CtxOpenFolder}"
+                            Command="{Binding PlacementTarget.Tag.OpenFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            CommandParameter="{Binding}"
+                            />
+                        <Separator />
+                        <MenuItem
+                            Header="{loc:Loc TermCloseTab}"
+                            InputGestureText="Ctrl+Shift+W"
+                            Command="{Binding PlacementTarget.Tag.CloseCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            CommandParameter="{Binding}"
+                            />
+                    </ContextMenu>
+                </Border.ContextMenu>
+                <Grid>
+                    <DockPanel Margin="11 0 4 0">
+                        <Button
+                            x:Name="CloseButton"
+                            DockPanel.Dock="Right"
+                            Width="20"
+                            Height="20"
+                            Margin="6 0 0 0"
+                            Style="{DynamicResource RowIconButtonStyle}"
+                            ToolTip="{loc:Loc TermCloseTab}"
+                            Command="{Binding DataContext.CloseCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                            CommandParameter="{Binding}"
+                            >
+                            <!-- × 도 선으로: 8px 대각선 둘 -->
+                            <Path
+                                Width="8"
+                                Height="8"
+                                Data="M0,0 L8,8 M8,0 L0,8"
+                                Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                StrokeThickness="1"
+                                />
+                        </Button>
+                        <!-- 상태 점: 쉬는 중(회색) · 일하는 중(하늘색, 깜빡임) · 안 보는 사이 끝남(초록) · 끝난 탭(빨강) -->
+                        <Ellipse
+                            x:Name="Dot"
+                            Width="7"
+                            Height="7"
+                            Margin="0 1 8 0"
+                            VerticalAlignment="Center"
+                            Fill="{DynamicResource DimGrayBrush}"
+                            />
+                        <TextBlock
+                            x:Name="Name"
+                            Text="{Binding Profile.Name}"
+                            VerticalAlignment="Center"
+                            Foreground="{DynamicResource SoftAshBrush}"
+                            TextTrimming="CharacterEllipsis"
+                            />
+                        <TextBlock
+                            x:Name="Detail"
+                            Text="{Binding TabDetail}"
+                            Margin="7 0 0 0"
+                            VerticalAlignment="Center"
+                            Foreground="{DynamicResource SageMistBrush}"
+                            TextTrimming="CharacterEllipsis"
+                            />
+                    </DockPanel>
+                    <Border
+                        x:Name="Underline"
+                        Height="2"
+                        Margin="6 0"
+                        VerticalAlignment="Bottom"
+                        CornerRadius="1"
+                        Background="{DynamicResource DimGrayBrush}"
+                        Visibility="Collapsed"
+                        />
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <Trigger SourceName="Tab" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Tab" Property="Background" Value="{DynamicResource WhiteBrushOpacity10}" />
+                </Trigger>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                    <Setter TargetName="Tab" Property="Background" Value="{DynamicResource CharcoalAshBrushOpacity50}" />
+                    <Setter TargetName="Underline" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Name" Property="Foreground" Value="{DynamicResource WhiteBrush}" />
+                    <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
+                </DataTrigger>
+                <!-- 쓰는 칸의 보이는 탭만 강조색 밑줄. 다른 칸의 보이는 탭은 회색 밑줄(칸을 흐리게 하지는 않는다) -->
+                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                    <Setter TargetName="Underline" Property="Background" Value="{DynamicResource AzureBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsBusy}" Value="True">
+                    <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource AzureMistBrush}" />
+                    <DataTrigger.EnterActions>
+                        <BeginStoryboard x:Name="Pulse">
+                            <Storyboard>
+                                <DoubleAnimation
+                                    Storyboard.TargetName="Dot"
+                                    Storyboard.TargetProperty="Opacity"
+                                    From="1"
+                                    To="0.35"
+                                    Duration="0:0:0.7"
+                                    AutoReverse="True"
+                                    RepeatBehavior="Forever"
+                                    />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </DataTrigger.EnterActions>
+                    <DataTrigger.ExitActions>
+                        <RemoveStoryboard BeginStoryboardName="Pulse" />
+                    </DataTrigger.ExitActions>
+                </DataTrigger>
+                <!-- 확인이 필요하다(권한·질문): 주황 -->
+                <DataTrigger Binding="{Binding NeedsAttention}" Value="True">
+                    <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource AmberBrush}" />
+                    <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasUnread}" Value="True">
+                    <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource EmeraldBrush}" />
+                    <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsExited}" Value="True">
+                    <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource VermilionBrush}" />
+                    <Setter TargetName="Name" Property="Foreground" Value="{DynamicResource SageMistBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- 나눈 칸: 첫째 · 경계 · 둘째(안에 또 나눈 칸이 올 수 있다) -->
+        <DataTemplate DataType="{x:Type vm:PaneSplit}">
+            <ctrl:PaneSplitView />
+        </DataTemplate>
+
+        <!-- 탭 묶음 하나: 탭 줄 + 본문(탭마다 터미널 하나, 모두 살려 두고 고른 탭만 보인다) -->
+        <DataTemplate DataType="{x:Type vm:PaneGroup}">
+            <Grid ctrl:TabDrag.Role="Pane" Background="#181819">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- 탭 줄: 탭들 + [+](계정 ▸ 폴더를 골라 이 칸에 새 탭). 탭을 끌어 순서를 바꾸거나 다른 칸·창 밖으로 옮긴다 -->
+                <Border
+                    Grid.Row="0"
+                    Padding="8 6 8 0"
+                    Background="{DynamicResource WindowBackgroundBrush}"
+                    BorderBrush="{DynamicResource CharcoalAshBrush}"
+                    BorderThickness="0 0 0 1"
+                    ctrl:TabDrag.Role="Strip"
+                    >
+                    <!-- 자리가 모자라면 탭이 줄어든다(넓은 탭부터). [+] 는 마지막 탭 뒤에 붙고, 탭이 많아도 밀려 사라지지 않는다 -->
+                    <ctrl:TabStripPanel ClipToBounds="True">
+                            <ItemsControl
+                                ItemsSource="{Binding Tabs}"
+                                ItemTemplate="{StaticResource TabTemplate}"
+                                Focusable="False"
+                                >
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <ctrl:ShrinkingTabPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                            <!-- + 는 아이콘 글꼴 대신 선으로 그린다: 작은 크기의 글꼴 글리프는 가로·세로 획 굵기가 다르게 번진다.
+                                 1px 선 두 개를 픽셀에 맞춰 그리고, 탭 글자와 같은 높이(탭 줄의 가운데)에 둔다.
+                                 버튼은 25×25: 11px 그림이 정가운데 오려면 한 변이 홀수라야 한다(양쪽 7px 씩. 짝수면 7·8 로 치우친다).
+                                 위 여백 1: + 의 가운데가 탭 글자의 가운데와 같은 줄에 온다(픽셀로 잰 값. 0 이면 1px 높고 2 면 1px 낮다). -->
+                            <Button
+                                Width="25"
+                                Height="25"
+                                Margin="3 1 0 0"
+                                Style="{DynamicResource IconButtonStyle}"
+                                ToolTip="{loc:Loc TermNewTab}"
+                                ContextMenu="{StaticResource NewTabMenu}"
+                                b:MenuBehaviors.IsDropDown="True"
+                                >
+                                <Path
+                                    Width="11"
+                                    Height="11"
+                                    Data="M5,0 H6 V5 H11 V6 H6 V11 H5 V6 H0 V5 H5 Z"
+                                    Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                    SnapsToDevicePixels="True"
+                                    UseLayoutRounding="True"
+                                    />
+                            </Button>
+                    </ctrl:TabStripPanel>
+                </Border>
+
+                <Grid Grid.Row="1" ctrl:TabDrag.Role="Body" Background="#181819">
+                    <ItemsControl ItemsSource="{Binding Tabs}" Focusable="False">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <Grid />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemContainerStyle>
+                            <Style TargetType="ContentPresenter">
+                                <Setter Property="Visibility" Value="{Binding IsSelected, Converter={StaticResource BoolToVisibility}}" />
+                            </Style>
+                        </ItemsControl.ItemContainerStyle>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type term:TerminalSession}">
+                                <ctrl:TerminalViewHost />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- 탭이 없을 때(대화 창을 빈 채로 열었을 때) -->
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Tabs.Count}" Value="0">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <TextBlock
+                            Text="{loc:Loc TermEmptyTitle}"
+                            HorizontalAlignment="Center"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            />
+                        <TextBlock
+                            Text="{loc:Loc TermEmptyBody}"
+                            Margin="0 8 0 16"
+                            HorizontalAlignment="Center"
+                            Foreground="{DynamicResource SageMistBrush}"
+                            />
+                        <Button
+                            HorizontalAlignment="Center"
+                            Content="{loc:Loc TermNewTab}"
+                            Style="{DynamicResource AccentButtonStyle}"
+                            ContextMenu="{StaticResource NewTabMenu}"
+                            b:MenuBehaviors.IsDropDown="True"
+                            />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </DataTemplate>
+    </ctrl:ThemedWindow.Resources>
+
+    <ctrl:ThemedWindow.InputBindings>
+        <KeyBinding Key="Tab" Modifiers="Ctrl" Command="{Binding NextTabCommand}" />
+        <KeyBinding Key="Tab" Modifiers="Ctrl+Shift" Command="{Binding PreviousTabCommand}" />
+        <KeyBinding Key="T" Modifiers="Ctrl+Shift" Command="{Binding DuplicateCommand}" />
+        <KeyBinding Key="W" Modifiers="Ctrl+Shift" Command="{Binding CloseCommand}" />
+        <KeyBinding Key="D" Modifiers="Ctrl+Shift" Command="{Binding SplitRightCommand}" />
+        <KeyBinding Key="D" Modifiers="Alt+Shift" Command="{Binding SplitDownCommand}" />
+        <KeyBinding Key="F6" Command="{Binding NextPaneCommand}" />
+        <KeyBinding Key="F6" Modifiers="Shift" Command="{Binding PreviousPaneCommand}" />
+        <KeyBinding Key="OemPlus" Modifiers="Ctrl" Command="{Binding ZoomInCommand}" />
+        <KeyBinding Key="OemMinus" Modifiers="Ctrl" Command="{Binding ZoomOutCommand}" />
+        <KeyBinding Key="D0" Modifiers="Ctrl" Command="{Binding ZoomResetCommand}" />
+    </ctrl:ThemedWindow.InputBindings>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 칸의 나무: 탭 묶음 하나이거나, 좌우·상하로 나눈 칸들 -->
+        <ContentControl Grid.Row="0" Content="{Binding Root}" Focusable="False" />
+
+        <!-- 상태 막대: 왼쪽 = 누구로 어디서(플랜 · 계정 · 폴더), 오른쪽 = 지금 상태(모델 · 컨텍스트 · 남은 한도) -->
+        <Border
+            Grid.Row="1"
+            Height="33"
+            Padding="12 0 14 0"
+            Background="{DynamicResource ControlBackgroundBrush}"
+            BorderBrush="{DynamicResource CharcoalAshBrush}"
+            BorderThickness="0 1 0 0"
+            Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibility}}"
+            >
+            <DockPanel LastChildFill="True">
+                <!-- 오른쪽 -->
+                <StackPanel
+                    DockPanel.Dock="Right"
+                    Orientation="Horizontal"
+                    VerticalAlignment="Center"
+                    >
+                    <TextBlock
+                        Text="{Binding ModelText}"
+                        VerticalAlignment="Center"
+                        Foreground="{DynamicResource SoftAshBrush}"
+                        ToolTip="{loc:Loc TermModelTip}"
+                        />
+                    <ContentControl Content="{Binding Context}" Focusable="False" />
+                    <ContentControl Content="{Binding PrimaryUsage}" Focusable="False" />
+                    <ContentControl Content="{Binding SecondaryUsage}" Focusable="False" />
+                    <!-- 한도를 다 썼으면: 이 대화를 다른 계정으로 넘겨 이어한다 -->
+                    <Button
+                        Margin="8 0 0 0"
+                        Content="{loc:Loc TermContinue}"
+                        Foreground="{DynamicResource AzureMistBrush}"
+                        FontWeight="SemiBold"
+                        Style="{StaticResource FooterButtonStyle}"
+                        ContextMenu="{StaticResource ContinueMenu}"
+                        Visibility="{Binding IsLimitReached, Converter={StaticResource BoolToVisibility}}"
+                        b:MenuBehaviors.IsDropDown="True"
+                        />
+                    <TextBlock
+                        Text="{Binding UsageNote}"
+                        Margin="16 0 0 0"
+                        VerticalAlignment="Center"
+                        ToolTip="{Binding UsageNoteTip}"
+                        >
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding UsageNote}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding UsageNoteIsWarning}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource AmberBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+
+                <!-- 왼쪽: 뱃지 · 이름 · 계정은 제 크기대로, 폴더는 남는 자리를 쓰고 모자라면 말줄임(창이 좁아도 오른쪽 한도 표시를 가리지 않는다) -->
+                    <!-- 위 2 · 아래 3: 글자 상자는 아래쪽에 내림 글자 자리를 두므로, 같은 여백을 주면 대문자가 위로 치우쳐 보인다(픽셀로 잼) -->
+                    <Border
+                        DockPanel.Dock="Left"
+                        CornerRadius="9"
+                        Padding="9 2 9 3"
+                        VerticalAlignment="Center"
+                        SnapsToDevicePixels="True"
+                        >
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="{DynamicResource DimGrayBrushOpacity30}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding PlanKind}" Value="None">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding PlanKind}" Value="Pro">
+                                        <Setter Property="Background" Value="{DynamicResource AzureBrushOpacity20}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding PlanKind}" Value="Max">
+                                        <Setter Property="Background" Value="{DynamicResource VioletBrushOpacity20}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding PlanKind}" Value="Ultra">
+                                        <Setter Property="Background" Value="{DynamicResource GoldBrushOpacity20}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding PlanKind}" Value="Team">
+                                        <Setter Property="Background" Value="{DynamicResource EmeraldBrushOpacity20}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding PlanKind}" Value="Enterprise">
+                                        <Setter Property="Background" Value="{DynamicResource AmberBrushOpacity20}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding PlanKind}" Value="Api">
+                                        <Setter Property="Background" Value="{DynamicResource WhiteBrushOpacity10}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock
+                            Text="{Binding PlanLabel}"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            >
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding PlanKind}" Value="Pro">
+                                            <Setter Property="Foreground" Value="{DynamicResource AzureMistBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding PlanKind}" Value="Max">
+                                            <Setter Property="Foreground" Value="{DynamicResource VioletBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding PlanKind}" Value="Ultra">
+                                            <Setter Property="Foreground" Value="{DynamicResource GoldBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding PlanKind}" Value="Team">
+                                            <Setter Property="Foreground" Value="{DynamicResource EmeraldBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding PlanKind}" Value="Enterprise">
+                                            <Setter Property="Foreground" Value="{DynamicResource AmberBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding PlanKind}" Value="Api">
+                                            <Setter Property="Foreground" Value="{DynamicResource SoftAshBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Border>
+                    <TextBlock
+                        DockPanel.Dock="Left"
+                        Text="{Binding FooterName}"
+                        Margin="9 0 0 0"
+                        VerticalAlignment="Center"
+                        FontWeight="SemiBold"
+                        />
+                    <TextBlock
+                        DockPanel.Dock="Left"
+                        Text="{Binding FooterIdentity}"
+                        Margin="8 0 0 0"
+                        MaxWidth="240"
+                        VerticalAlignment="Center"
+                        Foreground="{DynamicResource SageMistBrush}"
+                        TextTrimming="CharacterEllipsis"
+                        />
+                    <!-- 작업 폴더: 누르면 탐색기에서 연다 -->
+                    <Button
+                        Margin="6 0 0 0"
+                        HorizontalAlignment="Left"
+                        Style="{StaticResource FooterButtonStyle}"
+                        ToolTip="{Binding FolderTip}"
+                        Command="{Binding OpenFolderCommand}"
+                        >
+                        <DockPanel>
+                            <TextBlock
+                                DockPanel.Dock="Left"
+                                Text="&#xE8B7;"
+                                Margin="0 1 6 0"
+                                VerticalAlignment="Center"
+                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                />
+                            <TextBlock
+                                Text="{Binding FolderText}"
+                                VerticalAlignment="Center"
+                                TextTrimming="CharacterEllipsis"
+                                />
+                        </DockPanel>
+                    </Button>
+            </DockPanel>
+        </Border>
+    </Grid>
+</ctrl:ThemedWindow>

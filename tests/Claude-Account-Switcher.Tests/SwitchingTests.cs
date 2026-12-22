@@ -182,6 +182,28 @@ public class SwitchingTests
     }
 
     [Fact]
+    public void A_fresh_install_opens_chats_as_tabs_and_an_existing_user_keeps_new_windows_until_they_choose()
+    {
+        using var h = new FakeHome();
+        var fresh = new ProfileStore();
+        fresh.Load();
+        Assert.True(fresh.Data.OpenInApp); // 처음 설치: 켜진 채로 시작
+
+        // 이 기능이 생기기 전에 쓰던 사용자의 파일에는 그 값이 없다 → "아직 고르지 않음"(꺼진 것으로 다루고 안내한다).
+        File.WriteAllText(AppPaths.DataFile, """{ "Profiles": [], "Shell": 0 }""");
+        var existing = new ProfileStore();
+        existing.Load();
+        Assert.Null(existing.Data.OpenInApp);
+
+        // 고른 값은 그대로 남는다(끈 사용자에게 다시 켜지지 않는다).
+        existing.Data.OpenInApp = false;
+        existing.Save();
+        var again = new ProfileStore();
+        again.Load();
+        Assert.False(again.Data.OpenInApp);
+    }
+
+    [Fact]
     public void Api_key_account_puts_the_key_on_home_and_a_subscription_switch_takes_it_off()
     {
         using var h = new FakeHome();

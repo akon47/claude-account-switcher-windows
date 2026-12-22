@@ -6,6 +6,7 @@ using System.Windows.Threading;
 using ClaudeAccountSwitcher.Localization;
 using ClaudeAccountSwitcher.Models;
 using ClaudeAccountSwitcher.Services;
+using ClaudeAccountSwitcher.Services.Terminal;
 using ClaudeAccountSwitcher.ViewModels;
 using ClaudeAccountSwitcher.Views;
 using CommunityToolkit.Mvvm.Input;
@@ -29,6 +30,11 @@ public partial class App : Application
     private TaskbarIcon? _tray;
     private ContextMenu _menu = null!;
     private MainWindow? _window;
+    private readonly Dictionary<TerminalWindowViewModel, TerminalWindow> _terminalWindows = [];
+    private TerminalWorkspace _workspace = null!;
+    private TerminalService _terminals = null!;
+    private LaunchRelay? _relay;
+    private bool _sandboxed;
     private FileSystemWatcher? _watcher;
     private DispatcherTimer? _reloadDebounce;
     private Action? _balloonAction;
@@ -44,9 +50,24 @@ public partial class App : Application
         // 관리자 권한으로 다시 띄워진 경우(새 메뉴 옵션을 처음 켤 때 1회): 패키지 서명 인증서만 신뢰 등록하고 끝낸다.
         if (e.Args.Contains(ShellPackage.TrustCertificateArgument)) { Shutdown(ShellPackage.TrustCertificateElevated()); return; }
 
+        // --sandbox <폴더>: 사용자 홈과 앱 데이터를 그 폴더(home\ · data\)로 돌리고 평소처럼 트레이에 뜬다(끝까지 가는 시험용).
+        // 쓰고 있는 앱·계정을 건드리지 않게 레지스트리(자동 실행·탐색기 메뉴)·업데이트 확인·세션 유지는 하지 않고,
+        // 이미 떠 있는 앱과도 서로 다른 앱으로 친다.
+        if (Array.IndexOf(e.Args, "--sandbox") is >= 0 and var si && si + 1 < e.Args.Length)
+        {
+            string sandbox = Path.GetFullPath(e.Args[si + 1]);
+            AppPaths.HomeOverride = Path.Combine(sandbox, "home");
+            AppPaths.DataOverride = Path.Combine(sandbox, "data");
+            string scope = "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(sandbox.ToLowerInvariant())))[..12];
+            SingleInstance.Scope = scope;
+            LaunchRelay.Scope = scope;
+            _sandboxed = true;
+        }
+
         FixToolTipBetweenShowDelay();
         _services = BuildServiceProvider();
         _store = _services.GetRequiredService<ProfileStore>();
+        _terminals = _services.GetRequiredService<TerminalService>();
 
         // 탐색기 우클릭 메뉴에서 호출된 경우: 트레이 없이 해당 계정으로 실행만 하고 종료(claude 설치 확인 등 대화가 끝난 뒤)
         if (TryStartCliLaunch(e.Args)) return;
@@ -64,11 +85,29 @@ public partial class App : Application
         _store.PruneOrphanDirs();   // 목록에 없고 데이터도 없는 빈 프로필 폴더 정리
         ProfileStore.PurgeDeleted(); // 30일 지난 삭제 보관 폴더 정리
         InitLanguage();             // 탐색기 메뉴 제목을 현재 언어로 쓰려면 레지스트리 복원보다 먼저 적용해야 한다
-        ReconcileStartupSettings(); // 저장된 설정대로 자동실행/탐색기 레지스트리 복원(업데이트 후 초기화 방지)
+        if (!_sandboxed) ReconcileStartupSettings(); // 저장된 설정대로 자동실행/탐색기 레지스트리 복원(업데이트 후 초기화 방지)
+
+        // 앱 안 탭: 트레이에 상주하는 이 프로세스만 탭을 품는다. 탭이 열리면 대화 창을 앞으로, 수가 바뀌면 트레이 메뉴를 다시.
+        _terminals.Changed += RebuildMenu;
+        _terminals.AttentionRequested += OnTerminalAttention;
+        // 탭으로 열지 못하면(가상 콘솔·터미널 컨트롤이 이 PC 에서 안 될 때) 예전처럼 새 창으로 연다.
+        _terminals.StartFailed += (session, _) => _services.GetRequiredService<LaunchService>().FallBackToWindow(session);
+        TerminalAppearance.FontSize = _store.Data.TerminalFontSize ?? TerminalAppearance.DefaultFontSize;
+        TerminalAppearance.Changed += () =>
+        {
+            _store.Data.TerminalFontSize = TerminalAppearance.FontSize;
+            _store.Save();
+        };
+        _workspace = _services.GetRequiredService<TerminalWorkspace>();
+        _workspace.ShowRequested += ShowTerminalWindow;
+        _workspace.WindowAdded += (window, position) => ShowTerminalWindow(window, position);
+        _workspace.WindowRemoved += CloseTerminalWindow;
+        _services.GetRequiredService<LaunchService>().CanHostTabs = true;
 
         _mainVm = _services.GetRequiredService<MainViewModel>();
         _mainVm.Changed += OnDataChanged;
         _mainVm.UsageUpdated += RebuildMenu; // 사용량 조회 완료 시 트레이 라벨만 갱신
+        _mainVm.ShowTerminalsRequested += ShowTerminalWindows;
         _mainVm.LoginCompleted += text => { if (_window is not { IsVisible: true }) Notify("Claude Account Switcher", text); };
         var cli = _services.GetRequiredService<ClaudeCliService>();
         cli.Refresh();
@@ -76,18 +115,28 @@ public partial class App : Application
         LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
         SetupProfileWatcher();
         SetupTray();
+        // 지난 실행(또는 업데이트 전)에 열어 둔 탭이 호스트에서 계속 돌고 있으면 다시 붙는다.
+        // 트레이 메뉴를 만든 뒤에 한다 — 탭이 돌아오면 메뉴를 다시 그리기 때문이다.
+        int restoredTabs = _terminals.RestoreSessions(_store.Data.Profiles);
+        if (restoredTabs > 0) _workspace.ApplyLayout(_store.Data.TerminalLayout); // 탭을 예전 칸에 되돌려 놓는다
+        _workspace.LayoutChanged += ScheduleLayoutSave;
         // 설치 여부·설치 중 상태가 바뀌면 트레이 맨 위 "Claude Code 설치…" 항목을 다시 맞춘다(실패·취소 후 잠긴 채 남지 않게).
         cli.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName is nameof(ClaudeCliService.IsMissing) or nameof(ClaudeCliService.IsInstalling)) RebuildMenu();
         };
         _instance.ListenForActivation(Dispatcher, ShowWindow);
+        // 탐색기 메뉴가 띄운 실행이 "탭으로 열어 달라"고 넘겨 오는 부탁을 받는다.
+        _relay = new LaunchRelay();
+        _relay.Listen(Dispatcher, OnRelayedLaunch);
 
         // 수동 실행(자동 실행 인자 없음)이면 트레이에 들어갔음을 토스트로 알린다(첫 사용자 "안 켜졌나?" 혼란 방지).
         // --show 로 띄우거나 아직 계정이 하나도 없으면(처음 설치 직후) 토스트 대신 관리 창을 곧바로 연다 —
         // 빈 목록의 안내와 (claude 가 없으면) 설치 안내 띠가 첫 화면에서 바로 보이게.
         bool firstRun = _store.Data.Profiles.Count == 0 && !e.Args.Contains("--autostart");
         if (e.Args.Contains("--show") || firstRun) ShowWindow();
+        // 업데이트로 다시 켜졌고 대화 창을 쓰고 있었으면(탭이 돌아왔으면) 그 창도 다시 보인다.
+        if (restoredTabs > 0 && e.Args.Contains("--updated")) ShowTerminalWindows();
         // 자동 업데이트의 인스톨러가 설치를 마치고 다시 띄웠다(--updated) → "트레이에서 실행 중" 대신 무엇이 바뀌었는지 알린다.
         string updated = L.Tr("ToastAppUpdated", UpdateService.CurrentVersion.ToString(3));
         if (e.Args.Contains("--updated"))
@@ -95,7 +144,8 @@ public partial class App : Application
             if (_window is { IsVisible: true }) _mainVm.ShowToast(updated);
             else Notify(L["UpdTitle"], updated);
         }
-        else if (!e.Args.Contains("--show") && !firstRun && !e.Args.Contains("--autostart")) Notify("Claude Account Switcher", L["TrayRunningBody"]);
+        else if (!e.Args.Contains("--show") && !firstRun && !e.Args.Contains("--autostart") && !_sandboxed) Notify("Claude Account Switcher", L["TrayRunningBody"]);
+        if (_sandboxed) return;
         _ = ShowModernMenuHintOnceAsync();
 
         // 세션 자동 유지 감시 시작(KeepSessionAlive 켜진 프로필의 5시간 창을 리셋 즉시 재시작).
@@ -121,11 +171,13 @@ public partial class App : Application
         .AddSingleton<SessionStore>()
         .AddSingleton<UsageService>()
         .AddSingleton<SessionKeepAliveService>()
+        .AddSingleton<TerminalService>()
         .AddSingleton<LaunchService>()
         .AddSingleton<UpdateCoordinator>()
         .AddSingleton<IDialogService, DialogService>()
         .AddSingleton<MainViewModel>()
         .AddTransient<MainWindow>()
+        .AddSingleton<TerminalWorkspace>()
         .AddTransient<SettingsViewModel>()
         .AddTransient<UpdateWindowViewModel>()
         .AddTransient<SessionBrowserViewModel>()
@@ -241,7 +293,7 @@ public partial class App : Application
         _mainVm.ReloadFromStore();
 
         // 탐색기 우클릭 메뉴 최상위 라벨도 현재 언어로 다시 쓴다(설치돼 있을 때만).
-        if (ExplorerMenu.IsInstalled()) ExplorerMenu.Install(_store.Data.Profiles);
+        if (!_sandboxed && ExplorerMenu.IsInstalled()) ExplorerMenu.Install(_store.Data.Profiles);
     }
 
     // ---------------------------------------------------------------- 트레이
@@ -298,6 +350,8 @@ public partial class App : Application
         }
 
         _menu.Items.Add(Item(L["TrayOpen"], ShowWindow, bold: true));
+        // 앱 안 탭으로 열어 둔 대화가 있으면 그 창으로 가는 길을 바로 아래에 둔다(창을 닫아도 대화는 돌고 있다).
+        if (_terminals.Sessions.Count > 0) _menu.Items.Add(Item(L.Tr("TrayTerminals", _terminals.Sessions.Count), ShowTerminalWindows));
         _menu.Items.Add(new Separator());
 
         // 계정 전환: 작은 머리글 + 계정들. 기본 계정은 ✓ 로 표시(눌러도 그대로), 로그인이 안 된 계정은 흐리게.
@@ -324,7 +378,8 @@ public partial class App : Application
         _menu.Items.Add(new Separator());
 
         // 새 창 ▸ 계정 ▸ (최근 폴더 / 다른 폴더 선택…) — 폴더 선택 창 없이 자주 쓰는 폴더에서 바로 띄운다.
-        MenuItem launch = new() { Header = L["TrayLaunch"], IsEnabled = signedIn.Count > 0 };
+        bool tabs = _services.GetRequiredService<LaunchService>().OpensTabs;
+        MenuItem launch = new() { Header = L[tabs ? "TrayLaunchTab" : "TrayLaunch"], IsEnabled = signedIn.Count > 0 };
         foreach (var p in signedIn)
         {
             MenuItem li = new() { Header = Label(p) };
@@ -351,7 +406,7 @@ public partial class App : Application
         var updates = _services.GetRequiredService<UpdateCoordinator>();
         _menu.Items.Add(Item(updates.MenuText, updates.Open, bold: updates.HasUpdate)); // 평소 "업데이트 확인…", 새 버전이 있으면 굵게
         _menu.Items.Add(new Separator());
-        _menu.Items.Add(Item(L["TrayExit"], Shutdown));
+        _menu.Items.Add(Item(L["TrayExit"], ExitApp));
 
         if (_tray is not null) _tray.ToolTipText = BuildTrayTooltip(active);
 
@@ -476,6 +531,170 @@ public partial class App : Application
         _window.Focus();
     }
 
+    // ---------------------------------------------------------------- 대화 창(앱 안 탭)
+
+    /// <summary>대화 창과 떼어 낸 창을 모두 앞으로 가져온다(트레이 메뉴 · 관리 창의 [대화 창]).</summary>
+    private void ShowTerminalWindows()
+    {
+        ShowTerminalWindow(_workspace.Main);
+        foreach (var window in _workspace.Windows.Where(w => !w.IsMain).ToList()) ShowTerminalWindow(window);
+    }
+
+    private void ShowTerminalWindow(TerminalWindowViewModel vm) => ShowTerminalWindow(vm, null);
+
+    /// <summary>
+    /// 창을 앞으로 가져온다(없으면 만든다). 대화 창은 X 로 닫으면 숨기기만 한다 — 탭의 claude 는 계속 돌고, 트레이 메뉴에서 다시 연다.
+    /// 탭이 하나도 남지 않으면 저절로 숨는다. 떼어 낸 창은 X 로 닫으면 그 탭들이 대화 창으로 돌아간다(대화는 계속된다).
+    /// </summary>
+    /// <param name="position">새로 떼어 낸 창을 놓을 화면 좌표(픽셀) — 탭을 끌어다 놓은 자리에 제목 표시줄이 오게 한다.</param>
+    private void ShowTerminalWindow(TerminalWindowViewModel vm, Point? position)
+    {
+        if (!_terminalWindows.TryGetValue(vm, out var window))
+        {
+            window = new TerminalWindow(vm);
+            _terminalWindows[vm] = window;
+            if (vm.IsMain)
+            {
+                window.Closing += (_, args) =>
+                {
+                    args.Cancel = true;
+                    window.Hide();
+                    ShowTerminalHideHintOnce();
+                };
+                vm.Emptied += window.Hide;
+            }
+            else
+            {
+                // 닫기 = 탭들을 대화 창으로 돌려보내기. 창 자체는 그 뒤에(WindowRemoved) 닫힌다.
+                window.Closing += (_, args) =>
+                {
+                    if (!_terminalWindows.ContainsKey(vm)) return;
+                    args.Cancel = true;
+                    _workspace.CloseWindow(vm);
+                };
+                PlaceDetachedWindow(window, position);
+            }
+        }
+
+        window.Show();
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        window.Activate();
+        // 다른 앱이 포그라운드일 때 Activate 만으로는 앞으로 안 올 수 있어 Topmost 를 잠깐 토글한다.
+        window.Topmost = true;
+        window.Topmost = false;
+    }
+
+    /// <summary>떼어 낸 창의 자리: 끌어다 놓은 곳에 제목 표시줄이 오게(없으면 대화 창에서 조금 비켜서).</summary>
+    private void PlaceDetachedWindow(TerminalWindow window, Point? position)
+    {
+        var main = _terminalWindows.GetValueOrDefault(_workspace.Main);
+        (window.Width, window.Height) = (900, 600);
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        if (position is { } at)
+        {
+            var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(main ?? (System.Windows.Media.Visual)window);
+            window.Left = at.X / dpi.DpiScaleX - 120;
+            window.Top = at.Y / dpi.DpiScaleY - 16;
+        }
+        else if (main is { IsVisible: true })
+        {
+            window.Left = main.Left + 48;
+            window.Top = main.Top + 48;
+        }
+        else window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+    }
+
+    private DispatcherTimer? _layoutSave;
+
+    /// <summary>
+    /// 배치가 바뀌면 잠깐 뒤에 적어 둔다(끄는 동안 여러 번 바뀌는 것을 모아서). 앱이 업데이트로 강제 종료돼도 마지막 배치가
+    /// 남아 있게, 끝날 때가 아니라 바뀔 때 적는다.
+    /// </summary>
+    private void ScheduleLayoutSave()
+    {
+        _layoutSave ??= new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) =>
+        {
+            _layoutSave!.Stop();
+            SaveTerminalLayout();
+        }, Dispatcher);
+        _layoutSave.Stop();
+        _layoutSave.Start();
+    }
+
+    private void SaveTerminalLayout()
+    {
+        _store.Data.TerminalLayout = _workspace.CaptureLayout();
+        _store.Save();
+    }
+
+    private readonly Dictionary<string, DateTime> _attentionNotified = [];
+
+    /// <summary>
+    /// 탭의 Claude 가 일을 마쳤거나 확인을 기다린다. 그 탭을 지금 보고 있으면(그 창이 앞에 있고 쓰는 탭이면) 알릴 것이 없고,
+    /// 아니면 트레이 알림을 띄운다 — 누르면 그 탭이 열린다. 같은 탭은 5초 안에 다시 알리지 않는다.
+    /// </summary>
+    private void OnTerminalAttention(TerminalSession session, ProgramStatus? status)
+    {
+        if (!_store.Data.TerminalNotifications || _workspace.Find(session)?.Window is not { } vm) return;
+        if (session.IsActive && _terminalWindows.TryGetValue(vm, out var window) && window.IsActive) return;
+        if (_attentionNotified.TryGetValue(session.Id, out var last) && DateTime.Now - last < TimeSpan.FromSeconds(5)) return;
+        _attentionNotified[session.Id] = DateTime.Now;
+
+        string body = status switch
+        {
+            { State: ProgramState.Blocked, Message: { } message } => message,
+            { State: ProgramState.Blocked } => L["TermNotifyBlocked"],
+            { State: ProgramState.Error } => L["TermNotifyError"],
+            { State: ProgramState.Done } => L["TermNotifyDone"],
+            _ => L["TermNotifyWaiting"], // 창 제목으로 읽은 상태: 끝났는지 확인이 필요한지는 모른다
+        };
+        Notify($"{session.Profile.Name} · {session.TabDetail}", body, () =>
+        {
+            if (_workspace.Find(session)?.Window is not { } target) return;
+            ShowTerminalWindow(target);
+            target.SelectCommand.Execute(session);
+        });
+    }
+
+    private void CloseTerminalWindow(TerminalWindowViewModel vm)
+    {
+        if (_terminalWindows.Remove(vm, out var window)) window.Close();
+    }
+
+    /// <summary>대화가 돌고 있는 창을 닫았을 때, 꺼진 게 아니라 계속 진행 중임을 처음 한 번만 알린다(누르면 다시 연다).</summary>
+    private void ShowTerminalHideHintOnce()
+    {
+        if (_store.Data.TerminalHideHintShown || _terminals.LiveCount == 0) return;
+        _store.Data.TerminalHideHintShown = true;
+        _store.Save();
+        Notify(L["TermHideHintTitle"], L["TermHideHintBody"], ShowTerminalWindows);
+    }
+
+    /// <summary>탐색기 메뉴에서 넘어온 실행: 그 계정으로 그 폴더를 연다(설정대로 탭 또는 새 창).</summary>
+    private void OnRelayedLaunch(string profileId, string directory)
+    {
+        if (_store.Data.Profiles.FirstOrDefault(x => x.Id == profileId) is { } p) _ = _mainVm.LaunchInFolderAsync(p, directory);
+    }
+
+    /// <summary>
+    /// 트레이의 [종료]. 앱이 직접 쥔 탭의 대화는 앱과 함께 닫히므로 먼저 묻는다. 호스트가 쥔 탭은 앱이 꺼져도 계속 돈다 —
+    /// 모르고 있으면 "껐는데 왜 돌고 있지"가 되므로 처음 한 번 알려 준다(다시 켜면 탭이 돌아온다는 것, 끝내려면 탭을 닫으라는 것).
+    /// </summary>
+    private void ExitApp()
+    {
+        if (_terminals.LiveLocalCount is > 0 and var closing
+            && !Dialogs.Confirm(L["TermExitTitle"], L.Tr("TermExitAsk", closing), L["TermExitOk"], danger: true))
+            return;
+
+        if (_terminals.SurvivingCount is > 0 and var surviving && !_store.Data.TerminalKeepRunningHintShown)
+        {
+            if (!Dialogs.Confirm(L["TermExitTitle"], L.Tr("TermExitKeepRunning", surviving), L["TermExitOk"])) return;
+            _store.Data.TerminalKeepRunningHintShown = true;
+            _store.Save();
+        }
+        Shutdown();
+    }
+
     /// <summary>X 로 닫았을 때 앱이 사라진 게 아니라 트레이에 남아 있음을 처음 한 번만 알려준다.</summary>
     private void ShowCloseToTrayHintOnce()
     {
@@ -489,7 +708,7 @@ public partial class App : Application
     private void OnDataChanged()
     {
         RebuildMenu();
-        if (ExplorerMenu.IsInstalled()) ExplorerMenu.Sync(_store.Data.Profiles);
+        if (!_sandboxed && ExplorerMenu.IsInstalled()) ExplorerMenu.Sync(_store.Data.Profiles);
     }
 
     /// <summary>
@@ -511,6 +730,14 @@ public partial class App : Application
         _store.Load();
         if (_store.Data.Profiles.FirstOrDefault(x => x.Id == id) is not { } p) { Shutdown(); return true; }
 
+        // 탭으로 열기를 켠 사용자: 탭은 트레이에 떠 있는 앱만 품을 수 있으므로 그 앱에 넘긴다(확인·폴더 준비도 거기서 한다).
+        // 그 앱이 떠 있지 않으면 넘기기가 실패하고, 아래에서 예전처럼 새 창으로 연다.
+        if (_store.Data is { OpenInApp: true, RunAsAdmin: false })
+        {
+            Controls.NativeMethods.AllowSetForegroundWindow(Controls.NativeMethods.AsfwAny); // 받는 앱이 대화 창을 앞으로 가져올 수 있게
+            if (LaunchRelay.TrySend(id, dir)) { Shutdown(); return true; }
+        }
+
         InitLanguage(); // 독립 실행이라 다이얼로그를 현재 언어로 띄우려면 먼저 언어를 적용
         _ = Dispatcher.InvokeAsync(async () =>
         {
@@ -525,9 +752,11 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu|tray|keepalive|skip|confirm|input|update|apikey] [--height &lt;DIP&gt;] [--no-cli] [--lang &lt;culture&gt;]
-    /// [--update notice|badge] [--stage available|downloading|applying|uptodate|error] [--row &lt;n&gt;] [--edit] [--demo] [--home &lt;dir&gt;] [--data &lt;dir&gt;]</c>: 해당 창을 띄워 렌더링한 뒤
-    /// PNG 로 저장하고 종료한다. --no-cli 는 claude 가 설치돼 있지 않은 것처럼 그린다. --demo 는 꾸민 예시 계정으로 그린다
+    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu|tray|keepalive|skip|confirm|input|update|apikey|terminal] [--height &lt;DIP&gt;] [--no-cli] [--lang &lt;culture&gt;]
+    /// [--update notice|badge] [--stage available|downloading|applying|uptodate|error] [--row &lt;n&gt;] [--edit] [--demo] [--home &lt;dir&gt;] [--data &lt;dir&gt;]
+    /// [--run &lt;cmd&gt;] [--dir &lt;folder&gt;] [--tabs &lt;n&gt;] [--split right|down|grid|detach] [--drop &lt;tab:x,y;…&gt;] [--wait &lt;ms&gt;] [--type &lt;text&gt;]</c>: 해당 창을 띄워 렌더링한 뒤
+    /// PNG 로 저장하고 종료한다. terminal 은 대화 창에 탭을 하나 열어 찍는다: --row 의 계정으로 claude 를 띄우거나(--dir 폴더에서),
+    /// --run &lt;명령&gt; 을 주면 그 명령을 cmd 로 돌린다. --tabs &lt;n&gt; 은 다음 계정들로 탭을 더 연다. --wait &lt;ms&gt; 만큼 기다린 뒤 --type &lt;글&gt;(\r = Enter, \e = Esc, \p = 잠깐 쉼)을 입력하고 찍는다. --no-cli 는 claude 가 설치돼 있지 않은 것처럼 그린다. --demo 는 꾸민 예시 계정으로 그린다
     /// (README 스크린샷용 — 실제 계정·이메일이 들어가지 않는다, <see cref="DemoData"/>). --home / --data 는 사용자 홈·앱 데이터 폴더를
     /// 직접 꾸며 놓은 폴더로 돌린다. --row 는 rowmenu 가 열 행, --edit 는 apikey 를 수정 화면으로. tray 는 트레이 메뉴를 그린다.
     /// 사람이 보지 않고도(에이전트·CI) UI 변경을 확인하기 위한 개발용 모드. 처리했으면 true.
@@ -541,6 +770,7 @@ public partial class App : Application
         string page = pi >= 0 && pi + 1 < args.Length ? args[pi + 1] : "main";
 
         AppPaths.IsReadOnly = true;
+        TerminalHostLocator.Disabled = true; // 찍고 곧 끝나는 실행이라 호스트를 남기지 않는다(탭의 프로그램은 앱과 함께 끝난다)
         AppPaths.HomeOverride = Option("--home");
         AppPaths.DataOverride = Option("--data");
         string? demoDir = args.Contains("--demo") ? DemoData.Redirect() : null;
@@ -587,12 +817,17 @@ public partial class App : Application
             "update" => new UpdateWindow(_services.GetRequiredService<UpdateWindowViewModel>()),
             "input" => new InputDialog { DataContext = new InputDialogViewModel { Title = L["CtxRename"], Message = L["ColName"], Hint = L["TipRename"] } },
             "apikey" => new ApiKeyDialog { DataContext = SampleApiKey(args.Contains("--edit")) },
+            "terminal" => OpenSampleTerminal(Option("--run"), Option("--dir"), int.TryParse(Option("--row"), out int tabRow) ? tabRow : 0,
+                int.TryParse(Option("--tabs"), out int tabs) ? tabs : 1, Option("--split")),
             _ => _services.GetRequiredService<MainWindow>(),
         };
         window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         // --height <DIP>: 스크롤해야 보이는 아래쪽까지 한 장에 담고 싶을 때 창을 길게 띄운다.
         int hi = Array.IndexOf(args, "--height");
         if (hi >= 0 && hi + 1 < args.Length && double.TryParse(args[hi + 1], out double height)) window.Height = height;
+        // 찍으려고 띄우는 창이 쓰던 창의 포커스를 가져가지 않게 한다(치던 글자가 이 창으로 들어온다 — 실제로 그랬다).
+        // 행 메뉴만은 창이 앞에 있어야 열린다.
+        window.ShowActivated = page == "rowmenu";
         window.Show();
 
         _ = Dispatcher.InvokeAsync(async () =>
@@ -605,7 +840,8 @@ public partial class App : Application
                     ShowSampleStage(update, stage);
                     await Task.Delay(600);
                 }
-                if (page == "rowmenu") await RenderRowMenuAsync(window, output, int.TryParse(Option("--row"), out int row) ? row : 0);
+                if (page == "terminal") await RenderTerminalAsync(window, output, int.TryParse(Option("--wait"), out int wait) ? wait : 3000, Option("--type"), Option("--drop"));
+                else if (page == "rowmenu") await RenderRowMenuAsync(window, output, int.TryParse(Option("--row"), out int row) ? row : 0);
                 else if (page == "tray") await RenderTrayMenuAsync(window, output);
                 else RenderToPng(window, output);
             }
@@ -617,6 +853,134 @@ public partial class App : Application
             }
         });
         return true;
+    }
+
+    /// <summary>대화 창에 탭 하나를 연다(화면 확인용): 계정의 claude, 또는 <paramref name="run"/> 명령.</summary>
+    private Window OpenSampleTerminal(string? run, string? dir, int row, int tabs, string? split)
+    {
+        _store.RefreshAll(); // 이메일·플랜을 파일에서 읽어 온다(평소에는 트레이 메뉴를 만들 때 한다)
+        string cwd = dir is not null && Directory.Exists(dir) ? dir : AppPaths.UserHome;
+        _workspace = _services.GetRequiredService<TerminalWorkspace>();
+        TerminalWindow window = new(_workspace.Main);
+
+        // --tabs n: 다음 계정들로 탭을 더 연다. --split right|down|grid 는 그 탭들을 칸으로 나눠 놓는다(배치 확인용).
+        List<TerminalSession> opened = [];
+        for (int i = 0; i < Math.Max(1, tabs); i++)
+        {
+            var p = _store.Data.Profiles.ElementAtOrDefault(row + i) ?? new Profile { Name = "Claude" };
+            ShellCommand command = run is null
+                ? Launcher.PrepareInProfile(p, cwd, _store.Data.Shell, skipPermissions: false, _store.Data.StatusLine, statusBridge: true)
+                : new ShellCommand("cmd.exe", "/D /K " + run, cwd, null);
+            opened.Add(_terminals.Open(p, command, TerminalKind.Chat));
+        }
+
+        var main = _workspace.Main;
+        switch (split)
+        {
+            case "right" when opened.Count > 1:
+                _workspace.Split(opened[1], main.ActiveGroup, SplitSide.Right);
+                break;
+            case "down" when opened.Count > 1:
+                _workspace.Split(opened[1], main.ActiveGroup, SplitSide.Bottom);
+                break;
+            case "detach" when opened.Count > 1:
+                // 둘째 탭을 새 창으로 떼어 내고 그 창을 찍는다(다른 창으로 옮겨 간 터미널이 화면을 그대로 갖고 가는지 본다).
+                TerminalWindow? detached = null;
+                _workspace.WindowAdded += (vm, _) => detached = new TerminalWindow(vm) { Width = 760, Height = 420 };
+                _workspace.Detach(opened[1]);
+                if (detached is not null)
+                {
+                    window.Show();
+                    return detached;
+                }
+                break;
+            case "grid" when opened.Count > 2:
+                // 왼쪽 큰 칸 | 오른쪽 위·아래 두 칸
+                _workspace.Split(opened[1], main.ActiveGroup, SplitSide.Right);
+                _workspace.Split(opened[2], _workspace.Find(opened[1])!, SplitSide.Bottom);
+                break;
+        }
+        if (_workspace.Find(opened[0]) is { } first)
+        {
+            first.Selected = opened[0];
+            _workspace.Activate(first);
+        }
+        return window;
+    }
+
+    /// <summary>
+    /// 대화 창을 찍는다. 터미널은 DirectX 로 그리는 자식 창이라 WPF 렌더(RenderTargetBitmap)에는 비어 나온다 —
+    /// 창을 통째로 그려 주는 PrintWindow 로 찍는다. 찍기 전에 <paramref name="type"/> 을 입력해 볼 수 있다.
+    /// </summary>
+
+    /// <param name="drop">
+    /// 탭을 끌어다 놓은 것처럼 해 본다: <c>탭번호:x,y</c>(창 안의 자리, DIP)를 <c>;</c> 로 이어 적는다. <c>탭번호:out</c> 은 창 밖(떼어 내기).
+    /// 마우스를 움직이지 않고, 놓았을 때 일어나는 일(어느 칸의 어디인지 찾기 → 옮기기·나누기·떼기)만 실제 창을 상대로 돌린다.
+    /// </param>
+    private async Task RenderTerminalAsync(Window window, string output, int waitMs, string? type, string? drop)
+    {
+        await Task.Delay(waitMs);
+        if (drop is not null)
+        {
+            var sessions = _terminals.Sessions.ToList();
+            List<string> results = [];
+            foreach (string step in drop.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (step.Split(':') is not [var tab, var where] || !int.TryParse(tab, out int index) || index >= sessions.Count) continue;
+                Point target = where == "out"
+                    ? window.PointToScreen(new Point(window.ActualWidth + 80, 120))
+                    : where.Split(',') is [var x, var y] ? window.PointToScreen(new Point(double.Parse(x), double.Parse(y))) : default;
+                // 실제로는 그 자리에서 맨 위에 있는 창을 찾지만(가려진 칸에는 놓이지 않는다), 화면 확인은 다른 프로그램 창이 위에 있어도
+                // 되게 이 창이라고 알려 준다. "out" 은 어느 창도 아닌 자리다.
+                bool done = Controls.TabDrag.DropAt(sessions[index], (int)target.X, (int)target.Y, where == "out" ? null : window, pretendTop: true);
+                results.Add($"{step} -> {(done ? "moved" : "nothing")}");
+                await Task.Delay(700);
+            }
+            results.Add("windows=" + _workspace.Windows.Count + " panes=" + string.Join(" | ", _workspace.Windows.Select(w =>
+                string.Join(" / ", w.Root.Groups.Select(g => string.Join(",", g.Tabs.Select(t => sessions.IndexOf(t))))))));
+            await File.WriteAllLinesAsync(output + ".drop.txt", results);
+        }
+        if (type is not null && _terminals.Sessions.FirstOrDefault() is { } session)
+        {
+            // \p 로 나눈 토막마다 잠깐 쉬었다 보낸다(화면이 바뀌기를 기다려야 하는 입력).
+            foreach (string step in type.Split("\\p"))
+            {
+                session.Connection.SendInput(step.Replace("\\r", "\r").Replace("\\e", "\u001b"));
+                await Task.Delay(1500);
+            }
+        }
+
+        // 화면의 글자도 <png>.screen.txt 로 남긴다(픽셀을 보지 않고도 무엇이 그려졌는지 확인할 수 있다).
+        if (FindDescendant<System.Windows.Interop.HwndHost>(window) is { Handle: not 0 } host)
+        {
+            nint terminal = host.Handle;
+            if (await Task.Run(() => TerminalScreenReader.VisibleText(terminal)) is { } text) await File.WriteAllTextAsync(output + ".screen.txt", text);
+        }
+
+        nint hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        if (!Controls.NativeMethods.GetWindowRect(hwnd, out var rect)) return;
+        int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
+
+        nint screen = Controls.NativeMethods.GetDC(0);
+        nint memory = Controls.NativeMethods.CreateCompatibleDC(screen);
+        nint bitmap = Controls.NativeMethods.CreateCompatibleBitmap(screen, width, height);
+        nint previous = Controls.NativeMethods.SelectObject(memory, bitmap);
+        try
+        {
+            Controls.NativeMethods.PrintWindow(hwnd, memory, Controls.NativeMethods.PwRenderFullContent);
+            Controls.NativeMethods.SelectObject(memory, previous);
+            var source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(bitmap, 0, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            PngBitmapEncoder encoder = new();
+            encoder.Frames.Add(BitmapFrame.Create(source));
+            using var fs = File.Create(output);
+            encoder.Save(fs);
+        }
+        finally
+        {
+            Controls.NativeMethods.DeleteObject(bitmap);
+            Controls.NativeMethods.DeleteDC(memory);
+            Controls.NativeMethods.ReleaseDC(0, screen);
+        }
     }
 
     /// <summary>트레이 메뉴를 지금 목록으로 만들어 렌더한다(트레이 아이콘 없이, 창을 기준 삼아 연다).</summary>
@@ -790,7 +1154,9 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (_layoutSave is { IsEnabled: true }) SaveTerminalLayout(); // 아직 적지 못한 배치
         _watcher?.Dispose();
+        _relay?.Dispose();
         _tray?.Dispose();
         _instance?.Dispose();
         (_services as IDisposable)?.Dispose();

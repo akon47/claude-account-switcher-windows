@@ -16,6 +16,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly ProfileStore _store;
     private readonly UpdateCoordinator _updates;
     private readonly IDialogService _dialogs;
+    private readonly LaunchService _launch;
 
     private static LocalizationManager L => LocalizationManager.Instance;
 
@@ -50,9 +51,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>보관 기간을 바꾼 결과 한 줄("모든 계정에 적용했어요"). 비어 있으면 화면에 나오지 않는다.</summary>
     [ObservableProperty] private string _retentionStatus = "";
 
-    public SettingsViewModel(ProfileStore store, UpdateCoordinator updates, IDialogService dialogs, ClaudeCliService cli)
+    public SettingsViewModel(ProfileStore store, UpdateCoordinator updates, IDialogService dialogs, ClaudeCliService cli, LaunchService launch)
     {
         _store = store;
+        _launch = launch;
         _updates = updates;
         _dialogs = dialogs;
         Cli = cli;
@@ -137,8 +139,32 @@ public sealed partial class SettingsViewModel : ObservableObject
     public bool RunAsAdmin
     {
         get => _store.Data.RunAsAdmin;
-        set { _store.Data.RunAsAdmin = value; _store.Save(); OnPropertyChanged(); }
+        set { _store.Data.RunAsAdmin = value; _store.Save(); OnPropertyChanged(); OnPropertyChanged(nameof(OpensInWindowAnyway)); }
     }
+
+    /// <summary>
+    /// claude 를 따로 뜨는 셸 창 대신 앱의 대화 창 탭으로 열지(<see cref="LaunchService.SetOpensTabs"/>).
+    /// </summary>
+    public bool OpenInApp
+    {
+        get => _store.Data.OpenInApp == true;
+        set
+        {
+            _launch.SetOpensTabs(value);
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(OpensInWindowAnyway));
+        }
+    }
+
+    /// <summary>앱 안 탭에서 Claude 가 일을 마치거나 확인을 기다릴 때 알릴지.</summary>
+    public bool TerminalNotifications
+    {
+        get => _store.Data.TerminalNotifications;
+        set { _store.Data.TerminalNotifications = value; _store.Save(); OnPropertyChanged(); }
+    }
+
+    /// <summary>탭으로 열기를 켰지만 관리자 권한 실행 때문에 새 창으로 열리는 상태 — 그 사실을 한 줄로 알린다.</summary>
+    public bool OpensInWindowAnyway => OpenInApp && RunAsAdmin;
 
     /// <summary>Windows 로그인 시 자동 실행(HKCU Run). 트레이 메뉴 토글과 같은 레지스트리를 가리킨다.</summary>
     public bool RunAtStartup
@@ -209,7 +235,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             _store.Data.StatusLine = value;
             _store.Save();
-            foreach (var p in _store.Data.Profiles) StatusLineProvisioner.Ensure(p, value);
+            foreach (var p in _store.Data.Profiles) StatusLineProvisioner.Ensure(p, value, _store.Data.OpenInApp == true);
             OnPropertyChanged();
         }
     }

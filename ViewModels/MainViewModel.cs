@@ -38,9 +38,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     private static LocalizationManager L => LocalizationManager.Instance;
 
-    public MainViewModel(ProfileStore store, IDialogService dialogs, UsageService usage, SessionStore sessions, LaunchService launch, ClaudeCliService cli, UpdateCoordinator updates)
+    public MainViewModel(ProfileStore store, IDialogService dialogs, UsageService usage, SessionStore sessions, LaunchService launch, ClaudeCliService cli, UpdateCoordinator updates,
+        Services.Terminal.TerminalService terminals)
     {
         Updates = updates;
+        Terminals = terminals;
         _store = store;
         _dialogs = dialogs;
         _usage = usage;
@@ -48,11 +50,28 @@ public sealed partial class MainViewModel : ObservableObject
         _launch = launch;
         Cli = cli;
         cli.Installed += version => ShowToast(L.Tr("ToastCliInstalled", version ?? ""));
+        launch.FellBackToWindow += p => ShowToast(L.Tr("ToastTabFallback", p.Name), ToastKind.Warning);
         cli.Updated += version => ShowToast(L.Tr("ToastCliUpdated", version));
     }
 
     /// <summary>앱 업데이트(목록 위 안내 띠 [나중에] [업데이트], 접으면 제목 표시줄 배지).</summary>
     public UpdateCoordinator Updates { get; }
+
+    /// <summary>앱 안 탭으로 열어 둔 대화들. 하나라도 있으면 머리줄에 [대화 창] 버튼이 보인다.</summary>
+    public Services.Terminal.TerminalService Terminals { get; }
+
+    /// <summary>대화 창을 앞으로 가져와 달라(창은 App 이 가진다).</summary>
+    public event Action? ShowTerminalsRequested;
+
+    [RelayCommand]
+    private void ShowTerminals() => ShowTerminalsRequested?.Invoke();
+
+    // 행의 [새 창] 버튼·메뉴는 설정에 따라 실제로 일어나는 일을 적는다: 따로 뜨는 창이면 "새 창", 앱 안 탭이면 "새 탭".
+    public string LaunchButtonText => L[_launch.OpensTabs ? "BtnLaunchTab" : "BtnLaunch"];
+
+    public string LaunchMenuText => L[_launch.OpensTabs ? "CtxLaunchTab" : "CtxLaunch"];
+
+    public string LaunchTip => L[_launch.OpensTabs ? "TipLaunchBtnTab" : "TipLaunchBtn"];
 
     /// <summary>Claude Code CLI 설치 상태(목록 위 안내 띠: 없으면 [지금 설치]).</summary>
     public ClaudeCliService Cli { get; }
@@ -147,6 +166,12 @@ public sealed partial class MainViewModel : ObservableObject
         // 이전 선택을 유지하고, 처음 열렸으면 기본 계정을 선택한다.
         SelectedProfile = Profiles.FirstOrDefault(r => r.Profile.Id == selectedId) ?? Profiles.FirstOrDefault(r => r.IsActive);
 
+        // 설정에서 "앱 안의 탭으로 열기"를 바꿨을 수 있다 → 버튼 글자를 다시 맞춘다.
+        OnPropertyChanged(nameof(ShowTabsIntro));
+        OnPropertyChanged(nameof(LaunchButtonText));
+        OnPropertyChanged(nameof(LaunchMenuText));
+        OnPropertyChanged(nameof(LaunchTip));
+
         UpdateHomeLogin();
         Cli.Refresh();
         AnnounceCompletedLogins();
@@ -185,6 +210,33 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>빈 목록의 [가져오기] 버튼 문구("akon@… 가져오기" / 이메일을 모르면 "로그인된 계정 가져오기").</summary>
     public string CaptureButtonText => HomeLoginEmail is { Length: > 0 } e ? L.Tr("BtnCaptureEmail", e) : L["BtnCapture"];
 
+    /// <summary>
+    /// "대화를 앱 안의 탭으로 열 수 있어요" 안내 띠를 보일지: 이 기능이 생기기 전부터 쓰던 사용자가 아직 켜지도 끄지도 않았을 때.
+    /// 업데이트했다고 쓰던 방식을 바꾸지 않고(꺼진 채로 둔다), 한 번 알려서 고르게 한다.
+    /// </summary>
+    public bool ShowTabsIntro => _store.Data.OpenInApp is null;
+
+    /// <summary>안내 띠의 [켜 보기]. 마음에 안 들면 토스트의 [되돌리기]나 설정에서 끈다.</summary>
+    [RelayCommand]
+    private void EnableTabs()
+    {
+        SetOpensTabs(true);
+        ShowToast(L["ToastTabsOn"], ToastKind.Success, L["ToastUndo"], new RelayCommand(() => SetOpensTabs(false)));
+    }
+
+    /// <summary>안내 띠의 [괜찮아요]: 예전처럼 새 창으로 열고, 다시 묻지 않는다(설정에서 켤 수 있다).</summary>
+    [RelayCommand]
+    private void DismissTabsIntro() => SetOpensTabs(false);
+
+    private void SetOpensTabs(bool value)
+    {
+        _launch.SetOpensTabs(value);
+        OnPropertyChanged(nameof(ShowTabsIntro));
+        OnPropertyChanged(nameof(LaunchButtonText));
+        OnPropertyChanged(nameof(LaunchMenuText));
+        OnPropertyChanged(nameof(LaunchTip));
+    }
+
     /// <summary>안내 띠의 [무시]: 이 이메일은 다시 묻지 않는다.</summary>
     [RelayCommand]
     private void IgnoreHomeLogin()
@@ -205,6 +257,10 @@ public sealed partial class MainViewModel : ObservableObject
             if (_store.Data.Profiles.FirstOrDefault(x => x.Id == id) is not { } p) { _pendingLogins.Remove(id); continue; }
             if (!_store.HasCredentials(p)) continue;
             _pendingLogins.Remove(id);
+
+            // 앱 안 탭으로 띄운 로그인이면 그 탭은 할 일을 마쳤다 — 빈 셸을 남기지 않고 닫는다.
+            foreach (var tab in Terminals.Sessions.Where(t => t.Kind == Services.Terminal.TerminalKind.Login && t.Profile.Id == id).ToList())
+                Terminals.Close(tab);
 
             if (_autoName.Remove(id) && p.Name == L["NewAccountName"])
             {
@@ -618,7 +674,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (!_store.HasCredentials(p)) { _dialogs.ShowInfo(L["MsgLaunchTitle"], L[p.IsApiKey ? "MsgNeedKey" : "MsgLaunchNeedLogin"]); return; }
         try
         {
-            if (await _launch.LaunchNewWindowAsync(p, folder)) ShowToast(L.Tr("ToastLaunched", p.Name, Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder));
+            if (await _launch.LaunchNewWindowAsync(p, folder) && !_launch.OpensTabs) ShowToast(L.Tr("ToastLaunched", p.Name, Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder));
         }
         catch (Exception ex) { _dialogs.ShowError(ex.Message); }
     }
@@ -731,7 +787,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         try
         {
-            if (await _launch.ResumeAsync(entry, dest)) ShowToast(L.Tr("ToastResumed", dest.Name));
+            if (await _launch.ResumeAsync(entry, dest) && !_launch.OpensTabs) ShowToast(L.Tr("ToastResumed", dest.Name));
         }
         catch (Exception ex) { _dialogs.ShowError(ex.Message); }
     }

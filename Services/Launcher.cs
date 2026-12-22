@@ -6,7 +6,20 @@ using ClaudeAccountSwitcher.Models;
 namespace ClaudeAccountSwitcher.Services;
 
 /// <summary>
-/// 프로필의 격리 설정(CLAUDE_CONFIG_DIR)으로 새 터미널에서 claude를 실행한다.
+/// 셸에서 실행할 명령 한 벌. <paramref name="BinDir"/> 은 claude 가 있는 폴더 — 띄우는 쪽이 그 셸의 PATH 앞에 붙인다
+/// (명령 안에서 이미 붙였으면 null).
+/// </summary>
+public sealed record ShellCommand(string FileName, string Arguments, string WorkingDirectory, string? BinDir)
+{
+    /// <summary>CreateProcess 에 그대로 넘기는 한 줄 명령.</summary>
+    public string CommandLine => $"\"{FileName}\" {Arguments}";
+
+    /// <summary>claude 폴더를 앞에 붙인 PATH. 붙일 것이 없으면 null(앱의 PATH 그대로).</summary>
+    public string? PathWithBin => BinDir is null ? null : BinDir + ";" + Environment.GetEnvironmentVariable("PATH");
+}
+
+/// <summary>
+/// 프로필의 격리 설정(CLAUDE_CONFIG_DIR)으로 claude 를 띄우는 셸 명령을 만들고(<see cref="ShellCommand"/>), 새 창으로 실행한다.
 /// 셸(PowerShell/cmd) · --dangerously-skip-permissions 부여 여부 · 관리자 권한 승격을 선택할 수 있다.
 /// </summary>
 public static partial class Launcher
@@ -17,16 +30,23 @@ public static partial class Launcher
     /// </summary>
     public const string KeepAlivePrompt = "hi";
 
+    /// <summary>
+    /// 이 계정으로 claude 를 띄울 명령을 만든다(계정 폴더·상태줄 준비 포함). 새 창(<see cref="Start"/>)과 앱 안 탭
+    /// (<see cref="Terminal.TerminalService"/>)이 같은 명령을 쓴다.
+    /// </summary>
     /// <param name="allowAccountSwitch">
     /// 다른 계정에서 시작된 대화를 이어할 때 true. Claude Code 2.1.341+ 는 대화마다 시작한 계정(session-owner)을 적어 두고,
     /// 다른 계정으로 이어하면 확인을 받거나(대화형) 멈춘다(-p). 앱이 이미 확인을 받았으므로 <c>--allow-account-switch</c> 로
     /// 같은 대화를 그대로 잇는다(지원하지 않는 버전이면 붙이지 않는다).
     /// </param>
-    public static void LaunchInProfile(Profile p, string? workingDir, ShellKind shell, bool skipPermissions, bool statusLine, string? resumeSessionId = null, bool runAsAdmin = false, bool allowAccountSwitch = false)
+    /// <param name="statusBridge">앱 안 탭이 claude 의 상태(모델·한도)를 받아 볼 수 있게 상태줄 스크립트를 깔아 둘지.</param>
+    /// <param name="runAsAdmin">관리자 권한으로 띄울 명령이면 true(환경 변수를 넘길 수 없어 PATH 를 명령 안에서 붙인다).</param>
+    public static ShellCommand PrepareInProfile(Profile p, string? workingDir, ShellKind shell, bool skipPermissions, bool statusLine,
+        string? resumeSessionId = null, bool allowAccountSwitch = false, bool statusBridge = false, bool runAsAdmin = false)
     {
         Directory.CreateDirectory(p.ConfigDir);
         // 이 계정으로 띄운 claude 하단의 계정 상태줄: 설정이 켜져 있으면 설치/갱신, 꺼져 있으면 우리 것 제거.
-        StatusLineProvisioner.Ensure(p, statusLine);
+        StatusLineProvisioner.Ensure(p, statusLine, statusBridge);
 
         string cwd = workingDir is not null && Directory.Exists(workingDir) ? workingDir : AppPaths.UserHome;
         string command = skipPermissions ? "claude --dangerously-skip-permissions" : "claude";
@@ -37,22 +57,22 @@ public static partial class Launcher
             if (allowAccountSwitch) command += " --allow-account-switch";
         }
 
-        Start(p, cwd, shell, command, "Claude: " + p.Name, runAsAdmin);
+        return Build(p, cwd, shell, command, "Claude: " + p.Name, runAsAdmin);
     }
 
     /// <summary>
-    /// 이 프로필로 로그인만 시킨다(`claude auth login`). REPL 로 들어가지 않으므로 자격증명이 비어 있어도
+    /// 이 프로필로 로그인만 시키는 명령(`claude auth login`). REPL 로 들어가지 않으므로 자격증명이 비어 있어도
     /// "로그인하라"는 에러 대신 로그인 화면이 곧바로 뜬다(= claude 안에서 /login 을 친 것과 같음).
     /// 새 계정 추가·다시 로그인에서 사용. 브라우저 인증이 끼어들므로 관리자 권한으로는 승격하지 않는다
     /// (승격된 셸에서 브라우저를 띄우면 로그인 세션이 없는 별도 인스턴스가 열릴 수 있음).
     /// </summary>
-    public static void LaunchLogin(Profile p, ShellKind shell)
+    public static ShellCommand PrepareLogin(Profile p, ShellKind shell)
     {
         Directory.CreateDirectory(p.ConfigDir);
         // 다시 로그인이면 원래 이메일을 미리 채워 다른 계정으로 잘못 로그인하는 일을 막는다(--email, 로그인 화면에서 바꿀 수 있다).
         string command = "claude auth login";
         if (p.Email is { Length: > 0 } email && EmailRegex().IsMatch(email)) command += " --email " + email;
-        Start(p, AppPaths.UserHome, shell, command, "Claude login: " + p.Name, runAsAdmin: false);
+        return Build(p, AppPaths.UserHome, shell, command, "Claude login: " + p.Name, runAsAdmin: false);
     }
 
     // 셸 명령줄에 그대로 들어가므로 따옴표·공백·셸 메타문자가 없는 평범한 주소만 넘긴다.
@@ -60,11 +80,11 @@ public static partial class Launcher
     private static partial System.Text.RegularExpressions.Regex EmailRegex();
 
     /// <summary>
-    /// 격리 설정(CLAUDE_CONFIG_DIR)을 건 새 셸 창에서 명령을 실행한다.
+    /// 격리 설정(CLAUDE_CONFIG_DIR)을 건 셸 명령을 만든다.
     /// CLAUDE_CONFIG_DIR 은 ProcessStartInfo 가 아니라 셸 명령 안에서 설정한다 — 관리자 승격(runas)은
     /// ShellExecute 경로라 EnvironmentVariables 를 쓸 수 없기 때문에 두 경우를 같은 방식으로 통일한다.
     /// </summary>
-    private static void Start(Profile p, string cwd, ShellKind shell, string command, string title, bool runAsAdmin)
+    private static ShellCommand Build(Profile p, string cwd, ShellKind shell, string command, string title, bool runAsAdmin)
     {
         // claude 가 있는 폴더를 셸의 PATH 앞에 둔다: 앱이 켜진 뒤 설치됐거나(앱의 환경 변수는 시작 시점 그대로) PATH 에 안 들어간
         // 네이티브 설치(~/.local/bin)도 바로 실행되고, 그 창에서 claude 를 다시 칠 때도 찾아진다.
@@ -74,27 +94,26 @@ public static partial class Launcher
         // 관리자 승격(ShellExecute)은 환경 변수를 넘길 수 없으므로 그때만 셸 명령 안에서 붙인다.
         string? pathInCommand = runAsAdmin ? binDir : null;
 
-        ProcessStartInfo psi = shell switch
+        return shell switch
         {
-            ShellKind.Cmd => new()
-            {
-                FileName = "cmd.exe",
-                Arguments = $"/K set \"CLAUDE_CONFIG_DIR={p.ConfigDir}\""
-                            + (pathInCommand is null ? "" : $" & set \"PATH={pathInCommand};%PATH%\"")
-                            + $" & title {EscapeCmdTitle(title)} & {command}",
-            },
-            _ => new()
-            {
-                FileName = "powershell.exe",
-                Arguments = $"-NoExit -Command \"$env:CLAUDE_CONFIG_DIR='{PsQuote(p.ConfigDir)}'; "
-                            + (pathInCommand is null ? "" : $"$env:Path='{PsQuote(pathInCommand)};'+$env:Path; ")
-                            + $"$Host.UI.RawUI.WindowTitle='{PsQuote(title)}'; {command}\"",
-            },
+            ShellKind.Cmd => new("cmd.exe",
+                $"/K set \"CLAUDE_CONFIG_DIR={p.ConfigDir}\""
+                + (pathInCommand is null ? "" : $" & set \"PATH={pathInCommand};%PATH%\"")
+                + $" & title {EscapeCmdTitle(title)} & {command}",
+                cwd, runAsAdmin ? null : binDir),
+            _ => new("powershell.exe",
+                $"-NoExit -Command \"$env:CLAUDE_CONFIG_DIR='{PsQuote(p.ConfigDir)}'; "
+                + (pathInCommand is null ? "" : $"$env:Path='{PsQuote(pathInCommand)};'+$env:Path; ")
+                + $"$Host.UI.RawUI.WindowTitle='{PsQuote(title)}'; {command}\"",
+                cwd, runAsAdmin ? null : binDir),
         };
+    }
 
-        psi.WorkingDirectory = cwd;
-        if (!runAsAdmin && binDir is not null)
-            psi.Environment["PATH"] = binDir + ";" + Environment.GetEnvironmentVariable("PATH");
+    /// <summary>명령을 새 셸 창에서 실행한다.</summary>
+    public static void Start(ShellCommand command, bool runAsAdmin)
+    {
+        ProcessStartInfo psi = new() { FileName = command.FileName, Arguments = command.Arguments, WorkingDirectory = command.WorkingDirectory };
+        if (command.PathWithBin is { } path) psi.Environment["PATH"] = path;
 
         // UAC 승격은 ShellExecute 로만 가능하다(앱 자신은 일반 권한이므로 실행할 때마다 UAC 창이 뜬다).
         psi.UseShellExecute = runAsAdmin;

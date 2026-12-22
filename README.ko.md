@@ -54,6 +54,17 @@ Claude Code는 로그인 정보를 `~/.claude/.credentials.json`(OAuth 토큰)�
   `%USERPROFILE%\.local\bin` 을 PATH 에 넣어 줍니다(Windows 에서 공식 설치기는 이 단계를 사용자에게 맡깁니다).
   관리자 권한은 필요 없습니다. 관리 창의 안내 띠와 설정의 **Claude Code** 카드에서 설치 여부·버전·위치와
   Git for Windows(선택 사항 — 없으면 Claude 가 PowerShell 로 동작) 유무를 확인할 수 있습니다.
+- **앱 안의 탭으로 열기(선택)** — **설정 → 새 창 → 앱 안의 탭으로 열기**를 켜면 Claude Code 가 따로 뜨는 터미널 창 대신
+  이 앱의 *대화 창*에 탭으로 열립니다(Windows Terminal 과 같은 엔진으로 그립니다). 새로 설치하면 켜져 있고, 쓰던 사용자는 꺼진 채(예전처럼 새 창) 관리 창에서 한 번 안내를 받습니다.
+  - **한 창에 여러 대화**: 탭마다 다른 계정을 쓸 수 있고, 창을 좌우·상하로 나눠 여러 대화를 나란히 볼 수 있습니다. 탭을 끌어 순서를
+    바꾸거나 다른 칸으로 옮기고, 칸의 가장자리에 놓아 나누고, 창 밖에 놓아 새 창으로 떼어 냅니다(탭 메뉴와 단축키로도 됩니다).
+  - **상태 막대**: 창 아래에 계정·플랜·작업 폴더·모델·컨텍스트·남은 한도(5시간·주간)가 Claude 가 알려 주는 값으로 바로바로 보입니다.
+    한도를 다 쓰면 그 자리에서 **다른 계정으로 이어하기**를 고를 수 있습니다.
+  - **앱이 꺼져도 대화는 계속**: 창을 닫아도, 앱을 종료하거나 업데이트해도 탭의 Claude 는 계속 일합니다. 앱을 다시 켜면 탭과 배치가
+    그대로 돌아옵니다. 대화를 끝내려면 탭을 닫으면 됩니다.
+  - **알림**: 보고 있지 않은 탭에서 Claude 가 일을 마치거나 확인을 기다리면 알려 줍니다(탭의 점으로도 보입니다).
+  - 링크는 클릭으로 열리고, 여러 줄을 붙여넣어도 한 덩어리로 들어가며, 글을 선택하고 누른 Ctrl+C 는 작업을 끊지 않고 복사만 합니다.
+    글자 크기는 Ctrl + 휠. 관리자 권한 실행은 새 창으로 열립니다.
 - **실행할 때 항상 최신 버전** — 새 창을 열거나 세션을 이어하기 직전에 업데이트 채널을 확인해 새 Claude Code 가 있으면
   `claude update` 를 먼저 돌립니다. 세션이 최신 버전으로 열리므로 잠시 뒤 *"업데이트를 설치했습니다. 다시 시작하면 적용됩니다"*
   안내가 뜨지 않습니다. 기본 켜짐이며 **설정 → Claude Code** 에서 끄거나 직접 확인할 수 있습니다(네이티브 설치만 — npm·winget
@@ -137,11 +148,11 @@ winget install akon47.ClaudeAccountSwitcher
 
 [Releases](https://github.com/akon47/claude-account-switcher-windows/releases)에서
 `Claude-Account-Switcher-Setup_vX.Y.Z-x64.exe`를 받아 실행하세요. 자기완결·현재 사용자 설치
-(`%LOCALAPPDATA%\Programs`, 관리자 불필요, ~55MB).
+(`%LOCALAPPDATA%\Programs`, 관리자 불필요, ~45MB).
 
 ## 소스 빌드
 
-**.NET 9 SDK** 필요. 인스톨러 빌드에는 NSIS(`makensis`)가 추가로 필요합니다.
+**.NET 10 SDK** 필요. 인스톨러 빌드에는 NSIS(`makensis`)가 추가로 필요합니다.
 
 ```powershell
 dotnet build Claude-Account-Switcher.csproj -c Debug     # 빌드
@@ -163,7 +174,7 @@ powershell Installer\build-installer.ps1                 # 인스톨러 빌드 -
 
 ## 기술 스택
 
-- .NET 9 / WPF (Windows 전용), MVVM(`Microsoft.Extensions.DependencyInjection` +
+- .NET 10 / WPF (Windows 전용), MVVM(`Microsoft.Extensions.DependencyInjection` +
   `CommunityToolkit.Mvvm`).
 - 자체 디자인 다크 테마; 시스템 트레이는 `H.NotifyIcon.Wpf`.
 

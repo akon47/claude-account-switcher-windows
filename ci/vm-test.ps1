@@ -2,7 +2,11 @@
   릴리스 전 전체 시험 — 실제 Windows 11 에서(릴리스 전 시험용 VM. 개발 PC 에서 돌려도 된다).
   GitHub Actions 는 컴파일만 확인한다. 여기서는 설치·업데이트·제거, 진짜 Claude Code 와의 호환, 모든 화면·언어를 확인한다.
 
-    powershell -ExecutionPolicy Bypass -File ci\vm-test.ps1 -Version 0.18.0 [-Out C:\ci\out] [-SkipUpgrade]
+    powershell -ExecutionPolicy Bypass -File ci\vm-test.ps1 -Version 0.18.0 [-Out C:\ci\out] [-SkipUpgrade] [-Installer <Setup.exe>] [-Previous <Setup.exe>]
+
+  -Installer: 이미 만들어 둔 설치 파일로 4~6단계만 돈다(1~3단계는 건너뛴다). SDK·Claude Code 가 없는 깨끗한 Windows
+  (Windows Sandbox 등)에서 설치·업데이트·화면·제거를 확인할 때 쓴다 — 개발 PC 의 설치본을 건드리지 않는다.
+  -Previous: 이전 릴리스의 설치 파일을 내려받는 대신 이 파일을 쓴다(Sandbox 는 켜진 직후 네트워크가 아직 안 될 수 있다).
 
   단계(하나라도 실패하면 종료 코드 1):
     1. claude      Claude Code 를 최신으로 올리고 버전을 남긴다(CAS_CLAUDE_EXE 로 2단계에 넘긴다)
@@ -10,6 +14,7 @@
     3. installer   build-installer.ps1 -Version 으로 서명 없는 설치 파일을 만든다
     4. upgrade     GitHub 최신 릴리스를 조용히 설치 → 새 설치 파일로 덮어 설치 → 버전·locale·등록 정보 확인
     5. screens     설치된 exe 로 모든 화면(--page) x 한국어·영어, 기본 화면 x 14개 언어를 PNG 로(예시 계정, 임시 홈)
+                   + 대화 창(앱 안 탭)에 cmd 를 띄워 터미널이 그린 글자까지 확인
     6. uninstall   조용히 제거 → 파일·등록 정보가 남지 않았는지
 
   결과: <Out>\result.json (단계별 ok·초·메모), <Out>\screens\*.png, <Out>\*.log
@@ -18,7 +23,9 @@
 param(
   [Parameter(Mandatory)][string]$Version,
   [string]$Out = (Join-Path $env:TEMP 'cas-vm-test'),
-  [switch]$SkipUpgrade
+  [switch]$SkipUpgrade,
+  [string]$Installer,
+  [string]$Previous
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -71,6 +78,8 @@ function Run-Setup([string]$exe, [string[]]$extra = @()) {
   Stop-App  # 설치가 끝나면 앱을 띄울 수 있다 — 다음 단계와 겹치지 않게 끈다
 }
 
+$setup = $null
+if (-not $Installer) {
 Step 'claude' {
   $claude = Join-Path $env:USERPROFILE '.local\bin\claude.exe'
   if (-not (Test-Path $claude)) { Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression }
@@ -88,7 +97,6 @@ Step 'unit' {
   $summary -join "`n"
 }
 
-$setup = $null
 Step 'installer' {
   powershell -NoProfile -ExecutionPolicy Bypass -File "$root\Installer\build-installer.ps1" -Version $Version *> "$Out\installer.log"
   if ($LASTEXITCODE -ne 0) { throw 'build-installer.ps1 failed (installer.log)' }
@@ -96,18 +104,27 @@ Step 'installer' {
   if (-not $script:setup) { throw 'no Setup exe in dist' }
   "$($script:setup.Name) $([int]($script:setup.Length / 1MB)) MB"
 }
+}
+else {
+  $setup = Get-Item $Installer
+  $results.steps['prebuilt'] = [ordered]@{ ok = $true; seconds = 0; note = "$($setup.Name) $([int]($setup.Length / 1MB)) MB (claude/unit/installer skipped)" }
+}
 
 Step 'upgrade' {
   if (-not $setup) { throw 'no installer' }
   Stop-App
   $notes = @()
   if (-not $SkipUpgrade) {
-    $rel = Invoke-RestMethod https://api.github.com/repos/akon47/claude-account-switcher-windows/releases/latest
-    $asset = $rel.assets | Where-Object name -like '*Setup*.exe' | Select-Object -First 1
-    $old = Join-Path $Out $asset.name
-    Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $old
+    if ($Previous) { $old = $Previous; $tag = [IO.Path]::GetFileName($Previous) }
+    else {
+      $rel = Invoke-RestMethod https://api.github.com/repos/akon47/claude-account-switcher-windows/releases/latest
+      $asset = $rel.assets | Where-Object name -like '*Setup*.exe' | Select-Object -First 1
+      $old = Join-Path $Out $asset.name
+      Invoke-WebRequest -UseBasicParsing $asset.browser_download_url -OutFile $old
+      $tag = $rel.tag_name
+    }
     Run-Setup $old
-    $notes += "installed previous $($rel.tag_name): $((Get-Item $instExe).VersionInfo.ProductVersion)"
+    $notes += "installed previous ${tag}: $((Get-Item $instExe).VersionInfo.ProductVersion)"
   }
   Run-Setup $setup.FullName @('/UPDATE')
   $fv = (Get-Item $instExe).VersionInfo
@@ -135,8 +152,18 @@ Step 'screens' {
     $p = Wait-Exit $instExe @('--screenshot', "`"$png`"", '--page', $j[0], '--lang', $j[1], '--demo', '--home', "`"$tmp\h`"", '--data', "`"$tmp\d`"") 60
     if ($p.ExitCode -ne 0 -or -not (Test-Path $png) -or (Get-Item $png).Length -lt 2000) { $bad += "$($j[1])/$($j[0]) exit=$($p.ExitCode)" }
   }
+  # 대화 창(앱 안 탭): 가상 콘솔에 cmd 를 띄우고, 터미널이 그린 글자를 읽어 온다. 설치된 폴더에서 네이티브 터미널 DLL 이 실제로
+  # 올라오고 그려지는지 여기서 드러난다(화면이 비거나 DLL 을 못 찾으면 .screen.txt 에 표식이 없다).
+  foreach ($l in 'ko-KR', 'en-US') {
+    $png = Join-Path "$Out\screens" "$l-terminal.png"
+    $p = Wait-Exit $instExe @('--screenshot', "`"$png`"", '--page', 'terminal', '--lang', $l, '--demo', '--tabs', '3', '--run', '"echo cas-terminal-ok"', '--wait', '3000') 60
+    $text = if (Test-Path "$png.screen.txt") { Get-Content "$png.screen.txt" -Raw } else { '' }
+    if ($p.ExitCode -ne 0 -or -not (Test-Path $png) -or $text -notmatch 'cas-terminal-ok') { $bad += "$l/terminal exit=$($p.ExitCode)" }
+  }
+  # 터미널 호스트(앱이 꺼져도 탭의 대화를 살려 두는 exe)가 설치 폴더에 들어 있어야 한다 — 없으면 탭이 앱과 함께 꺼진다.
+  if (-not (Test-Path "$instDir\terminal-host\Claude-Account-Switcher.TerminalHost.exe")) { $bad += 'terminal host exe missing' }
   if ($bad) { throw "screens failed: $($bad -join ', ')" }
-  "$($jobs.Count) screens"
+  "$($jobs.Count + 2) screens"
 }
 
 Step 'uninstall' {

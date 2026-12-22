@@ -14,13 +14,15 @@
 
 ## 기술 스택 / 핵심 사실
 
-- **.NET 9 WPF** (`net9.0-windows`). 네임스페이스 `ClaudeAccountSwitcher`, 어셈블리/exe `Claude-Account-Switcher`.
+- **.NET 10 WPF** (`net10.0-windows`, 세 프로젝트 모두). 9(STS)의 지원 기간이 끝나 LTS 인 10 으로 올렸다(2026-12). CI 의
+  setup-dotnet 도 `10.0.x`. 네임스페이스 `ClaudeAccountSwitcher`, 어셈블리/exe `Claude-Account-Switcher`.
 - **MVVM**: `Microsoft.Extensions.DependencyInjection`(MS IoC) + `CommunityToolkit.Mvvm`
   (`ObservableObject`/`[ObservableProperty]`/`[RelayCommand]`). App.xaml.cs가 합성 루트(DI 컨테이너 구성).
 - **다크 테마**(자체 디자인): `Theme/` 리소스 사전. 배경 `#1E1E1F` / 컨트롤 `#212121` / 액센트 Azure `#0078D4`.
   커스텀 타이틀바(WindowChrome)·다크 컨트롤 스타일 전부 스톡 WPF 대상으로 디커플드.
-- 트레이: **H.NotifyIcon.Wpf `2.3.2` 핀 고정**. (주의) 2.4.x는 net9 자산을 빼고 net10만 제공 →
-  net462로 폴백되어 런타임 로드 실패. **버전 올리지 말 것** (올리려면 TFM 확인 필수).
+- 트레이: **H.NotifyIcon.Wpf `2.3.2` 핀 고정**. 2.4.x는 net9 자산을 빼고 net10만 제공해서, net9 시절에는 net462로
+  폴백되어 런타임 로드에 실패했다. 지금은 net10 이라 올릴 수는 있지만 2.3.2 로 문제가 없어 그대로 둔다
+  (올리면 트레이 아이콘·알림·메뉴를 다시 확인할 것).
 - Claude 인증 구조 (중요):
   - 토큰: `~/.claude/.credentials.json` 의 `claudeAiOauth` (accessToken/refreshToken…).
     accessToken은 `sk-ant-` **불투명 토큰(JWT 아님)** → 토큰에서 이메일 못 뽑음.
@@ -31,7 +33,7 @@
   대상 계정 것으로 패치(백업 후). 안 그러면 Claude `/status` 표시가 어긋남.
 - **다국어(14개)**: `Localization/<culture>.json`. 하드코딩 목록 없음 — `LocalizationManager`가 런타임에
   **exe 옆 `locale\` 폴더**의 `*.json`을 스캔(`AppContext.BaseDirectory\locale`). exe에 임베드하지 않는다 —
-  csproj가 `Localization\*.json`을 `Content`(TargetPath=`locale\…`, `ExcludeFromSingleFile`)로 출력 폴더에
+  csproj가 `Localization\*.json`을 `Content`(TargetPath=`locale\…`)로 출력 폴더에
   복사하고, 인스톨러 `File /r`가 설치 폴더로 옮긴다. 각 JSON이 `_culture`/`_name` 메타를 품는다.
   **언어 추가 = 설치 폴더 `locale\`에 JSON 1개 떨궈 넣기(재컴파일 불필요)** 또는 `Localization\`에 추가 후 빌드.
   첫 실행 시 윈도우 UI 언어로 자동 선택.
@@ -48,7 +50,7 @@
   **인스톨러·언인스톨러에서 앱을 끝낼 때 `taskkill /T` 금지(0.15.1 수정)**: 앱이 띄운 새 창(PowerShell·cmd → claude)은 앱의 자식
   프로세스라, 트리째 끝내면 업데이트·제거할 때마다 사용자가 열어 둔 claude 대화가 전부 꺼졌다(0.15.0 까지 실제로 그랬고,
   0.15.1 시험 중에도 이 세션이 그렇게 꺼졌다). `taskkill /F /IM <exe>` 로 앱만 끝낸다 — 자식 창은 부모가 죽어도 살아 있다.
-- **버전**: csproj `<Version>`(현재 0.17.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.18.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -83,6 +85,52 @@
     자동 시작 = "필요 없음"(알약이 아닌 글자 + 툴팁), 행 메뉴는 "다시 로그인" 대신 "API 키·주소 바꾸기…"이고 자동 시작·이메일
     복사는 뺀다. 사용량 조회·세션 유지 감시·로그인 만료는 이 계정을 건너뛴다. 입력 창은 `Views/ApiKeyDialog`
     (수정할 때 저장된 키는 다시 보여 주지 않고, 칸을 비우면 그대로 쓴다).
+- **앱 안 탭 — 대화 창(0.18.0)**: claude 를 따로 뜨는 셸 창 대신 앱의 **대화 창**(`Views/TerminalWindow`)에
+  탭으로 연다. 설정 "앱 안의 탭으로 열기"(`AppData.OpenInApp`, bool? — **처음 설치하면 켜짐**, 쓰던 사용자는 null = 꺼진 것으로 다루고 관리 창 안내 띠로 한 번 묻는다. 아래 "기본값"). 새 창·이어하기·로그인·탐색기 메뉴가
+  모두 `LaunchService` 한곳에서 탭/새 창으로 갈린다(`OpensInApp`). 관리자 권한 실행은 늘 새 창(일반 권한 앱은 승격된 프로그램의
+  화면을 품을 수 없다).
+  - **기본값(사용자 결정, 2026-12-22)**: 업데이트했다고 쓰던 방식이 바뀌면 안 되므로 기존 사용자에게는 켜지 않는다. `ProfileStore.Load` 가
+    profiles.json 이 없을 때만(처음 설치) `OpenInApp = true` 로 시작하고, 파일은 있는데 값이 없으면 null 로 둔다 → 관리 창의 안내 띠
+    "대화를 앱 안의 탭으로 열 수 있어요 [괜찮아요][켜 보기]"(`MainViewModel.ShowTabsIntro`). 누르면 값이 적혀 다시 묻지 않는다.
+    며칠 써 보고 문제가 없으면 다음 릴리스에서 기존 사용자도 기본으로 바꾸기로 했다(그때는 null 을 켜짐으로 다루면 된다).
+    켜고 끄는 일은 `LaunchService.SetOpensTabs` 한곳(상태줄 스크립트 깔기 포함).
+  - **탭으로 못 열면 새 창으로**: 프로그램을 띄우지 못했거나(가상 콘솔) 화면을 만들지 못하면(터미널 컨트롤) `TerminalSession.StartFailed` →
+    `LaunchService.FallBackToWindow` 가 탭을 닫고 같은 명령을 새 창으로 연 뒤 토스트로 알린다. 탭이 기본인 사용자가 "아무것도 안 열린다"에
+    갇히지 않게 하는 장치다. 호스트를 거쳐 띄운 프로그램이 스스로 끝난 것(없는 exe 등)은 실패가 아니라 끝난 탭으로 남는다.
+  - **그리기**: `CI.Microsoft.Terminal.Wpf`(Windows Terminal 과 같은 엔진, Simple Remote Desktop 의 원격 터미널과 같은 패키지·버전).
+    **가상 콘솔**: `Services/Terminal/PseudoConsole.cs`(ConPTY 직접 호출). 띄우는 명령은 새 창과 똑같다 —
+    `Launcher.PrepareInProfile` 이 만든 `ShellCommand`(PowerShell/cmd → `CLAUDE_CONFIG_DIR` → claude)를 그대로 가상 콘솔에 올린다.
+  - **배치(칸 나누기 · 옮기기 · 떼기)**: 창의 배치는 나무다 — 잎 = 탭 묶음(`PaneGroup`: 탭 줄 하나), 가지 = 좌우/상하로 나눈 칸
+    (`PaneSplit`, 비율 15~85%). `TerminalWorkspace` 가 대화 창 하나와 떼어 낸 창들을 갖고 탭을 옮긴다. 탭을 끌어서: 탭 줄 = 그 자리에
+    끼우기, 칸의 가장자리 20% = 그쪽으로 나누기, 가운데 = 그 칸으로 옮기기, 창 밖 = 새 창으로 떼기(`Controls/TabDrag.cs`).
+    같은 일을 탭 우클릭 메뉴와 단축키로도 한다(끌기에만 기대지 않는다): Ctrl+Shift+D 오른쪽에 새 탭 · Alt+Shift+D 아래에 새 탭 ·
+    F6/Shift+F6 다음·이전 칸 · Ctrl+Tab · Ctrl+Shift+T(같은 곳 새 탭) · Ctrl+Shift+W · Ctrl+=/−/0 · Ctrl+휠(글자 크기).
+    칸이 비면 접히고, 떼어 낸 창이 비면 닫히고, 떼어 낸 창을 X 로 닫으면 그 탭들은 대화 창으로 돌아간다(대화는 끝나지 않는다).
+    탭의 화면(`TerminalView`)은 탭마다 하나뿐이고 칸·창을 옮길 때 그대로 옮겨 온다(`TerminalViewHost`) — 내용·스크롤이 유지된다.
+  - **앱이 꺼져도 대화는 계속(터미널 호스트)**: 탭의 가상 콘솔은 앱이 아니라 **호스트 프로세스**(`TerminalHost\` — NativeAOT 2.3MB exe,
+    탭마다 하나)가 쥔다. 앱은 이름 있는 파이프(같은 사용자만)로 붙어 입출력을 주고받고, 앱이 종료·업데이트로 사라져도 호스트와 claude 는
+    계속 돈다. 앱이 다시 켜지면 `terminal\hosts\<id>.json` 기록을 보고 다시 붙고(`TerminalService.RestoreSessions`), 적어 둔 배치
+    (`AppData.TerminalLayout`)대로 탭을 칸에 되돌려 놓는다. 호스트 exe 는 설치 폴더의 `terminal-host\` 에서
+    `%LOCALAPPDATA%\ClaudeAccountSwitcher\terminal-host\<빌드>\` 로 **복사해서** 띄운다 — 설치 폴더에서 돌면 업데이트가 그 파일을
+    못 바꾼다. 이름이 앱과 달라(`…TerminalHost.exe`) 설치 프로그램의 `taskkill /IM` 에 걸리지 않는다. 제거(업데이트 아님)할 때만
+    Setup.nsi 가 호스트를 끝내고 그 폴더를 지운다. 호스트 exe 가 없는 빌드(개발 빌드)는 앱이 직접 쥔다(`LocalTerminal`) — 그때만
+    종료·업데이트 전에 "대화가 닫혀요"를 묻는다. 호스트가 쥔 탭은 트레이 [종료]에서 처음 한 번 "계속 실행돼요"만 알린다.
+  - **다시 붙었을 때 화면 되살리기**: 호스트가 지난 출력 2MB 와 터미널 모드를 보관한다(`TerminalHost\OutputHistory.cs`). 평소 화면이면
+    그 출력을 다시 흘려보내고, 전체 화면(claude)이면 "대체 화면으로"와 켜져 있던 모드·창 제목만 보낸 뒤 앱이 크기를 한 줄 줄였다
+    되돌려 claude 가 화면을 새로 그리게 한다. 그러려고 탭의 claude 에 `CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1` 을 건다(아래 함정).
+  - **상태 막대**(창 아래, WPF 로 그린다): 플랜 뱃지 · 계정 · 폴더 | 모델 · 컨텍스트 · 5시간/주간 한도 막대와 초기화까지 남은 시간.
+    claude 가 상태줄 명령에 주는 JSON 을 그대로 받는다: 탭의 셸에 환경 변수 `CAS_STATUS_FILE` 을 걸어 두면 `cas-statusline.ps1` 이
+    그 파일에 JSON 을 적고 **아무것도 출력하지 않는다**(탭 안에서는 글자 상태줄 대신 이 막대가 보인다). claude 가 알려 주기 전·
+    알려 주지 않는 값은 `UsageService` 조회값으로 메운다. 사용자 상태줄이 따로 있으면 스크립트를 깔지 않으므로 조회값만 쓴다.
+    한도를 다 쓰면 막대에 **[다른 계정으로 이어하기 ▾]** 가 뜬다(탭 메뉴에도 있다): 상태 JSON 의 `session_id` 로 그 대화를 찾아
+    다른 계정으로 복사해 같은 칸에 새 탭으로 연다(기존 `LaunchService.ResumeAsync`).
+  - **탭의 상태 · 알림**: 점 = 쉬는 중(회색)/일하는 중(하늘색 깜빡임)/확인 필요(주황)/안 보는 사이 끝남(초록)/끝난 탭(빨강).
+    claude 가 창 제목 앞에 두는 글리프로 읽는다(✳ = 쉬는 중, 돌아가는 글리프 = 일하는 중). 일하다 멈추면 — 그 탭을 보고 있지 않을 때 —
+    트레이 알림("Claude가 기다리고 있어요", 누르면 그 탭). 설정 "Claude가 멈추면 알림"(`AppData.TerminalNotifications`, 기본 켜짐).
+    탭 글자 = 계정 · 폴더(· claude 가 정한 대화 주제). 셸이 종료 코드 0 으로 끝나면 탭도 닫고, 로그인 탭은 로그인이 끝나면 닫는다.
+  - **창을 닫아도 대화는 계속**(숨기기만 한다, 처음 한 번 트레이 알림). 다시 여는 곳: 트레이 "대화 창 열기 (N)", 관리 창 머리줄 [대화 창 N].
+  - **탐색기 메뉴**: `--launch` 실행은 띄우고 곧 끝나서 탭을 품지 못한다 → `Services/LaunchRelay`(이름 있는 파이프, 같은 사용자만)로
+    트레이의 앱에 넘긴다. 앱이 떠 있지 않으면 예전처럼 새 창.
 - **Claude Code(CLI) 자동 설치(0.14.0)**: 이 PC 에 `claude` 가 없으면 계정 추가·다시 로그인·새 창 실행·세션 이어하기·
   탐색기 실행이 모두 `ClaudeCliService.EnsureInstalledAsync()` 를 먼저 거쳐 설치를 제안한다(예전엔 터미널이
   "명령을 찾을 수 없음"으로 멈췄다). `ClaudeInstaller` 는 공식 install.ps1 과 같은 절차를 앱 안에서 밟는다:
@@ -135,6 +183,14 @@ Views/MainWindow.xaml(.cs) 관리 창(ThemedWindow). 안내 띠(Claude Code 설�
                           폴더 열기·삭제. 빈 상태는 상황별 주 버튼(로그인돼 있으면 "<이메일> 가져오기"), 진행줄은 0.3초 넘을 때만, 토스트(종류 색·동작 버튼
                           [전환]/[되돌리기]·호버 유지), 단축키(F5·F2·Enter·Delete·Ctrl+N·Ctrl+Shift+N·Ctrl+L·Ctrl+H·Ctrl+,). 행 어디든 더블클릭=전환
                           (이름 칸은 EditOnDoubleClick=False — F2·메뉴로 편집). 목록은 ReloadFromStore 가 행을 재사용해 제자리 갱신(ProfileItemViewModel.Sync).
+Views/TerminalWindow       대화 창·떼어 낸 창: 칸의 나무(탭 묶음·나눈 칸 템플릿) + 상태 막대. 대화 창 X = 숨기기, 떼어 낸 창 X = 탭을 대화 창으로
+Controls/TerminalView.cs   탭 하나의 화면(탭과 수명이 같다): 터미널 컨트롤 + 연결, 붙여넣기(묶음)·선택 복사·우클릭·링크 클릭·Ctrl+휠.
+                          같은 파일의 TerminalViewHost 가 그 화면을 칸·창 사이로 옮겨 놓는다. 탭이 닫힐 때 컨트롤을 놓는다
+Controls/TerminalInputMethod.cs 탭의 입력기(IME): 컨트롤의 TSF 를 떼고 IMM 메시지로 조합을 받아, 조합 글자를 커서 자리에 그린다(아래 함정)
+Controls/PaneSplitView.cs  나눈 칸: 첫째 · 끄는 경계 · 둘째(두 번 누르면 반반)
+Controls/TabDrag.cs        탭 끌기(마우스를 붙잡아 화면 좌표로 본다) + 끄는 동안의 표시 창(이름표·놓을 자리 — 터미널 위에도 보이게 따로 띄운 투명 창).
+                          놓았을 때의 일은 DropAt 한곳(화면 확인의 --drop 도 같은 길)
+Controls/TabStripPanels.cs 탭 줄 배치: 자리가 모자라면 넓은 탭부터 줄이고(ShrinkingTabPanel), [+] 는 마지막 탭 뒤에 붙되 밀려 사라지지 않는다(TabStripPanel)
 Views/ApiKeyDialog         API 키 계정 추가·수정(키 · 주소 · 모델 · 보내는 방식 세그먼트 · 이름; 빈 칸 안내 글은 뷰의 Placeholder 스타일)
 Views/InputDialog          이름 입력 다이얼로그(테마, 빈 값이면 확인 잠금, 아래 도움말 한 줄)
 Views/MessageDialog        정보/오류/확인 다이얼로그(종류 아이콘 + 굵은 제목(첫 문단) + 흐린 본문, 버튼 문구 지정, 위험이면 빨강·Enter=취소)
@@ -145,13 +201,24 @@ Views/KeepAliveDialog      자동 시작 다이얼로그: 끄기|항상|시간�
                           목록 "자동 시작" 칸의 알약("꺼짐"/"항상"/"11:00부터 4번")을 누르면 열림. 끄기는 시간표를 남겨 둔다
 Views/SessionBrowserWindow 세션 브라우저: 소스 계정 선택→세션 목록(프로젝트/이름/마지막사용/미리보기), 대상 계정 골라 이어하기(resume).
                           다중선택 후 "내보내기"로 번들(.claudesession) 저장 / "파일에서 가져오기"로 다른 PC 번들 열어 이어하기
-ViewModels/*               MainViewModel / InputDialog / MessageDialog / SkipPermissionsDialog / KeepAliveDialog / Settings / ProfileItem
+ViewModels/*               MainViewModel / TerminalWorkspace(창들과 배치: 옮기기·나누기·떼기·접기·배치 저장/복원) / TerminalPanes(PaneGroup·PaneSplit) /
+                          TerminalWindow(창 하나: 명령·[+] 메뉴·다른 계정으로 이어하기·상태 막대) / InputDialog / MessageDialog / SkipPermissionsDialog / KeepAliveDialog / Settings / ProfileItem
                           / SessionMenuEntry(최근 세션 메뉴 한 줄: Session/Loading/Empty/Browse). ProfileItem 은 Owner(MainViewModel)에
                           명령을 위임하고 RecentSessions 를 메뉴가 열릴 때 채운다(LoadRecentSessionsCommand).
 Services/IDialogService    테마 다이얼로그 추상화(ShowInput/Confirm/ShowInfo/ShowError/AskSkipPermissions/ShowSettings)
 Services/DialogService     IDialogService 구현(IServiceProvider 주입 — 창 VM 은 컨테이너에서 꺼내 순환 참조 없음). 활성 창을 owner로.
 Services/LaunchService.cs  "이 계정으로 띄운다" 사용자 흐름 한곳: claude 설치 확인 → 스킵권한 결정 → 폴더 선택/복원 → 세션 복사 → 실행.
                           관리창 [새 창 실행]·행 메뉴 최근 세션·세션 브라우저·트레이·탐색기 --launch·로그인(LaunchLoginAsync)이 공유.
+Services/Terminal/         앱 안 탭. PseudoConsole(ConPTY + 프로세스) · TerminalConnection(컨트롤과의 연결, 지난 출력 2MB 를 다시 그려 줌) ·
+                          TerminalSession(탭 하나: 띄우기·다시 붙기·출력 모으기·상태 판정·붙여넣기) · TerminalService(탭 목록, 다시 붙기, 1초 틱) ·
+                          TerminalProcess(ITerminalProcess: 호스트에 맡긴 HostedTerminal / 앱이 직접 쥔 LocalTerminal) ·
+                          HostProtocol(앱↔호스트 틀·주문서 — 호스트 프로젝트와 함께 컴파일) · TerminalRecord(도는 탭의 기록 + 호스트 exe 찾기·복사) ·
+                          TerminalOutputScanner(출력에서 창 제목·상태 글리프·묶음 붙여넣기·마우스 추적·OSC 8 링크·OSC 7501 만 골라내는 상태 기계) ·
+                          ProgramStatus(OSC 7501 보고) · TerminalStatus(claude 상태 JSON) · TerminalScreenReader(UI 자동화로 화면 글자 읽기) ·
+                          TerminalLinks(주소 찾기·열기) · TerminalAppearance(글자 크기)
+TerminalHost/              별도 프로젝트(NativeAOT exe): 탭 하나의 가상 콘솔을 쥐고 앱 밖에서 돈다. Program(파이프 서버·수명) · OutputHistory(지난 출력 +
+                          터미널 모드 추적 → 다시 붙을 때 되살리기). PseudoConsole·NativeMethods·HostProtocol 을 앱과 함께 컴파일. 루트 csproj 는 이 폴더를 뺀다
+Services/LaunchRelay.cs    탐색기 메뉴 실행(--launch) → 트레이의 앱으로 "탭으로 열어 달라" 넘기기(이름 있는 파이프)
 Services/ClaudeCli.cs      claude 찾기(Locate)·버전(GetVersionAsync)·창 없는 실행(RunAsync/StartInfo)·사용자 PATH 추가(EnsureOnUserPath,
                           WM_SETTINGCHANGE)·Git Bash/winget 찾기. SimulateMissing 은 --screenshot --no-cli 전용
 Services/ClaudeInstaller.cs 네이티브 설치(공식 install.ps1 절차 + PATH). 내려받는 동안만 취소 가능, 요청 30초·무응답 45초 제한
@@ -162,7 +229,9 @@ Services/UpdateCoordinator.cs  업데이트 상태(Available/IsNoticeVisible/IsB
 Services/SingleInstance.cs 뮤텍스 + 이름 있는 이벤트. 두 번째 인스턴스는 첫 인스턴스에 "창 보여라" 신호만 보내고 종료.
 Services/UsageFormatter.cs 사용량 → 문자열(목록/트레이 "73%" 또는 "주간 85%", 리셋 카운트다운, 상세 툴팁). 목록·트레이가 공유.
 Services/ClipboardHelper.cs 클립보드 쓰기(잠김 재시도).
-Services/Launcher.cs        CLAUDE_CONFIG_DIR 격리로 PowerShell/cmd + claude 실행(셸·스킵권한·관리자권한 선택).
+Services/Launcher.cs        CLAUDE_CONFIG_DIR 격리로 PowerShell/cmd + claude 를 띄우는 명령을 만든다(PrepareInProfile/PrepareLogin →
+                          ShellCommand) + 새 창으로 실행(Start). 앱 안 탭은 같은 ShellCommand 를 가상 콘솔에 올린다.
+                          (셸·스킵권한·관리자권한 선택).
                           CLAUDE_CONFIG_DIR 은 ProcessStartInfo 가 아니라 셸 명령 안에서 설정한다 — 관리자 승격은
                           ShellExecute(Verb=runas) 라 EnvironmentVariables 를 못 쓰기 때문(두 경로를 한 방식으로 통일).
                           LaunchLogin = `claude auth login` 만 띄우는 로그인 전용(브라우저 인증 때문에 승격하지 않음)
@@ -222,10 +291,11 @@ Models/AccountKind.cs      Subscription | ApiKey
 Models/Profile.cs          프로필 모델(계산 속성). Kind + API 키 계정의 표시 정보(ApiBaseUrl/ApiKeyHint/ApiUsesBearer/ApiModel),
                           Identity(이름 옆 구분: 이메일 또는 연결 서버). PlanDisplayName(서버 표시 이름) / PlanLabel / LastUsage(SessionUsage 메모리 캐시).
                           KeepSessionAlive(토글) + KeepAliveSchedule(null=항상 모드, 값 있으면 시간표 모드)
-Models/AppData.cs          profiles.json 영속 데이터(Profiles, ActiveProfileId, LastWorkingDir, RecentWorkingDirs, Shell, RunAsAdmin, SkipPermissions,
+Models/AppData.cs          profiles.json 영속 데이터(Profiles, ActiveProfileId, LastWorkingDir, RecentWorkingDirs, Shell, RunAsAdmin, OpenInApp, SkipPermissions,
                           Language, StatusLine, AutoUpdateCheck, AutoUpdateCli, SessionRetentionDays, SkippedUpdateVersion, IgnoredHomeEmail,
                           MainWindowPlacement, CloseToTrayHintShown)
 Models/WindowPlacement.cs  창 위치/크기 기억값(DIP)
+Models/PaneLayout.cs       대화 창 배치 기억값(칸의 나무 + 탭 Id)
 Models/ShellKind.cs        PowerShell | Cmd
 ViewModels/ProfileItemVM   행 표시. PlanKind/PlanLabel(뱃지), StatusKind(표시등), SessionLevel(색 구간), HasSessionWindow(세션 창 유무) 계산
 Theme/                     Colors/Brushes(실제 쓰는 토큰만; Gold=Ultra, Violet=Max) + Effects(그림자·모션 토큰·전역 포커스 링)
@@ -257,14 +327,19 @@ powershell Resources\generate-icon.ps1                    # app.ico + 패키지 
 powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키를 GitHub 시크릿(MSIX_CERT_PFX/PASSWORD)으로 등록
 ```
 
-- 인스톨러 빌드는 스파스 패키지도 만든다 → **VS C++ 빌드 도구**(NativeAOT 링크)와 **Windows SDK**(makeappx/signtool)가 필요.
+- 인스톨러 빌드는 터미널 호스트(NativeAOT)와 스파스 패키지도 만든다 → **VS C++ 빌드 도구**(NativeAOT 링크)와 **Windows SDK**(makeappx/signtool)가 필요.
+  터미널 호스트는 필수(publish 실패면 빌드가 멈춘다).
   서명 인증서(`signing.cer` 와 같은 지문 + 개인 키)가 `CurrentUser\My` 에 없으면 패키지만 건너뛰고 인스톨러는 만들어진다
   (그 빌드에서는 "새 우클릭 메뉴" 옵션이 숨는다).
 
 - **재빌드 전 실행 중인 `Claude-Account-Switcher.exe`를 종료**해야 함 (exe 잠금).
   `Get-Process Claude-Account-Switcher | Stop-Process -Force`
 - 인스톨러: 자기완결(.NET 불필요), per-user(`%LOCALAPPDATA%\Programs`, 관리자 불필요),
-  ~61MB. NSIS(makensis) 필요.
+  약 45MB. NSIS(makensis) 필요.
+- **단일 exe 로 묶지 않는다(2026-12 변경)**: 예전엔 `PublishSingleFile`(압축)로 exe 하나였다. 설치 프로그램이 풀어 놓는 앱이라
+  묶어서 얻는 것이 없고, 같은 PC 에서 재 보니 폴더째 두는 쪽이 켜지는 시간 394ms → 271ms(탐색기 메뉴를 누를 때마다 드는 시간),
+  설치 파일 57MB → 44MB 였다(묶으면 켤 때마다 압축을 풀고 네이티브 DLL 을 임시 폴더에 푼다). 설치 폴더에 파일이 420개쯤 놓인다.
+  업데이트는 옛 제거 프로그램이 폴더를 통째로 비운 뒤 새로 깔아서 남는 파일이 없다. ReadyToRun 은 차이가 없어(268ms) 쓰지 않는다.
 - **릴리스**: `vX.Y.Z` 태그 푸시(또는 Actions의 `bump-version` 수동 실행) → `release` 워크플로가
   자기완결 인스톨러를 빌드해 GitHub Release 로 올림 → 공개되면 `winget` 워크플로가 winget-pkgs PR 생성.
 
@@ -361,8 +436,29 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
 - **0.17.0 API 키 계정**: 구독 로그인 대신 API 키(+연결 주소·모델)로 쓰는 계정을 추가·수정하고 전환·새 창·이어하기까지 지원
   (위 "API 키 계정" 참조). 구독 전용 칸은 그 계정에 맞는 말로 채운다. `--screenshot` 에 `--home`/`--data`/`--row`/`--edit`, `apikey` 페이지.
 
+- **0.18.0 앱 안 탭(대화 창)**(2026-12-22): **앱 안 탭(대화 창)** — 위 "앱 안 탭" 참조. 처음 설치하면 켜짐, 쓰던 사용자는 안내 띠로 묻는다.
+  칸 나누기·탭 옮기기·떼어 내기·배치 복원 / 터미널 호스트(앱이 꺼지거나 업데이트돼도 대화 유지, 다시 붙기) / 상태 막대(모델·컨텍스트·한도) /
+  탭 상태 점 + "Claude가 멈추면 알림" / 한도를 다 쓰면 다른 계정으로 이어하기 / 링크 클릭 · 안전한 붙여넣기 · 선택 복사 · 글자 크기.
+  **.NET 10** · **단일 exe → 폴더 배포**(설치 파일 약 45MB) · `--sandbox`(끝까지 가는 시험용 실행) · `--screenshot --page terminal` ·
+  시험 49개(터미널 31개: 출력 훑기·주소 찾기·상태 JSON·가상 콘솔 실제 실행·상태줄 스크립트·배치·호스트를 실제로 띄워 붙었다 떨어지기).
+
 ## 남은 일 / 다음 후보
 
+- **앱 안 탭에서 아직 사람 손으로 안 해 본 것(자동으로는 확인 못 함)**: ① **한글 입력기(IME)** — 실제 키 입력(SendInput)으로
+  "안녕"이 맞게 조합되고 조합 글자가 커서 자리에 그려지는 것은 cmd 탭에서 확인했다(아래 함정). 사람이 더 볼 것: claude 화면 안에서의
+  조합 글자 위치, 조합 중 백스페이스·Enter, 다른 곳을 눌렀다 돌아온 뒤, 한자 변환·일본어 입력기의 후보 창 위치. ② Shift+Enter 줄바꿈, Alt+V 그림 붙여넣기,
+  Ctrl+C(선택 있을 때 복사/없을 때 중단), 우클릭 붙여넣기 — 키 경로는 확인했지만(아래 함정) 조합키는 합성 입력으로 시험하지 못했다.
+  ③ **탭 끌기**(순서 바꾸기·다른 칸·가장자리 나누기·창 밖 떼기) — 놓았을 때 일어나는 일(모델)은 시험이 있지만 마우스로 끄는 동작과
+  표시 창은 사람이 해 봐야 한다. 같은 일을 탭 메뉴·단축키로도 할 수 있다. ④ claude 전체 화면에서의 마우스(클릭으로 커서 옮기기·끌어서
+  선택·휠) — 마우스 추적 모드가 켜지는 것까지만 확인했다. ⑤ 배율이 다른 모니터 사이로 창을 옮길 때. ⑥ 실제 구독 계정에서 한도 막대가
+  claude 의 값으로 바뀌는 것과 "다른 계정으로 이어하기"(가짜 API 키 계정으로는 모델·생각 깊이가 넘어오는 것까지 확인). ⑦ 실제 설치
+  파일로 업데이트했을 때 탭이 이어지는 것(게시본을 `--sandbox` 로 띄워 "강제 종료 → 다시 켜기 → 탭·배치·화면 복원"은 확인했다).
+  문제가 있으면 설정에서 끄면 예전 방식 그대로다.
+- **앱 안 탭 다음 단계**: ① 탭이 아주 많아 가장 작은 폭으로도 다 안 들어갈 때 넘겨 보기(지금은 줄어들다가 넘치면 잘린다 — Ctrl+Tab 으로는 간다). ② 떼어 낸 창의 제목 표시줄을 끌어
+  탭 줄에 다시 붙이기(Simple Remote Desktop 의 방식) — 지금은 탭을 끌거나 창을 닫아서 되돌린다. ③ 닫은 탭 다시 열기(`--resume`).
+  ④ 터미널 안 검색 · 색 테마 고르기. ⑤ claude 의 상태 프로토콜(OSC 7501)로 "확인 필요"를 가려 알리기 — 받는 코드는 들어 있지만
+  지금 Windows 의 가상 콘솔에서는 성립하지 않는다(아래 함정). 가상 콘솔(conpty.dll + OpenConsole.exe)을 앱에 함께 넣으면 된다.
+  ⑥ 떼어 낸 창의 자리 기억.
 - **Windows 11 새 우클릭 메뉴에서 아직 안 해 본 것(0.13.0)**: ① 사람이 직접 하는 제거(조용하지 않은 제거)에서 certutil 로 인증서를
   지우는 UAC 단계, ② UAC 창이 실제로 뜨는 PC 에서의 옵션 켜기(개발 PC 는 "확인 없이 승격" 정책이라 창이 안 떴다),
   ③ KB5127936 이후 빌드의 새 메뉴 화면("앱 확장" 하위 메뉴로 묶이는 모습) — 개발 PC 는 26200.9457 이라 그 전 화면만 봤다.
@@ -399,15 +495,103 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   11px)를 가운데 두면 줄 상자가 소수 픽셀에 놓여 반올림으로 2px 떠 보였다(사용자가 "한글 아래 여백이 크다"고 느낀 원인).
   작은 버튼은 높이를 고정하지 말고 12px 글자 + 정수 여백(1+4+16+4+1=26)으로 만든다. 전역으로 글자를 1px 내리는 보정은 대부분의
   컨트롤을 반대로 0.5px 낮게 만들어서 쓰지 않았다(픽셀로 재서 확인). 글자 위치를 고칠 때는 스크린샷을 확대해 위/아래 여백을 잰다.
-- **UI 검증은 `--screenshot`**: `Claude-Account-Switcher.exe --screenshot out.png --page main|settings|sessions|rowmenu|keepalive|skip|confirm|input|apikey` 이 창을
+- **앱 안 탭 함정(2026-12, 이 PC 에서 확인한 것)**:
+  - **터미널 컨트롤은 안쪽 창(HwndHost)이 생긴 뒤에만 말을 듣는다**: 그 전에 준 색·글꼴(`SetTheme`)은 버려져 검은 바탕이 되고, 그 전에
+    넘긴 연결의 출력도 버려진다. 그래서 `TerminalView.TryConnect` 가 안쪽 창이 생길 때까지 기다렸다 테마 → 연결 순으로 넘긴다.
+  - **컨트롤이 해 주지 않는 것**(소스 release-1.25 의 HwndTerminal 로 확인): 링크를 그리기만 하고 열지 않는다 · 우클릭/붙여넣기를
+    **날것으로** 보낸다(여러 줄이 줄마다 실행된다) · Ctrl+C 를 늘 중단 신호로 보낸다 · 화면 글자를 읽는 함수가 없다(선택한 글만).
+    → `TerminalView` 가 우클릭을 가로채고(`HwndHost.MessageHook`, handled) 붙여넣기는 묶음 표식으로 감싸며, 화면 글자는
+    **UI 자동화(TextPattern)** 로 읽는다. 자기 창을 UI 스레드에서 자동화로 읽으면 멈출 수 있어 **반드시 백그라운드 스레드**에서.
+  - **한글 입력(IME)은 컨트롤의 것을 쓰지 않는다**(`Controls/TerminalInputMethod.cs`, 사용자가 "안녕"을 치니 "안ㄴㅕㅇ"이 됐다):
+    컨트롤의 입력기 지원(TSF)은 "콘솔용" 표시(TF_TMAE_CONSOLE)로 켜야 한글이 맞는데 — 없으면 다음 글자로 넘어갈 때 조합 중인 낱자를
+    곧바로 확정해 보낸다 — WPF 용 껍데기가 그 표시를 일부러 뺀다(`AvoidBuggyTSFConsoleFlags`, 소스 주석: WPF 와 쓰면 Windows 10 에서 죽고
+    11 에서 이모지가 안 된다). 우리가 같은 스레드에서 그 표시를 더해 주면 터미널은 고쳐지지만 **앱의 입력칸(이름 바꾸기 등)에서 한글이
+    첫 글자만 들어온다**(세 번 재서 확인). 표시는 스레드 전체에 쌓이고 끌 수 없다(확인함) → 그 길은 막혔다.
+    그래서 터미널 창만 오래된 방식(IMM)으로 받는다: ① 컨트롤에 `InputMethod.IsInputMethodSuspended` — 안 하면 WPF 가 키를 자기 입력기
+    처리로 먼저 가져가 글자가 사라진다. ② 컨트롤이 첫 포커스에 묶은 TSF 문서를 창에서 떼고(`ITfThreadMgr.AssociateFocus(hwnd, null)`)
+    포커스를 한 번 다시 넣는다 — TSF 포커스를 비우기만(`SetFocus(null)`) 하면 입력기가 아예 안 켜진다. ③ `WM_IME_COMPOSITION` 에서
+    확정 글자는 프로그램에 보내고(컨트롤의 TSF 길도 날것으로 보낸다), 조합 중인 글자는 커서 칸 위에 작은 Popup 으로 그린다 —
+    기본 조합 창은 **화면 왼쪽 위 구석**에 뜬다(사용자가 실험 빌드에서 봤다). 커서 칸은 컨트롤이 알려 주지 않아 UI 자동화의
+    "선택 범위"(선택이 없으면 커서 자리)로 읽고, 조합하는 동안 40ms 마다 다시 읽는다(확정한 글자를 프로그램이 그려 커서가 옮겨 가므로).
+    이 순서를 하나라도 빼면 다시 깨진다. Windows 10·11 모두 같은 길이다.
+    **확정한 글자는 프로그램이 그릴 때까지 우리가 계속 보여 준다**: "안" 다음에 ㄴ 을 치면 "안"이 확정되고 ㄴ 의 조합이 시작되는데,
+    터미널에 "안"이 그려지는 것은 프로그램이 되비친 뒤라 그 틈에 "안"이 사라지고 그 자리에 ㄴ 이 보였다(사용자 지적 — 한 프레임).
+    표시 창은 조합을 시작한 칸에 붙박아 두고(옮기면 옮기는 순간 어긋난다), 커서가 간 만큼은 창의 모양에서 잘라 낸다(`SetWindowRgn`).
+    비치는 창(AllowsTransparency)으로 만들면 안 된다 — WPF 가 글자를 회색 농담으로 다듬어 터미널(ClearType)과 가장자리 색이 달라진다.
+    글자는 하나씩 터미널의 칸 너비에 맞춰 놓는다(한글은 두 칸). 이렇게 하면 같은 글꼴·크기에서 터미널이 그린 글자와 같은 픽셀에 놓인다
+    (연속 캡처로 확인: ㄴ 을 친 뒤 16~124ms 의 프레임이 모두 "안" + 다음 칸의 ㄴ).
+  - **키는 WPF 가 먼저 본다**: 안쪽 창으로 가는 키도 `PreviewKeyDown` 이 뜬다(확인함) → 창의 단축키(Ctrl+Tab 등)와 복사·붙여넣기를
+    거기서 처리하면 터미널로 가지 않는다. 마우스는 안쪽 창이 직접 받으므로 `MessageHook` 으로 본다.
+  - **claude 는 전체 화면에서 마우스를 직접 받는다**(DECSET 1000 계열 — 2.1.354 기본 화면에서 켜지는 것을 확인). 그동안 클릭·끌기·휠은
+    컨트롤이 claude 로 보낸다. 앱은 그 위에 우클릭(복사/붙여넣기)과 "링크를 그냥 클릭하면 열기"만 얹는다. claude 의 규칙은 Ctrl+클릭이
+    링크 열기라서(그때는 claude 가 스스로 연다) Ctrl+클릭에는 앱이 나서지 않는다 — 둘 다 열면 두 번 열린다.
+  - **컨트롤은 크기가 "바뀔 때"만 알려 준다**: 자리를 다 잡은 컨트롤에 연결을 붙이면 크기 알림이 오지 않아, 프로그램이 창 크기와
+    상관없이 기본 크기(120×30)로 돈다(처음엔 이렇게 돌고 있었다 — 다시 붙은 탭이 화면을 새로 그리지 않아서 찾았다).
+    그래서 연결 직후 `TerminalView.ReportSizeLater` 가 컨트롤의 지금 행·열을 직접 알린다. 지우지 말 것.
+  - **가상 콘솔은 화면을 기억했다 다시 그려 주지 않는다**(26200 에서 확인): 크기를 바꿔도 claude 가 "이미 그려 둔 화면"과의 차이만
+    보내므로, 다시 붙은 빈 터미널에는 조각만 그려진다. `CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1` 로 매번 전체를 그리게 해야 크기를 살짝
+    흔드는 것으로 화면이 돌아온다(claude 도 Windows 의 백그라운드 대화에 스스로 켜는 값). 같은 크기를 다시 알려서는 아무 일도 없다 —
+    한 줄 줄였다 250ms 뒤 되돌린다(`TerminalSession.RepaintAsync`).
+  - **지난 출력을 되살릴 때 터미널이 옛 물음에 또 답한다**(장치 속성·키보드 방식 물음 등). 그 답이 프로그램에 엉뚱한 입력으로 들어가므로
+    되살리는 동안은 컨트롤이 보내는 입력을 버린다(`TerminalConnection.MuteInput`).
+  - **claude 의 상태 프로토콜(OSC 7501)은 지금 Windows 에서 성립하지 않는다**: claude 는 `OSC 7501 ; ?` 로 묻고 바로 뒤에 장치 속성 물음(DA1)을
+    붙여, DA1 의 답보다 먼저 온 답만 인정한다. 그런데 Windows 에 든 가상 콘솔은 DA1 에는 터미널을 거치지 않고 스스로 바로 답한다
+    (우리 쪽에는 DA1 이 오지도 않는다) → 우리 답은 늘 늦다. 그래서 상태는 창 제목의 글리프로 읽는다(✳ 쉬는 중 / ◐◑… 일하는 중).
+    답하는 코드와 보고를 읽는 코드는 남겨 두었다 — DA1 까지 터미널로 넘겨주는 가상 콘솔을 만나면 저절로 쓰인다.
+  - **호스트는 앱과 운명을 같이하면 안 된다**: 설치 폴더 밖에서 띄우고(복사), 핸들을 물려주지 않고, 작업 개체에서 빼서 띄우고
+    (`CREATE_BREAKAWAY_FROM_JOB`, 안 되면 그냥), 이름으로 끝내는 대상(`taskkill /IM 앱.exe`)에 들지 않게 exe 이름을 달리한다.
+    호스트는 새 프로세스 그룹이 아니어도 `SetConsoleCtrlHandler(NULL, FALSE)` 를 불러 둔다 — "Ctrl+C 무시"가 물려지면 claude 에서 ^C 가
+    먹지 않는다. 종료 소식을 보낸 뒤에는 `WaitForPipeDrain` — 끊으면 안 읽은 출력이 버려진다.
+  - **앱↔호스트 규약은 바꾸지 않는다**(`HostProtocol`): 앱이 업데이트돼도 예전 호스트가 계속 돈다. 새 기능은 새 틀 종류로 더하고,
+    양쪽 모두 모르는 종류는 건너뛴다.
+  - **시작 순서**: 탭에 다시 붙는 일(`RestoreSessions`)은 트레이 메뉴를 만든 뒤에 한다 — 탭이 돌아오면 메뉴를 다시 그리는데, 그 전이면
+    메뉴가 아직 없어 죽는다(실제로 냈던 오류. 전역 예외 처리가 받아 오류 창만 뜨고 나머지 시작이 통째로 빠졌다).
+  - **화면의 글자는 UI 자동화로, 화면의 모습은 PrintWindow 로**: `--screenshot --page terminal` 이 둘 다 남긴다. 평소 실행(`--sandbox`)의
+    창은 밖에서 PrintWindow 로 찍는다(스크립트는 저장소에 없다 — 창 제목과 프로세스 번호로 찾아 PW_RENDERFULLCONTENT).
+  - **닫을 때 프로세스 트리를 죽이지 않는다**(작업 개체 kill-on-close 금지): claude 가 띄운 브라우저·편집기까지 같이 꺼진다.
+    가상 콘솔만 닫으면 그 콘솔에 붙은 프로그램(셸·claude)만 닫기 신호를 받는다(터미널 창을 닫을 때와 같다).
+  - **탭을 닫으면 컨트롤을 바로 놓는다**(`TerminalView.OnSessionDisposed`): 안쪽 창·그리기 스레드를 가진 네이티브 자원이라 쓰레기 수집에
+    맡기면 닫은 탭마다 한참 남는다. 놓기 전에 `Connection = null` 로 끊어야 닫힌 컨트롤에 출력이 가지 않는다.
+    **화면에서 빠졌다고(Unloaded) 놓으면 안 된다** — 칸·창을 옮길 때도 Unloaded 가 온다. 화면은 탭과 수명이 같다.
+  - **끌기 표시 창이 화면에 남던 문제**(사용자가 겪음 — 파란 줄과 탭 이름표가 탭을 다 뗀 뒤에도 남았다): 마우스를 붙잡는 순간 WPF 가
+    마우스 이동을 한 번 더 일으켜 끌기 시작이 겹쳐 불리면, 표시 창이 두 벌 뜨고 한 벌은 닫히지 않는다. "끄는 중"을 붙잡기 전에 적고,
+    끝날 때는 변수에 든 것만이 아니라 띄운 표시 창을 모두 닫는다(`OverlayWindow.CloseAll`). 단추를 뗀 소식이 안 올 때를 대비해
+    끄는 동안 마우스 단추도 직접 지켜본다(`StartWatching`).
+  - **탭 끌기는 OLE 끌어놓기를 쓰지 않는다**: 터미널은 자식 창이라 그 위에서는 WPF 가 마우스를 받지 못하고, 놓을 자리 표시도 WPF 장식으로는
+    터미널 위에 그릴 수 없다. 마우스를 붙잡아 `GetCursorPos`/`WindowFromPoint` 로 직접 보고, 표시는 클릭이 통과하는 투명 창으로 그린다.
+  - **작은 아이콘은 글꼴 글리프로 그리지 않는다**: 아이콘 글꼴의 + 를 11px 로 쓰니 가로 획은 1px 또렷, 세로 획은 2px 에 번져 굵기가 달라
+    보였다(사용자 지적, 픽셀로 확인). + 와 × 는 `Path` 로 픽셀에 맞춰 그린다. 뱃지 글자는 위 2 · 아래 3 여백이라야 가운데로 보인다.
+    홀수 크기 그림(11px)은 홀수 크기 버튼(25×25)에 넣어야 정가운데 온다 — 26×24 에서는 올렸을 때의 네모 안에서 반 픽셀씩 치우쳐 보였다
+    (사용자 지적). 상태 막대의 버튼은 막대 높이를 채우는 네모난 호버(`FooterButtonStyle`) — 알약 모양은 막대 안에서 떠 보인다(사용자 지적).
+  - **패키지의 네이티브 디버그 기호(85MB)** 는 csproj 의 `ExcludeTerminalControlSymbols` 가 출력에서 뺀다. 지우면 설치 파일이 그만큼 커진다.
+  - **상태줄 스크립트는 stdin 을 바이트로 읽는다**: 콘솔 코드페이지로 읽으면 한글 경로·대화 이름이 깨진 채 상태 파일에 들어간다.
+    환경 변수(`CAS_STATUS_FILE`)는 claude → 상태줄 명령으로 물려진다(문서에는 없고 실제로 확인: 2.1.354).
+  - **시험할 때 지금 세션의 환경 변수를 물려주지 말 것**: claude 안에서 앱을 띄우면 `CLAUDE_CONFIG_DIR`·`CLAUDECODE` 등이 탭의 claude 로
+    내려간다. 시험 스크립트는 `env -u` 로 `CLAUDE*`·`ANTHROPIC*` 를 지우고 띄운다. 진짜 계정의 자격증명을 시험 폴더로 **복사하지 말 것**
+    (같은 리프레시 토큰을 두 곳에서 갱신하면 한쪽이 무효가 된다) — 가짜 API 키 계정(주소 `http://127.0.0.1:9`, 온보딩 완료, 키 승인)으로
+    claude 본 화면까지 띄울 수 있다(메시지를 보내지 않으면 네트워크가 필요 없다).
+- **UI 검증은 `--screenshot`**: `Claude-Account-Switcher.exe --screenshot out.png --page main|settings|sessions|rowmenu|keepalive|skip|confirm|input|apikey|terminal` 이 창을
   렌더링해 PNG 로 저장하고 종료한다(사람이 보지 않아도 에이전트가 확인 가능). 실행 중인 설치본과 무관하게 동작.
   `--no-cli` 를 붙이면 claude 가 없는 PC 의 화면(안내 띠·설정 카드)을 그린다.
+  **`--page terminal`** 은 대화 창에 탭을 열어 찍는다: `--row` 의 계정으로 진짜 claude 를 띄우거나(`--dir` 폴더), `--run "<명령>"` 으로
+  cmd 를 돌린다. `--tabs <n>` 탭 여러 개, `--split right|down|grid|detach` 배치, `--drop "탭:x,y;탭:out"`(탭을 창 안의 그 자리·창 밖에
+  끌어다 놓은 것처럼 — 결과는 `<png>.drop.txt`), `--wait <ms>` 기다림,
+  `--type "<글>"`(`\r` Enter, `\e` Esc, `\p` 잠깐 쉼) 입력. 이 실행은 호스트를 쓰지 않는다(찍고 끝나므로 남기지 않는다). 터미널은 DirectX 자식 창이라
+  WPF 렌더에 안 잡혀 **PrintWindow** 로 찍고, 화면의 글자를 `<png>.screen.txt` 로도 남긴다(픽셀을 안 봐도 확인된다).
   `--home <폴더> --data <폴더>` 는 사용자 홈·앱 데이터 폴더를 꾸며 놓은 폴더로 돌린다(`AppPaths.HomeOverride/DataOverride`) —
   실제 계정을 건드리지 않고 API 키 계정 같은 화면을 볼 수 있다(`--row <n>` = rowmenu 가 열 행, `--edit` = apikey 수정 화면).
   같은 두 속성을 켠 콘솔 하니스로 추가·전환·수정·삭제·되돌리기가 파일에 맞게 반영되는지도 확인했다.
   **README 스크린샷은 `--demo`** 로 찍는다(`Services/DemoData.cs`: 임시 폴더에 예시 계정 다섯 개 — 구독 셋 + API 키 둘 — 와 꾸민 사용량.
   실제 계정·이메일이 들어가지 않고 서버에 묻지 않는다). `--page main|tray|settings|apikey --demo --lang en-US` 결과를
   `docs/images/` 의 main-window·tray-menu·settings·api-key-account.png 로 쓴다. explorer-context-menu.png 만 탐색기 실제 화면이라 손으로 찍는다.
+- **끝까지 가는 시험은 `--sandbox <폴더>`**: 사용자 홈과 앱 데이터를 그 폴더(`home\`·`data\`)로 돌리고 평소처럼 트레이에 뜬다.
+  레지스트리(자동 실행·탐색기 메뉴)·업데이트 확인·세션 유지는 하지 않고, 쓰고 있는 앱과 단일 인스턴스·탐색기 넘겨받기 통로도 따로 쓴다.
+  `--sandbox S --launch <id> --dir <폴더>` 로 탭을 열 수 있다(탐색기 메뉴와 같은 길). 호스트·다시 붙기·배치 복원을 이렇게 확인했다:
+  게시본을 띄워 탭을 열고 → 앱을 `taskkill /F` → 호스트가 살아 있는지 → `--updated` 로 다시 띄워 창을 찍는다. 시험 계정은 가짜 API 키
+  계정(위 "앱 안 탭 함정")을 쓰고 `"AutoUpdateCli": false` 로 둔다 — 안 그러면 **진짜 claude 설치를 업데이트하려 든다**.
+  창이 뜰 때 포커스를 가져가므로 사용자가 타자 중이면 글자가 시험 창으로 들어간다(실제로 그랬다) — 띄우는 횟수를 줄일 것.
+  `--screenshot` 의 창은 포커스를 가져가지 않게 띄운다(행 메뉴만 예외). 입력기처럼 진짜 키 입력이 필요한 시험은 창을 앞으로 올려
+  SendInput 으로 치는 수밖에 없다 — 사용자가 키보드를 쉴 때(GetLastInputInfo)만 돌리고, 끝나면 앞에 있던 창으로 되돌릴 것.
 - **claude 설치/실행 함정(0.14.0)**:
   - 공식 install.ps1 을 `irm | iex` 로 돌리지 않는다 — 실행 정책·창 깜빡임·진행률 없음, 그리고 PATH 를 안 넣는다. 같은 절차를
     `ClaudeInstaller` 가 직접 밟는다. 엔드포인트·매니페스트 형식(`platforms.<plat>.checksum/size`)이 바뀌면 여기만 고치면 된다.
@@ -497,8 +681,15 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
 - 작업 방식: 모호하면 먼저 묻고, 큰 변경은 작은 마일스톤으로 나눠 진행(사용자 선호).
 - **시험(2026-12-18~)**: `tests/Claude-Account-Switcher.Tests`(xUnit) — 가짜 홈·데이터 폴더(`AppPaths.HomeOverride/DataOverride`)에서
   캡처·전환·토큰 되돌려 저장·남의 로그인 보호·profiles.json 복구·API 키 얹기/걷기·자격증명 읽기·플랜 이름.
+  `TerminalTests`: 출력 훑기(제목·상태 글리프·모드·OSC 8 링크·OSC 7501, 조각 경계) · 주소 찾기 · claude 상태 JSON · **가상 콘솔로 cmd 를
+  실제로 돌려** 출력·입력·종료 코드 확인 · 상태줄 스크립트를 PowerShell 로 실제로 돌려 상태 다리(파일에 그대로, 탭에서는 무출력) 확인.
+  `TerminalLayoutTests`: 배치(나누기·옮기기·접기·떼기·배치 저장과 복원) — 화면 없이 모델만. `TerminalHostTests`: **호스트 exe 를 실제로 띄워**
+  떨어졌다 다시 붙기(지난 화면 되살리기)·종료 코드·탭 닫기(시험 프로젝트가 TerminalHost 를 먼저 빌드해 `terminal-host\` 로 복사한다).
   `ClaudeCliCompatTests` 는 `CAS_CLAUDE_EXE`(claude.exe 경로)가 있을 때만, 앱이 바꾼 파일을 **진짜** `claude auth status --json` 이
   같은 계정으로 읽는지 본다(네트워크 안 씀) — Claude Code 가 로그인 파일 자리·필드를 바꾸면 여기서 깨진다. build.yml 도 `dotnet test` 를 돈다(호환 시험은 건너뜀).
+  **개발 PC 에서는 Windows Sandbox 로**(0.18.0 부터): 개발 PC 에서 그대로 돌리면 쓰고 있는 설치본을 덮어쓰고 지운다. 만들어 둔 설치 파일을
+  `-Installer <경로>` 로 넘기면 Claude Code 올리기·단위 시험·설치 파일 만들기를 건너뛰고 설치·업데이트·화면·제거만 돈다 — 저장소(읽기 전용)와
+  결과 폴더를 붙인 `.wsb` 로 Sandbox 를 띄워 그 안에서 돌린다(SDK 가 없어도 된다). 단위·호환 시험은 개발 PC 에서 따로 돈다.
   **릴리스 전 전체 시험**: `ci/vm-test.ps1 -Version X.Y.Z` — 실제 Windows 11 에서 최신 Claude Code 받기 → 단위·호환 시험 → 설치 파일 빌드 →
   최신 릴리스 설치 후 새 설치 파일로 업데이트(버전·locale·등록 정보) → 설치된 exe 로 화면 46장(모든 페이지 x 한/영, 기본·설정 x 14개 언어) → 조용한 제거.
   결과는 `-Out` 폴더의 `result.json`·`screens\`. 하나라도 실패하면 릴리스하지 않는다.

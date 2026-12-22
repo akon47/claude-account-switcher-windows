@@ -27,6 +27,38 @@ public sealed class AppData
     public bool RunAsAdmin { get; set; }
 
     /// <summary>
+    /// claude 를 따로 뜨는 셸 창 대신 앱의 대화 창 탭으로 열지. 탭 아래에 계정·모델·남은 한도가 보인다.
+    /// 관리자 권한 실행(<see cref="RunAsAdmin"/>)이 켜져 있으면 따로 창으로 열린다.
+    /// <para>
+    /// null = 아직 고른 적 없음: 이 기능이 생기기 전부터 쓰던 사용자다. 꺼진 것으로 다루고(업데이트했다고 쓰던 방식이 바뀌면 안 된다)
+    /// 관리 창에 한 번 알려 준다. 처음 설치한 사용자는 켜진 채로 시작한다(<c>ProfileStore.Load</c>).
+    /// </para>
+    /// </summary>
+    public bool? OpenInApp { get; set; }
+
+    /// <summary>
+    /// 앱 안 탭에서 Claude 가 일을 마치거나 확인을 기다릴 때 알릴지(그 탭을 보고 있지 않을 때만). 기본 켜짐.
+    /// </summary>
+    public bool TerminalNotifications { get; set; } = true;
+
+    /// <summary>
+    /// 대화 창의 배치(첫째 = 대화 창, 나머지 = 떼어 낸 창들). 탭이 호스트에서 계속 돌고 있을 때, 앱을 다시 켜면 이 배치대로 되돌려 놓는다.
+    /// </summary>
+    public List<PaneLayout> TerminalLayout { get; set; } = [];
+
+    /// <summary>대화 창 터미널의 글자 크기(pt). null 이면 기본값. 창에서 Ctrl + 휠 · Ctrl+= · Ctrl+- 로 바꾼다.</summary>
+    public short? TerminalFontSize { get; set; }
+
+    /// <summary>대화 창의 마지막 위치/크기.</summary>
+    public WindowPlacement? TerminalWindowPlacement { get; set; }
+
+    /// <summary>"앱을 종료해도 대화는 계속 실행돼요" 안내를 이미 보였는지(최초 1회만).</summary>
+    public bool TerminalKeepRunningHintShown { get; set; }
+
+    /// <summary>"대화 창을 닫아도 대화는 계속돼요" 안내를 이미 보였는지(최초 1회만).</summary>
+    public bool TerminalHideHintShown { get; set; }
+
+    /// <summary>
     /// --dangerously-skip-permissions 부여 여부 기억값.
     /// null 이면 실행할 때마다 사용자에게 묻는다. (true/false 면 그 값을 자동 적용)
     /// </summary>

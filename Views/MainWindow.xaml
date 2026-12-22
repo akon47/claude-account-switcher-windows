@@ -50,7 +50,7 @@
                 CommandParameter="{Binding}"
                 />
             <MenuItem
-                Header="{loc:Loc CtxLaunch}"
+                Header="{Binding Owner.LaunchMenuText}"
                 InputGestureText="Ctrl+L"
                 Command="{Binding Owner.LaunchCommand}"
                 CommandParameter="{Binding}"
@@ -175,6 +175,29 @@
                 VerticalAlignment="Top"
                 Orientation="Horizontal"
                 >
+                <!-- 대화 창: 앱 안 탭으로 열어 둔 대화가 있을 때만 보인다(창을 닫아도 대화는 돌고 있다 — 여기서 다시 연다) -->
+                <Button
+                    Height="32"
+                    Margin="0 0 4 0"
+                    AutomationProperties.Name="{loc:Loc BtnTerminals}"
+                    Command="{Binding ShowTerminalsCommand}"
+                    >
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+                            <Setter Property="Foreground" Value="{DynamicResource AzureMistBrush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Terminals.Sessions.Count}" Value="0">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE756;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0 0 7 0" />
+                        <TextBlock Text="{loc:Loc BtnTerminals}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Terminals.Sessions.Count}" VerticalAlignment="Center" Margin="6 0 0 0" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Button>
                 <!-- 대화 기록(세션 브라우저): 아이콘만 있으면 찾기 어려워 글자를 붙인다 -->
                 <Button
                     Style="{DynamicResource SubtleButtonStyle}"
@@ -242,6 +265,34 @@
                 <StackPanel Orientation="Horizontal">
                     <Button Content="{loc:Loc UpdLater}" Style="{DynamicResource SubtleButtonStyle}" Command="{Binding Updates.DismissNoticeCommand}" />
                     <Button Content="{loc:Loc UpdNow}" Style="{DynamicResource AccentButtonStyle}" Margin="6 0 0 0" Command="{Binding Updates.OpenCommand}" />
+                </StackPanel>
+            </ctrl:InfoBar>
+
+            <!-- 앱 안의 탭: 이 기능이 생기기 전부터 쓰던 사용자에게 한 번 알린다(쓰던 방식은 그대로 두고 고르게 한다) -->
+            <ctrl:InfoBar
+                Margin="0 0 0 12"
+                Severity="Info"
+                Title="{loc:Loc TabsIntroTitle}"
+                Message="{loc:Loc TabsIntroBody}"
+                >
+                <ctrl:InfoBar.Style>
+                    <Style TargetType="ctrl:InfoBar" BasedOn="{StaticResource {x:Type ctrl:InfoBar}}">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding ShowTabsIntro}" Value="True" />
+                                    <Condition Binding="{Binding Cli.IsMissing}" Value="False" />
+                                    <Condition Binding="{Binding IsEmpty}" Value="False" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Visibility" Value="Visible" />
+                            </MultiDataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ctrl:InfoBar.Style>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="{loc:Loc TabsIntroLater}" Style="{DynamicResource SubtleButtonStyle}" Command="{Binding DismissTabsIntroCommand}" />
+                    <Button Content="{loc:Loc TabsIntroTry}" Style="{DynamicResource AccentButtonStyle}" Margin="6 0 0 0" Command="{Binding EnableTabsCommand}" />
                 </StackPanel>
             </ctrl:InfoBar>
 
@@ -351,9 +402,10 @@
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
+                                        <!-- 위 2 · 아래 3: 글자 상자 아래쪽의 내림 글자 자리 때문에 같은 여백이면 글자가 위로 치우쳐 보인다(픽셀로 잼) -->
                                         <Border
                                             CornerRadius="9"
-                                            Padding="9 2"
+                                            Padding="9 2 9 3"
                                             HorizontalAlignment="Left"
                                             VerticalAlignment="Center"
                                             SnapsToDevicePixels="True"
@@ -645,13 +697,13 @@
                                             <Button
                                                 Grid.Column="1"
                                                 Style="{DynamicResource CompactButtonStyle}"
-                                                ToolTip="{loc:Loc TipLaunchBtn}"
+                                                ToolTip="{Binding Owner.LaunchTip}"
                                                 IsEnabled="{Binding HasCredentials}"
                                                 ToolTipService.ShowOnDisabled="True"
                                                 b:MenuBehaviors.IsDropDown="True"
                                                 >
                                                 <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="{loc:Loc BtnLaunch}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding Owner.LaunchButtonText}" VerticalAlignment="Center" />
                                                     <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" Margin="6 1 0 0" VerticalAlignment="Center" />
                                                 </StackPanel>
                                                 <Button.ContextMenu>

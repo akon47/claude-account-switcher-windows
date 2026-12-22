@@ -19,6 +19,9 @@ namespace ClaudeAccountSwitcher.Services;
 ///   "· 잔량%" 꼬리로 매 호출마다 붙인다(메시지마다 갱신 → 실시간, 우리 쪽 네트워크 호출 없음).
 ///   5시간 창이 없는 플랜(인증된 Ultra)은 <c>seven_day</c> 를 대신 읽어 "· 주간 85%" 로 보여준다.
 ///   고정 앞부분은 설치 시점에 굳으므로 이름 변경/재로그인은 다음 실행에 반영된다.
+/// - 앱 안 탭(상태 다리): 탭은 claude 의 상태를 창 아래 막대에 직접 그린다. 그 탭의 셸에는 환경 변수 <c>CAS_STATUS_FILE</c> 이
+///   걸려 있고, ps1 은 그 변수가 있으면 claude 가 준 JSON 을 그 파일에 그대로 적고 아무것도 출력하지 않는다(글자 상태줄 대신
+///   앱의 막대가 보인다). 변수가 없는 새 창에서는 예전처럼 한 줄을 출력한다 — 같은 계정을 탭과 새 창으로 함께 써도 된다.
 /// - 사용자 보존: settings.json/settings.local.json 에 사용자 statusLine 이 있으면 손대지 않는다.
 ///   설정 우선순위가 더 높은 settings.local.json 에 사용자 것이 있으면 우리 것은 가려지므로 아예 빠진다.
 ///   우리가 깐 것(cas-statusline.ps1 참조)만 매 실행마다 현재 경로/내용으로 갱신한다.
@@ -27,9 +30,14 @@ public static class StatusLineProvisioner
 {
     private const string ScriptName = "cas-statusline.ps1";
 
-    public static void Ensure(Profile p, bool enabled)
+    /// <summary>앱 안 탭의 셸에 거는 환경 변수: claude 의 상태 JSON 을 받아 적을 파일.</summary>
+    public const string StatusFileVariable = "CAS_STATUS_FILE";
+
+    /// <param name="showLine">새 창의 claude 하단에 글자 상태줄을 보일지(설정).</param>
+    /// <param name="bridge">앱 안 탭이 상태를 받아 볼 수 있게 스크립트를 깔아 둘지. 글자 상태줄을 꺼 두었어도 스크립트는 남는다(출력만 없다).</param>
+    public static void Ensure(Profile p, bool showLine, bool bridge = false)
     {
-        if (!enabled) { Remove(p); return; }
+        if (!showLine && !bridge) { Remove(p); return; }
 
         try
         {
@@ -44,7 +52,7 @@ public static class StatusLineProvisioner
             if (current["statusLine"] is { } existing && !IsOurs(existing)) return;
 
             string ps1 = Path.Combine(p.ConfigDir, ScriptName);
-            WriteScript(ps1, BuildPrefix(p), LocalizationManager.Instance["SessionWeeklyLabel"]);
+            WriteScript(ps1, BuildPrefix(p), LocalizationManager.Instance["SessionWeeklyLabel"], showLine);
 
             string command = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + ps1.Replace('\\', '/') + "\"";
             ClaudeSettingsJson.Update(settingsPath, root =>
@@ -102,19 +110,35 @@ public static class StatusLineProvisioner
     /// claude 가 stdin 으로 주는 JSON 의 rate_limits 에서 five_hour(없으면 seven_day).used_percentage 를 읽어
     /// "· 잔량%" / "· 주간 잔량%" 꼬리를 매 호출마다 덧붙인다(없으면 생략). 0(=사용 0%)을 부재로 오인하지 않게 $null 비교.
     /// 스크립트는 순수 ASCII(바이트 배열 + 코드포인트)라 파일 인코딩/BOM·셸 코드페이지에 의존하지 않는다.
+    /// stdin 은 글자가 아니라 바이트로 읽는다 — 콘솔 코드페이지로 읽으면 한글 경로·대화 이름이 깨진 채 상태 파일에 들어간다.
+    /// 상태 파일은 임시 이름으로 쓴 뒤 바꿔치기한다(앱이 반쯤 쓰인 파일을 읽지 않게).
     /// </summary>
-    private static void WriteScript(string path, string prefix, string weeklyLabel)
+    private static void WriteScript(string path, string prefix, string weeklyLabel, bool showLine)
     {
         string prefixBytes = string.Join(",", Encoding.UTF8.GetBytes(prefix));
         string weeklyBytes = string.Join(",", Encoding.UTF8.GetBytes(weeklyLabel.Trim() + " "));
         string script = $$"""
             $ErrorActionPreference='SilentlyContinue'
+            $b=[byte[]]@()
+            try {
+              $m=New-Object System.IO.MemoryStream
+              [System.Console]::OpenStandardInput().CopyTo($m)
+              $b=$m.ToArray()
+            } catch { }
+            if ($env:{{StatusFileVariable}}) {
+              try {
+                [System.IO.File]::WriteAllBytes($env:{{StatusFileVariable}}+'.tmp',$b)
+                Move-Item -LiteralPath ($env:{{StatusFileVariable}}+'.tmp') -Destination $env:{{StatusFileVariable}} -Force
+              } catch { }
+              exit 0
+            }
+            if (-not ${{(showLine ? "true" : "false")}}) { exit 0 }
             $p=[byte[]]({{prefixBytes}})
             $w=[byte[]]({{weeklyBytes}})
             $s=''
             $weekly=$false
             try {
-              $in=[Console]::In.ReadToEnd()
+              $in=[System.Text.Encoding]::UTF8.GetString($b)
               if ($in) {
                 $rl=($in | ConvertFrom-Json).rate_limits
                 $u=$rl.five_hour.used_percentage
@@ -132,6 +156,6 @@ public static class StatusLineProvisioner
             $o.Flush()
 
             """;
-        File.WriteAllText(path, script.Replace("\n", "\r\n"), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.WriteAllText(path, script.Replace("\r\n", "\n").Replace("\n", "\r\n"), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 }

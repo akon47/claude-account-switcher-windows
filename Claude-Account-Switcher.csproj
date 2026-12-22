@@ -2,22 +2,34 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net9.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <RootNamespace>ClaudeAccountSwitcher</RootNamespace>
     <AssemblyName>Claude-Account-Switcher</AssemblyName>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <Version>0.17.0</Version>
+    <Version>0.18.0</Version>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
-    <!-- ShellExtension\ 은 별도 프로젝트(NativeAOT 셸 확장), tests\ 는 시험 프로젝트다. 루트 프로젝트의 기본 글롭에 딸려 들어오지 않게 뺀다. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);ShellExtension\**;tests\**</DefaultItemExcludes>
+    <!-- ShellExtension\ 은 별도 프로젝트(NativeAOT 셸 확장), TerminalHost\ 도 별도 프로젝트(NativeAOT 터미널 호스트), tests\ 는 시험 프로젝트다. 루트 프로젝트의 기본 글롭에 딸려 들어오지 않게 뺀다. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);ShellExtension\**;TerminalHost\**;tests\**</DefaultItemExcludes>
   </PropertyGroup>
 
+  <!--
+    앱 안 터미널을 그리는 컨트롤(CI.Microsoft.Terminal.Wpf — Windows Terminal 과 같은 엔진)의 패키지에는 네이티브 디버그 기호
+    (약 85MB)가 들어 있다. 빌드·게시 출력에 복사되지 않게 뺀다(네이티브 DLL 자체는 exe 옆에 놓인다).
+  -->
+  <Target Name="ExcludeTerminalControlSymbols" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="'%(Extension)' == '.pdb'" />
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
+    <PackageReference Include="CI.Microsoft.Terminal.Wpf" Version="1.25.260303002" />
     <PackageReference Include="H.NotifyIcon.Wpf" Version="2.3.2" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="9.0.0" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -31,11 +43,10 @@
   <ItemGroup>
     <!-- 언어 JSON은 exe에 임베드하지 않고 설치 폴더의 locale\ 에 '느슨한 파일'로 둔다.
          런타임에 AppContext.BaseDirectory\locale\*.json 를 스캔하므로, locale\ 에 JSON을 하나
-         떨궈 넣으면 재컴파일 없이 언어가 추가된다. (단일 파일 publish 에도 임베드되지 않도록 ExcludeFromSingleFile) -->
+         떨궈 넣으면 재컴파일 없이 언어가 추가된다. -->
     <Content Include="Localization\*.json">
       <TargetPath>locale\%(Filename)%(Extension)</TargetPath>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </Content>
   </ItemGroup>
 

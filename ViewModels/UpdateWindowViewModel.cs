@@ -189,7 +189,7 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
             await CheckAsync();
             if (!resumesDownload) return;
         }
-        if (Stage == UpdateStage.Available && _release is { } info) await DownloadAsync(info);
+        if (Stage == UpdateStage.Available && _release is { } info && updates.ConfirmStart()) await DownloadAsync(info);
     }
 
     private async Task DownloadAsync(UpdateInfo info)

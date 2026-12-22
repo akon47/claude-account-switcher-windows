@@ -228,6 +228,14 @@ Section Uninstall
     DeleteRegKey HKCU "Software\Classes\Directory\Background\shell\ClaudeAccountSwitcher"
     DeleteRegKey HKCU "Software\Classes\ClaudeAccountSwitcher.Sub"
 
+    ; 터미널 호스트(앱 안 탭의 대화를 쥐고 앱 밖에서 도는 프로세스)를 끝내고, 앱이 설치 폴더 밖에 복사해 둔 실행 파일을 치운다.
+    ; 업데이트 때는 건드리지 않는다 — 대화가 업데이트를 넘어 이어져야 한다(그래서 이 블록은 "진짜 제거"에만 있다).
+    ; 이름은 Services\Terminal\HostProtocol.cs(HostFileName), 폴더는 Services\AppPaths.cs(TerminalHostDir)와 같아야 한다.
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM Claude-Account-Switcher.TerminalHost.exe'
+    Pop $0
+    Sleep 300
+    RMDir /r "$LOCALAPPDATA\ClaudeAccountSwitcher\terminal-host"
+
     ; Windows 11 새 우클릭 메뉴용 패키지 등록 해제(등록돼 있지 않으면 아무 일도 없다). 업데이트 때는 등록을 유지한다 —
     ; 패키지는 같은 설치 폴더를 가리키고, 새 버전 앱이 시작하면서 버전을 맞춰 다시 등록한다.
     nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Get-AppxPackage -Name ${PACKAGE_NAME} | Remove-AppxPackage"'

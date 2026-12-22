@@ -9,8 +9,11 @@ namespace ClaudeAccountSwitcher.Services;
 /// </summary>
 public sealed class SingleInstance : IDisposable
 {
-    private const string MutexName = @"Local\ClaudeAccountSwitcher.SingleInstance";
-    private const string ActivateEventName = @"Local\ClaudeAccountSwitcher.Activate";
+    /// <summary>시험용 실행(--sandbox)이면 이름에 붙는 꼬리 — 쓰고 있는 앱과 서로를 "이미 떠 있는 앱"으로 보지 않게 한다.</summary>
+    public static string Scope { get; set; } = "";
+
+    private static string MutexName => @"Local\ClaudeAccountSwitcher.SingleInstance" + Scope;
+    private static string ActivateEventName => @"Local\ClaudeAccountSwitcher.Activate" + Scope;
 
     private Mutex? _mutex;
     private EventWaitHandle? _activate;

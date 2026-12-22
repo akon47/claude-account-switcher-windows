@@ -1,6 +1,7 @@
 using System.IO;
 using ClaudeAccountSwitcher.Localization;
 using ClaudeAccountSwitcher.Models;
+using ClaudeAccountSwitcher.Services.Terminal;
 
 namespace ClaudeAccountSwitcher.Services;
 
@@ -9,10 +10,59 @@ namespace ClaudeAccountSwitcher.Services;
 /// 관리 창의 [새 창 실행]·행 메뉴의 최근 세션 이어하기·세션 브라우저·트레이 메뉴·탐색기 메뉴, 그리고 로그인(계정 추가·다시 로그인)이
 /// 모두 이 흐름을 공유한다. 어느 흐름이든 맨 먼저 claude 가 설치돼 있는지 확인하고, 없으면 설치를 제안한다.
 /// 저수준 프로세스 실행은 <see cref="Launcher"/>, 여기서는 사용자와의 대화(확인/선택)와 순서를 담당한다.
+/// <para>
+/// 띄우는 곳은 둘이다: 따로 뜨는 셸 창, 또는 앱의 대화 창 탭(<see cref="TerminalService"/>). 설정(<c>AppData.OpenInApp</c>)을 따르되
+/// 관리자 권한 실행은 늘 따로 창이다 — 일반 권한인 앱은 승격된 프로그램의 화면을 품을 수 없다.
+/// </para>
 /// </summary>
-public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDialogService dialogs, ClaudeCliService cli)
+public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDialogService dialogs, ClaudeCliService cli, TerminalService terminals)
 {
     private static LocalizationManager L => LocalizationManager.Instance;
+
+    /// <summary>
+    /// 이 프로세스가 탭을 품을 수 있는지. 트레이에 상주하는 앱만 true 로 둔다 — 탐색기 메뉴가 잠깐 띄우는 실행(--launch)은
+    /// 띄우고 곧 끝나므로 탭을 품지 못한다.
+    /// </summary>
+    public bool CanHostTabs { get; set; }
+
+    /// <summary>지금 설정대로면 탭으로 열리는지. 탭은 대화 창이 앞으로 나오므로 "새 창을 열었어요" 안내가 필요 없다.</summary>
+    public bool OpensTabs => OpensInApp(null);
+
+    /// <summary>앱 안 탭으로 열지. <paramref name="inApp"/> 을 주면 설정 대신 그 값을 따른다(대화 창의 [+] 는 늘 탭).</summary>
+    private bool OpensInApp(bool? inApp) => CanHostTabs && (inApp ?? (store.Data.OpenInApp == true && !store.Data.RunAsAdmin));
+
+    /// <summary>탭으로 열지 못해 새 창으로 대신 열었다(어느 계정인지).</summary>
+    public event Action<Profile>? FellBackToWindow;
+
+    /// <summary>
+    /// "앱 안의 탭으로 열기"를 켜거나 끈다(설정 창 · 관리 창의 안내 띠). 켜면 탭이 claude 의 상태(모델·한도)를 받아 볼 수 있게
+    /// 모든 계정에 상태줄 스크립트를 깔아 둔다(글자 상태줄 설정과는 따로 — 스크립트는 탭 안에서는 아무것도 출력하지 않는다).
+    /// </summary>
+    public void SetOpensTabs(bool value)
+    {
+        store.Data.OpenInApp = value;
+        store.Save();
+        foreach (var p in store.Data.Profiles) StatusLineProvisioner.Ensure(p, store.Data.StatusLine, value);
+    }
+
+    /// <summary>
+    /// 탭의 프로그램을 띄우지 못했다(가상 콘솔·터미널 컨트롤이 이 PC 에서 안 된다 등) — 탭을 닫고 같은 명령을 예전처럼 새 창으로 연다.
+    /// 탭이 기본인 사용자가 "아무것도 안 열린다"에 갇히지 않게 하는 안전장치다.
+    /// </summary>
+    public void FallBackToWindow(TerminalSession session)
+    {
+        var command = session.Command;
+        terminals.Close(session);
+        Launcher.Start(command, runAsAdmin: false);
+        FellBackToWindow?.Invoke(session.Profile);
+    }
+
+    /// <summary>명령을 탭 또는 새 창으로 띄운다.</summary>
+    private void Run(Profile p, ShellCommand command, TerminalKind kind, bool inApp, bool runAsAdmin)
+    {
+        if (inApp) terminals.Open(p, command, kind);
+        else Launcher.Start(command, runAsAdmin);
+    }
 
     /// <summary>스킵 권한 값을 결정한다. 기억값이 있으면 그대로, 없으면 다이얼로그로 묻는다. 취소 시 null.</summary>
     public bool? ResolveSkipPermissions(string profileName)
@@ -37,7 +87,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     public async Task<bool> LaunchLoginAsync(Profile p)
     {
         if (!await cli.EnsureInstalledAsync()) return false;
-        Launcher.LaunchLogin(p, store.Data.Shell);
+        Run(p, Launcher.PrepareLogin(p, store.Data.Shell), TerminalKind.Login, OpensInApp(null), runAsAdmin: false);
         return true;
     }
 
@@ -62,24 +112,27 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         if (list.Count > MaxRecentFolders) list.RemoveRange(MaxRecentFolders, list.Count - MaxRecentFolders);
     }
 
-    /// <summary>작업 폴더를 묻고 이 계정으로 새 창을 띄운다. 어느 단계에서든 취소하면 false.</summary>
-    public async Task<bool> LaunchNewWindowAsync(Profile p)
+    /// <summary>작업 폴더를 묻고 이 계정으로 새 창(또는 탭)을 띄운다. 어느 단계에서든 취소하면 false.</summary>
+    public async Task<bool> LaunchNewWindowAsync(Profile p, bool? inApp = null)
     {
         if (!await cli.EnsureInstalledAsync()) return false;
         string start = store.Data.LastWorkingDir is { } last && Directory.Exists(last) ? last : AppPaths.UserHome;
         string? folder = dialogs.PickFolder(L.Tr("MsgLaunchFolderTitle", p.Name), start);
-        return folder is not null && await LaunchNewWindowAsync(p, folder);
+        return folder is not null && await LaunchNewWindowAsync(p, folder, inApp);
     }
 
-    /// <summary>지정 폴더에서 이 계정으로 새 창을 띄운다(탐색기 메뉴). claude 설치나 스킵권한을 묻는 단계에서 취소하면 false.</summary>
-    public async Task<bool> LaunchNewWindowAsync(Profile p, string workingDir)
+    /// <summary>지정 폴더에서 이 계정으로 새 창(또는 탭)을 띄운다. claude 설치나 스킵권한을 묻는 단계에서 취소하면 false.</summary>
+    public async Task<bool> LaunchNewWindowAsync(Profile p, string workingDir, bool? inApp = null)
     {
         if (!await cli.EnsureInstalledAsync()) return false;
         if (ResolveSkipPermissions(p.Name) is not { } skip) return false;
 
         await cli.UpdateBeforeLaunchAsync(); // 새 버전이 있으면 먼저(새 창이 최신으로 열리게)
         PrepareConfig(p);
-        Launcher.LaunchInProfile(p, workingDir, store.Data.Shell, skip, store.Data.StatusLine, runAsAdmin: store.Data.RunAsAdmin);
+        bool tab = OpensInApp(inApp);
+        bool admin = !tab && store.Data.RunAsAdmin;
+        Run(p, Launcher.PrepareInProfile(p, workingDir, store.Data.Shell, skip, store.Data.StatusLine, statusBridge: tab || store.Data.OpenInApp == true, runAsAdmin: admin),
+            TerminalKind.Chat, tab, admin);
         store.Data.LastWorkingDir = workingDir;
         RememberFolder(workingDir);
         p.LastUsed = DateTime.Now;
@@ -91,7 +144,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     /// 세션을 <paramref name="dest"/> 계정으로 이어한다(같은 계정이면 그 자리에서 resume, 다른 계정이면 사본을 만든 뒤).
     /// 원본 작업 폴더가 없으면 번들 복원/폴더 선택을 안내한다. 실행까지 갔으면 true, 어느 단계에서든 취소하면 false.
     /// </summary>
-    public async Task<bool> ResumeAsync(SessionEntry entry, Profile dest)
+    public async Task<bool> ResumeAsync(SessionEntry entry, Profile dest, bool? inApp = null)
     {
         if (!await cli.EnsureInstalledAsync()) return false;
 
@@ -117,8 +170,11 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         // 대화는 시작한 계정을 기억한다(2.1.341+). 다른 계정에서 온 대화면 claude 가 다시 묻거나 멈추므로, 앱에서 이미 확인받은
         // 이어하기에는 "지금 계정으로 계속"을 붙인다. 예전에 복사해 온 대화일 수도 있어 같은 계정이어도 붙인다(해가 없다).
         bool allowSwitch = ClaudeCli.ParseVersion(cli.Version) is { } v && v >= AccountSwitchMinVersion;
-        Launcher.LaunchInProfile(dest, cwd, store.Data.Shell, skip, store.Data.StatusLine, resumeSessionId: id, runAsAdmin: store.Data.RunAsAdmin,
-            allowAccountSwitch: allowSwitch);
+        bool tab = OpensInApp(inApp);
+        bool admin = !tab && store.Data.RunAsAdmin;
+        Run(dest, Launcher.PrepareInProfile(dest, cwd, store.Data.Shell, skip, store.Data.StatusLine, resumeSessionId: id, allowAccountSwitch: allowSwitch,
+                statusBridge: tab || store.Data.OpenInApp == true, runAsAdmin: admin),
+            TerminalKind.Chat, tab, admin);
         dest.LastUsed = DateTime.Now;
         store.Save();
         return true;

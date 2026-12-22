@@ -158,7 +158,29 @@
                 <Border Style="{StaticResource SectionCard}">
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetShellHeader}" />
-                        <TextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetShellDesc}" />
+                        <!-- 여는 곳: 따로 뜨는 터미널 창(기본) 또는 앱의 대화 창 탭 -->
+                        <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Margin="0 10 0 0"
+                            Content="{loc:Loc SetOpenInApp}"
+                            IsChecked="{Binding OpenInApp, Mode=TwoWay}"
+                            />
+                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetOpenInAppDesc}" />
+                        <TextBlock
+                            Style="{StaticResource Hint}"
+                            Foreground="{DynamicResource AmberBrush}"
+                            Text="{loc:Loc SetOpenInAppAdmin}"
+                            Visibility="{Binding OpensInWindowAnyway, Converter={StaticResource BoolToVisibility}}"
+                            />
+                        <!-- 탭의 Claude 가 멈추면 알림(탭으로 열기를 켰을 때만 뜻이 있다) -->
+                        <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Content="{loc:Loc SetTermNotify}"
+                            IsChecked="{Binding TerminalNotifications, Mode=TwoWay}"
+                            IsEnabled="{Binding OpenInApp}"
+                            />
+                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetTermNotifyDesc}" />
+                        <TextBlock Style="{StaticResource SectionDesc}" Margin="0 16 0 10" Text="{loc:Loc SetShellDesc}" />
                         <ComboBox
                             Width="220"
                             HorizontalAlignment="Left"

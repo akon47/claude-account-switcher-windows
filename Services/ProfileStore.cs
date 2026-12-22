@@ -22,7 +22,8 @@ public sealed class ProfileStore
     public void Load()
     {
         AppPaths.EnsureDirs();
-        Data = TryRead(AppPaths.DataFile) ?? TryRead(AppPaths.DataFile + ".bak") ?? new();
+        // 처음 설치한 사용자는 "앱 안의 탭으로 열기"를 켠 채로 시작한다. 쓰던 사용자(파일에 그 값이 없다)는 꺼진 채로 두고 안내만 한다.
+        Data = TryRead(AppPaths.DataFile) ?? TryRead(AppPaths.DataFile + ".bak") ?? new() { OpenInApp = true };
 
         static AppData? TryRead(string path)
         {

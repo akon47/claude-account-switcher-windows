@@ -58,6 +58,21 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
   (the official installer leaves that step to you on Windows). No administrator rights needed. A banner in the
   main window and a **Claude Code** card in Settings show whether it's installed, its version and location, and
   whether Git for Windows (optional — Claude falls back to PowerShell without it) is available.
+- **Open chats as tabs in the app (optional)** — turn on **Settings → New windows → Open as tabs in the app** and
+  Claude Code opens as a tab in the app's *chat window* instead of a separate terminal window (drawn by the same
+  engine as Windows Terminal). On for new installs; if you were already using the app it stays off (new windows, as before) and the main window offers it once.
+  - **Many chats in one window**: each tab can use a different account, and the window splits left/right and top/bottom
+    so chats sit side by side. Drag a tab to reorder it, move it to another pane, drop it on a pane's edge to split, or
+    drop it outside the window to tear it off (the tab menu and shortcuts do the same).
+  - **Status bar**: account, plan, working folder, model, context and remaining limits (5-hour and weekly) show live
+    under the terminal, from the values Claude reports. When a limit runs out you can **continue in another account**
+    right there.
+  - **Chats outlive the app**: close the window, exit the app or update it — Claude keeps working in its tabs. Start
+    the app again and the tabs and their layout come back. To end a chat, close its tab.
+  - **Notifications**: you're told when a tab you aren't looking at finishes or waits for your input (a dot on the tab
+    shows it too).
+  - Links open with a click, multi-line pastes go in as one block, and Ctrl+C on a selection copies instead of
+    interrupting. Ctrl + wheel changes the text size. Run as administrator still opens a separate window.
 - **Up to date at launch** — right before opening a new window or resuming a session, the app checks your update
   channel and, if a newer Claude Code is out, runs `claude update` first. The session opens on the latest version
   instead of showing *"update installed — restart to apply"* a moment later. On by default; toggle it (or check
@@ -155,11 +170,11 @@ winget install akon47.ClaudeAccountSwitcher
 
 Download `Claude-Account-Switcher-Setup_vX.Y.Z-x64.exe` from the
 [Releases](https://github.com/akon47/claude-account-switcher-windows/releases) page and run it.
-It's a self-contained, per-user installer (`%LOCALAPPDATA%\Programs`, no admin, ~54 MB).
+It's a self-contained, per-user installer (`%LOCALAPPDATA%\Programs`, no admin, ~45 MB).
 
 ## Build from source
 
-Requires the **.NET 9 SDK**. NSIS (`makensis`) is needed only to build the installer.
+Requires the **.NET 10 SDK**. NSIS (`makensis`) is needed only to build the installer.
 
 ```powershell
 dotnet build Claude-Account-Switcher.csproj -c Debug     # build
@@ -182,7 +197,7 @@ To cut a release: run **bump-version** with the new version (or push a `vX.Y.Z` 
 
 ## Tech
 
-- .NET 9 / WPF (Windows only), MVVM with `Microsoft.Extensions.DependencyInjection` +
+- .NET 10 / WPF (Windows only), MVVM with `Microsoft.Extensions.DependencyInjection` +
   `CommunityToolkit.Mvvm`.
 - Self-designed dark theme; system-tray via `H.NotifyIcon.Wpf`.
 

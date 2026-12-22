@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    터미널 호스트: 앱 안 탭 하나의 가상 콘솔(ConPTY)과 그 위의 프로그램(셸 → claude)을 쥐고 앱 밖에서 도는 작은 프로세스.
+    앱이 꺼지거나 업데이트로 교체돼도 대화가 살아 있고, 앱이 다시 켜지면 이름 있는 파이프로 다시 붙는다.
+    NativeAOT 로 publish 해 런타임 없는 exe 하나를 만든다(설치 프로그램이 앱과 함께 넣고, 앱이 설치 폴더 밖으로 복사해 띄운다 —
+    설치 폴더에서 돌면 업데이트가 파일을 못 바꾼다):
+      dotnet publish TerminalHost\TerminalHost.csproj -c Release -r win-x64 -o <dir>
+    개발 중에는 보통 빌드(dotnet build)로도 돈다 — 시험이 그 exe 를 직접 띄운다.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>ClaudeAccountSwitcher.TerminalHost</RootNamespace>
+    <AssemblyName>Claude-Account-Switcher.TerminalHost</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- 버전은 여기 두지 않는다: build-installer.ps1 이 앱 버전을 -p:Version 으로 넘긴다. -->
+
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <StackTraceSupport>false</StackTraceSupport>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 앱과 함께 쓰는 코드: 가상 콘솔과 통신 규약. -->
+    <Compile Include="..\Services\Terminal\NativeMethods.cs" Link="Shared\NativeMethods.cs" />
+    <Compile Include="..\Services\Terminal\PseudoConsole.cs" Link="Shared\PseudoConsole.cs" />
+    <Compile Include="..\Services\Terminal\HostProtocol.cs" Link="Shared\HostProtocol.cs" />
+  </ItemGroup>
+
+</Project>

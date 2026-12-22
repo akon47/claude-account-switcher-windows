@@ -105,7 +105,6 @@ public sealed class LocalizationManager : INotifyPropertyChanged
     /// <summary>exe 옆 locale\ 폴더의 *.json 들을 (파일 경로, 파싱된 사전)으로 열거한다.</summary>
     private static IEnumerable<(string Key, Dictionary<string, string> Dict)> DiscoverLocales()
     {
-        // 단일 파일 publish 에서도 AppContext.BaseDirectory 는 exe 가 있는 폴더를 가리킨다.
         string dir = Path.Combine(AppContext.BaseDirectory, LocaleFolder);
         if (!Directory.Exists(dir)) yield break;
 

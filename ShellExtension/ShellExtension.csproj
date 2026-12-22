@@ -7,7 +7,7 @@
     탐색기 프로세스 밖(dllhost)에서 돌므로 여기서 죽어도 탐색기는 영향받지 않는다.
   -->
   <PropertyGroup>
-    <TargetFramework>net9.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <RootNamespace>ClaudeAccountSwitcher.ShellExtension</RootNamespace>
     <AssemblyName>Claude-Account-Switcher.ShellExtension</AssemblyName>
     <Nullable>enable</Nullable>

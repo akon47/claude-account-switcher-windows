@@ -27,16 +27,18 @@ public sealed partial class UpdateCoordinator : ObservableObject
 
     private readonly ProfileStore _store;
     private readonly IDialogService _dialogs;
+    private readonly Terminal.TerminalService _terminals;
     private DispatcherTimer? _timer;
     private DateTime _checkedAt;
     private int _failures;
     private bool _busy;
     private string? _dismissedTag;
 
-    public UpdateCoordinator(ProfileStore store, IDialogService dialogs)
+    public UpdateCoordinator(ProfileStore store, IDialogService dialogs, Terminal.TerminalService terminals)
     {
         _store = store;
         _dialogs = dialogs;
+        _terminals = terminals;
         LocalizationManager.Instance.LanguageChanged += () => OnPropertyChanged(string.Empty);
     }
 
@@ -146,6 +148,13 @@ public sealed partial class UpdateCoordinator : ObservableObject
         try { return await UpdateService.DownloadAsync(info, progress, ct); }
         finally { _busy = false; }
     }
+
+    /// <summary>
+    /// 업데이트를 시작해도 되는지. 앱이 가상 콘솔을 직접 쥔 탭은 앱과 함께 닫히므로, 그런 탭이 돌고 있으면 받기 전에 묻는다.
+    /// 호스트가 쥔 탭(보통의 경우)과 따로 뜬 창의 대화는 앱이 꺼져도 살아 있어 묻지 않는다 — 업데이트가 끝나면 탭이 그대로 돌아온다.
+    /// </summary>
+    public bool ConfirmStart() => _terminals.LiveLocalCount is not (> 0 and var count)
+        || _dialogs.Confirm(L["UpdTitle"], L.Tr("TermUpdateAsk", count), L["TermUpdateOk"], danger: true);
 
     /// <summary>받아 둔 인스톨러를 띄우고 앱을 끝낸다(인스톨러가 교체한 뒤 다시 켠다).</summary>
     public void Install(string installerPath)

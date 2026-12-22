@@ -1,0 +1,491 @@
+using System.IO;
+using System.Text;
+using System.Windows.Threading;
+using ClaudeAccountSwitcher.Localization;
+using ClaudeAccountSwitcher.Models;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace ClaudeAccountSwitcher.Services.Terminal;
+
+/// <summary>앱 안 탭 하나가 무엇을 하는 탭인지.</summary>
+public enum TerminalKind
+{
+    /// <summary>claude 대화.</summary>
+    Chat,
+
+    /// <summary>계정 로그인(<c>claude auth login</c>).</summary>
+    Login,
+}
+
+/// <summary>
+/// 앱 안 탭 하나: 한 계정으로 띄운 셸(→ claude)과 그 화면. 탭 줄·터미널 컨트롤·아래 상태 막대가 이 객체에 묶인다.
+/// UI 스레드에서 만들고 다룬다(출력만 읽기 스레드에서 와서 UI 스레드로 모아 넘긴다).
+/// </summary>
+public sealed partial class TerminalSession : ObservableObject, IDisposable
+{
+    /// <summary>컨트롤이 크기를 알려 오기를 기다리는 시간. 그 안에 안 오면(창이 숨어 있는 등) 기본 크기로 띄운다.</summary>
+    private static readonly TimeSpan SizeWait = TimeSpan.FromMilliseconds(700);
+
+    /// <summary>다시 붙은 직후 이만큼은 터미널이 보내는 입력(되살린 출력 속 물음에 대한 답)을 버린다.</summary>
+    private static readonly TimeSpan ReattachMute = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>다시 붙은 뒤 화면을 새로 그리게 하려고 크기를 줄였다 되돌리는 사이의 틈.</summary>
+    private static readonly TimeSpan RepaintNudge = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>크기 바꿈이 이만큼 멈춘 뒤에 가상 콘솔에 알린다.</summary>
+    private static readonly TimeSpan ResizeSettle = TimeSpan.FromMilliseconds(80);
+
+    /// <summary>이 시간 안에 출력이 있었으면 "일하는 중"으로 본다(claude 는 일하는 동안 진행 표시를 계속 다시 그린다).</summary>
+    private static readonly TimeSpan BusyWindow = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>이만큼 이어서 일한 뒤 멈췄을 때만 "끝났어요" 표시를 한다(글자를 치는 동안의 짧은 출력은 세지 않는다).</summary>
+    private static readonly TimeSpan MinWorkToNotify = TimeSpan.FromSeconds(4);
+
+    private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+    private readonly ShellCommand _command;
+    private readonly Decoder _decoder = new UTF8Encoding(false).GetDecoder();
+    private readonly TerminalOutputScanner _scanner = new();
+    private readonly StringBuilder _pending = new();
+    private readonly Lock _pendingLock = new();
+    private bool _flushQueued;
+    private ITerminalProcess? _pty;
+    private bool _repaintAfterAttach;
+    private DispatcherTimer? _startTimer;
+    private DispatcherTimer? _resizeTimer;
+    private DateTime _lastOutput;
+    private DateTime? _busySince;
+    private bool _titleDriven;
+    private bool _disposed;
+
+    /// <param name="id">다시 붙는 탭이면 그 탭의 Id(호스트의 통로 이름과 상태 파일이 Id 로 정해진다). 새 탭이면 null.</param>
+    public TerminalSession(Profile profile, ShellCommand command, TerminalKind kind, string? id = null)
+    {
+        Profile = profile;
+        _command = command;
+        Kind = kind;
+        Id = id ?? Guid.NewGuid().ToString("N")[..12];
+        StatusFile = Path.Combine(AppPaths.TerminalStatusDir, Id + ".json");
+        Connection.InputReceived += OnInput;
+        Connection.Resized += OnResized;
+    }
+
+    public string Id { get; }
+
+    /// <summary>앱이 꺼져도 프로그램이 살아 있는 탭인지(호스트가 쥐고 있다).</summary>
+    public bool SurvivesApp => _pty is { SurvivesApp: true } && !IsExited;
+
+    public Profile Profile { get; }
+
+    public TerminalKind Kind { get; }
+
+    /// <summary>터미널 컨트롤에 붙일 연결.</summary>
+    public TerminalConnection Connection { get; } = new();
+
+    public string WorkingDirectory => _command.WorkingDirectory;
+
+    /// <summary>작업 폴더의 이름(탭에 보이는 짧은 이름). 드라이브 루트면 경로 그대로.</summary>
+    public string FolderName => Path.GetFileName(WorkingDirectory.TrimEnd('\\', '/')) is { Length: > 0 } name ? name : WorkingDirectory;
+
+    /// <summary>
+    /// 탭에서 계정 이름 옆에 보이는 글: 작업 폴더 이름, 그리고 claude 가 대화 주제를 정했으면 그 주제까지
+    /// (같은 폴더로 연 탭 여럿을 구분한다). 로그인 탭은 "로그인".
+    /// </summary>
+    public string TabDetail => Kind == TerminalKind.Login ? LocalizationManager.Instance["TermLoginTab"]
+        : Topic is { } topic ? $"{FolderName} · {topic}" : FolderName;
+
+    /// <summary>탭 툴팁: 대화 주제 · 계정 · 작업 폴더.</summary>
+    public string TabTip => string.Join('\n', new[] { Topic, Profile.Identity, Kind == TerminalKind.Login ? null : WorkingDirectory }
+        .Where(line => !string.IsNullOrWhiteSpace(line)));
+
+    /// <summary>
+    /// claude 가 창 제목으로 둔 대화 주제. 제목 앞의 상태 글리프(✳ 등)는 떼고, 주제가 아닌 제목 — claude 의 기본 제목,
+    /// 앱이 셸에 붙인 "Claude: 계정", 셸이 붙이는 실행 파일 경로 — 은 주제로 치지 않는다.
+    /// </summary>
+    public string? Topic
+    {
+        get
+        {
+            if (ProgramTitle is not { } title) return null;
+            int start = 0;
+            while (start < title.Length && !char.IsLetterOrDigit(title[start])) start++;
+            title = title[start..].Trim();
+            bool isTopic = title.Length > 0 && title != "Claude Code" && !title.StartsWith("Claude:", StringComparison.Ordinal)
+                           && !title.StartsWith("Claude login:", StringComparison.Ordinal) && !title.Contains('\\') && !title.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+            return isTopic ? title : null;
+        }
+    }
+
+    /// <summary>claude 가 상태(모델·한도)를 적어 주는 파일. 상태줄 스크립트가 이 탭의 셸에 걸린 환경 변수를 보고 쓴다.</summary>
+    public string StatusFile { get; }
+
+    /// <summary>자기 칸에서 보이는 탭인지(칸마다 하나).</summary>
+    [ObservableProperty]
+    private bool _isSelected;
+
+    /// <summary>창에서 지금 쓰고 있는 탭인지(쓰는 칸의 보이는 탭 — 창마다 하나). 창이 앞으로 오면 이 탭의 터미널이 포커스를 받는다.</summary>
+    [ObservableProperty]
+    private bool _isActive;
+
+    /// <summary>셸이 끝났는지(탭은 남아 있고 화면은 읽을 수 있다).</summary>
+    [ObservableProperty]
+    private bool _isExited;
+
+    /// <summary>프로그램이 정한 창 제목 — claude 는 대화 주제를 둔다. 아직 없으면 null.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Topic), nameof(TabDetail), nameof(TabTip))]
+    private string? _programTitle;
+
+    /// <summary>일하는 중인지. 프로그램이 상태를 알려 주면 그 값을, 아니면 출력이 이어지고 있는지를 본다.</summary>
+    [ObservableProperty]
+    private bool _isBusy;
+
+    /// <summary>프로그램(claude)이 알려 준 상태. 알려 온 적이 없으면 null(그때는 출력 유무로 어림한다).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NeedsAttention))]
+    private ProgramStatus? _program;
+
+    /// <summary>사용자가 답해야 나아가는 상태인지(권한 확인·질문·로그인). 탭에 주황 점으로 알린다.</summary>
+    public bool NeedsAttention => Program is { State: ProgramState.Blocked } && !IsExited;
+
+    /// <summary>
+    /// 프로그램의 상태가 바뀌어 사용자가 알아야 할 일이 생겼다(끝남·확인 필요·오류). 보고 있는 탭인지는 듣는 쪽이 따진다.
+    /// 둘째 인자는 프로그램이 알려 준 상태 — 창 제목으로 읽었으면 null("끝났거나 확인이 필요하다"까지만 안다).
+    /// </summary>
+    public event Action<TerminalSession, ProgramStatus?>? AttentionRequested;
+
+    // 창 제목의 글리프로 읽은 상태. 일하다 쉬게 되면 "끝났거나 확인이 필요하다"는 뜻이다 — 제목만으로는 둘을 가를 수 없어
+    // 알림은 "Claude 가 기다리고 있어요"로 뭉뚱그린다. 프로그램이 상태를 직접 알려 주면(Program) 그쪽을 따른다.
+    private void OnTitleState(bool? working)
+    {
+        if (working is not { } busy || Program is not null) return;
+        _titleDriven = true;
+        if (busy)
+        {
+            _busySince ??= DateTime.Now;
+        }
+        else if (IsBusy && _busySince is { } since)
+        {
+            _busySince = null;
+            if (DateTime.Now - since >= MinWorkToNotify)
+            {
+                if (!IsActive) HasUnread = true;
+                AttentionRequested?.Invoke(this, null);
+            }
+        }
+        IsBusy = busy;
+    }
+
+    partial void OnProgramChanged(ProgramStatus? oldValue, ProgramStatus? newValue)
+    {
+        if (newValue is null) return;
+        IsBusy = newValue.State == ProgramState.Working;
+        bool finished = newValue.State is ProgramState.Done or ProgramState.Error && oldValue is { State: ProgramState.Working or ProgramState.Blocked };
+        bool blocked = newValue.State == ProgramState.Blocked && oldValue?.State != ProgramState.Blocked;
+        if (!finished && !blocked) return;
+
+        if (finished && !IsActive) HasUnread = true;
+        AttentionRequested?.Invoke(this, newValue);
+    }
+
+    /// <summary>보고 있지 않은 사이에 일이 끝났다(탭에 점으로 알린다). 탭을 고르면 꺼진다.</summary>
+    [ObservableProperty]
+    private bool _hasUnread;
+
+    /// <summary>claude 가 마지막으로 알려 준 상태(모델·컨텍스트·한도). 아직 없으면 null.</summary>
+    [ObservableProperty]
+    private TerminalStatus? _status;
+
+    /// <summary>셸이 끝났다. 인자는 종료 코드.</summary>
+    public event Action<TerminalSession, int>? Exited;
+
+    /// <summary>사용자가 이 탭의 터미널을 눌렀다(그 칸을 "쓰는 칸"으로 삼는다).</summary>
+    public event Action<TerminalSession>? Touched;
+
+    /// <summary>프로그램을 띄우지 못했다. 듣는 쪽이 있으면 그쪽이 맡는다(탭을 닫고 새 창으로 연다) — 없으면 탭에 까닭을 적는다.</summary>
+    public event Action<TerminalSession, Exception>? StartFailed;
+
+    /// <summary>이 탭이 띄우는 명령(탭으로 열지 못했을 때 새 창으로 다시 여는 데 쓴다).</summary>
+    public ShellCommand Command => _command;
+
+    /// <summary>탭이 닫혔다(화면 쪽이 터미널 컨트롤을 놓는다).</summary>
+    public event Action<TerminalSession>? Disposed;
+
+    /// <summary>화면에서 부른다: 사용자가 이 터미널을 눌렀다.</summary>
+    public void Touch() => Touched?.Invoke(this);
+
+    /// <summary>
+    /// 프로그램을 띄운다. 터미널 컨트롤이 붙어 크기를 알려 오면 그 크기로 띄우고, 한동안 안 오면 기본 크기로 띄운다
+    /// (기본 크기로 먼저 그렸다가 곧바로 다시 그리는 깜빡임을 피한다).
+    /// </summary>
+    public void Start()
+    {
+        if (_pty is not null || _disposed) return;
+        if (Connection.HasSize) { Spawn(); return; }
+
+        _startTimer = new DispatcherTimer(SizeWait, DispatcherPriority.Normal, (_, _) => Spawn(), _dispatcher);
+        _startTimer.Start();
+    }
+
+    private void Spawn()
+    {
+        _startTimer?.Stop();
+        _startTimer = null;
+        if (_pty is not null || _disposed) return;
+
+        Dictionary<string, string?> environment = new()
+        {
+            [StatusLineProvisioner.StatusFileVariable] = StatusFile,
+            // 이 터미널은 하이퍼링크(OSC 8)를 그리고, 클릭하면 앱이 연다. claude 는 모르는 터미널에는 링크를 걸지 않으므로 알려 준다.
+            ["FORCE_HYPERLINK"] = "1",
+            // claude 의 전체 화면은 평소 바뀐 칸만 다시 그린다. 그러면 앱을 다시 켜고 붙었을 때 화면을 되살릴 길이 없다 —
+            // 가상 콘솔은 화면을 기억해 두었다 다시 그려 주지 않고(확인함: 26200), claude 는 "이미 그려 둔 화면"과의 차이만 보낸다.
+            // 매번 화면 전체를 그리게 해 두면 다시 붙은 뒤 크기를 살짝 흔드는 것만으로 화면이 돌아온다. claude 도 Windows 의
+            // 백그라운드 대화에는 스스로 이 값을 켠다(문서). 글자 조각이 남는 문제도 함께 막는다.
+            ["CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT"] = "1",
+        };
+        if (_command.PathWithBin is { } path) environment["PATH"] = path;
+
+        try
+        {
+            Directory.CreateDirectory(AppPaths.TerminalStatusDir);
+            _pty = StartProcess(environment);
+        }
+        catch (Exception ex)
+        {
+            Fail(ex);
+        }
+    }
+
+    /// <summary>
+    /// 탭을 쓸 수 없게 됐다: 프로그램을 띄우지 못했거나, 화면(터미널 컨트롤)을 만들지 못했다. 프로그램이 아직 뜨기 전이면
+    /// <see cref="StartFailed"/> 로 알려 다른 길(새 창)로 열 수 있게 하고, 이미 돌고 있으면 탭에 까닭만 적는다.
+    /// </summary>
+    public void Fail(Exception error)
+    {
+        if (_disposed || IsExited) return;
+        _startTimer?.Stop();
+        _startTimer = null;
+        if (_pty is null && StartFailed is { } failed)
+        {
+            failed(this, error);
+            return;
+        }
+
+        Connection.Write($"\u001b[91m{error.Message}\u001b[0m\r\n");
+        if (_pty is not null) return;
+        IsExited = true;
+        Exited?.Invoke(this, -1);
+    }
+
+    /// <summary>
+    /// 프로그램을 띄운다. 호스트 실행 파일이 있으면 호스트에 맡겨 앱이 꺼져도 살아 있게 하고(그 탭을 적어 둔다 — 다음에 켜질 때
+    /// 다시 붙는다), 없거나 호스트를 띄우지 못하면 앱이 직접 쥔다.
+    /// </summary>
+    private ITerminalProcess StartProcess(Dictionary<string, string?> environment)
+    {
+        if (TerminalHostLocator.Resolve() is { } host)
+        {
+            try
+            {
+                TerminalRecord.Save(this, _command);
+                HostSpec spec = new()
+                {
+                    PipeName = HostProtocol.PipeName(Id),
+                    CommandLine = _command.CommandLine,
+                    WorkingDirectory = WorkingDirectory,
+                    Environment = environment,
+                    Columns = Connection.Columns,
+                    Rows = Connection.Rows,
+                    RecordFile = TerminalRecord.PathOf(Id),
+                };
+                return HostedTerminal.Start(host, spec, OnOutput, OnExited);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+            {
+                TerminalRecord.Delete(Id); // 호스트 없이 간다 — 앱이 직접 쥔다
+            }
+        }
+        return new LocalTerminal(PseudoConsole.Start(_command.CommandLine, WorkingDirectory, environment, Connection.Columns, Connection.Rows, OnOutput, OnExited));
+    }
+
+    /// <summary>
+    /// 앱을 다시 켰다: 호스트가 쥐고 있는 프로그램에 다시 붙는다. 호스트가 이미 끝났으면 false.
+    /// 붙으면 호스트가 화면을 되살릴 출력을 보내 주고, 화면이 놓여 크기를 알려 오면 프로그램이 화면을 새로 그리게 크기를 살짝 흔든다.
+    /// </summary>
+    public bool Reattach()
+    {
+        if (_pty is not null || _disposed) return false;
+        // 되살리는 출력에는 예전에 프로그램이 터미널에 던진 물음도 들어 있다. 터미널이 거기에 또 답하면 그 답이 엉뚱한 입력으로
+        // 프로그램에 들어가므로, 되살리는 동안은 터미널의 입력을 받지 않는다.
+        Connection.MuteInput(ReattachMute);
+        _pty = HostedTerminal.Attach(HostProtocol.PipeName(Id), OnOutput, OnExited);
+        _repaintAfterAttach = _pty is not null;
+        return _pty is not null;
+    }
+
+    /// <summary>한 번씩 불러 "일하는 중"·"끝났어요" 표시를 맞춘다(탭 서비스의 타이머).</summary>
+    public void Tick(DateTime now)
+    {
+        if (Program is not null || _titleDriven) return; // 프로그램이 상태를 알려 준다(직접 또는 창 제목으로) — 어림할 필요가 없다
+        bool busy = !IsExited && now - _lastOutput < BusyWindow;
+        if (busy)
+        {
+            _busySince ??= _lastOutput;
+        }
+        else
+        {
+            if (IsBusy && !IsActive && _busySince is { } since && _lastOutput - since >= MinWorkToNotify) HasUnread = true;
+            _busySince = null;
+        }
+        IsBusy = busy;
+    }
+
+    // 창에서 쓰는 탭이 되면 "안 보는 사이 끝남" 표시를 지운다(다른 칸에 보이기만 하는 탭은 아직 본 것이 아니다).
+    partial void OnIsActiveChanged(bool value)
+    {
+        if (value) HasUnread = false;
+    }
+
+    // 읽기 스레드: 바이트를 글자로 바꿔(조각 경계에 걸린 글자는 디코더가 이어 준다) 모아 두고, UI 스레드에 한 번만 예약한다.
+    // 출력이 쏟아질 때 조각마다 UI 로 넘기면 입력이 밀린다 — 입력보다 낮은 우선순위로 모아서 그린다.
+    private void OnOutput(ReadOnlyMemory<byte> data)
+    {
+        var span = data.Span;
+        char[] chars = new char[_decoder.GetCharCount(span, flush: false)];
+        int count = _decoder.GetChars(span, chars, flush: false);
+        if (count == 0) return;
+
+        lock (_pendingLock)
+        {
+            _pending.Append(chars, 0, count);
+            if (_flushQueued) return;
+            _flushQueued = true;
+        }
+        _dispatcher.BeginInvoke(DispatcherPriority.Background, Flush);
+    }
+
+    private void Flush()
+    {
+        string text;
+        lock (_pendingLock)
+        {
+            text = _pending.ToString();
+            _pending.Clear();
+            _flushQueued = false;
+        }
+        if (text.Length == 0) return;
+
+        _lastOutput = DateTime.Now;
+        if (_scanner.Scan(text))
+        {
+            ProgramTitle = _scanner.Title is { Length: > 0 } title ? title : null;
+            OnTitleState(_scanner.TitleShowsWorking);
+        }
+        // claude 가 "상태를 알려 줄까?" 하고 물으면 그렇다고 답한다 — 그 뒤로 일하는 중·확인 필요·끝남을 알려 온다.
+        if (_scanner.TakeStatusQuery()) _pty?.Write(Encoding.UTF8.GetBytes(TerminalOutputScanner.StatusQueryReply));
+        if (!Equals(_scanner.Status, Program)) Program = _scanner.Status;
+        Connection.Write(text);
+    }
+
+    private void OnExited(int exitCode) => _dispatcher.BeginInvoke(() =>
+    {
+        Flush();
+        if (IsExited || _disposed) return;
+        TerminalRecord.Delete(Id);
+        IsExited = true;
+        IsBusy = false;
+        OnPropertyChanged(nameof(NeedsAttention));
+        Exited?.Invoke(this, exitCode);
+    });
+
+    private void OnInput(string data)
+    {
+        if (!IsExited) _pty?.Write(Encoding.UTF8.GetBytes(data));
+    }
+
+    // 창이나 칸의 경계를 끄는 동안 크기가 수십 번 바뀐다. 그때마다 가상 콘솔에 알리면 프로그램이 화면을 통째로 다시 그리기를
+    // 그만큼 반복한다(깜빡임·출력 폭주) → 잠깐 멈춘 뒤의 마지막 크기만 알린다.
+
+    private void OnResized(int columns, int rows)
+    {
+        if (_pty is null)
+        {
+            if (_startTimer is not null) Spawn(); // 크기를 기다리던 중이면 이 크기로 바로 띄운다
+            return;
+        }
+
+        _resizeTimer ??= new DispatcherTimer(ResizeSettle, DispatcherPriority.Background, (_, _) =>
+        {
+            _resizeTimer!.Stop();
+            if (_repaintAfterAttach) _ = RepaintAsync();
+            else _pty?.Resize(Connection.Columns, Connection.Rows);
+        }, _dispatcher);
+        _resizeTimer.Stop();
+        _resizeTimer.Start();
+    }
+
+    /// <summary>프로그램이 마우스 입력을 직접 받고 있는지 — 그동안 클릭은 프로그램의 것이라 앱이 가로채지 않는다.</summary>
+    public bool MouseTracking => _scanner.MouseTracking;
+
+    /// <summary>
+    /// 화면의 한 줄에서 그 자리에 있는 링크의 주소. 프로그램이 건 하이퍼링크(보이는 글자와 주소가 다를 수 있다)를 먼저 보고,
+    /// 없으면 글자 그대로의 웹 주소를 찾는다. 없으면 null.
+    /// </summary>
+    public string? LinkAt(string line, int index) => _scanner.HyperlinkAt(line, index) ?? TerminalLinks.UrlAt(line, index);
+
+    // 다시 붙은 뒤 한 번: 같은 크기를 다시 알려서는 프로그램이 화면을 새로 그리지 않는다 → 한 줄 줄였다가 되돌린다.
+    private async Task RepaintAsync()
+    {
+        _repaintAfterAttach = false;
+        _pty?.Resize(Connection.Columns, Math.Max(2, Connection.Rows - 1));
+        await Task.Delay(RepaintNudge);
+        _pty?.Resize(Connection.Columns, Connection.Rows);
+    }
+
+    /// <summary>클립보드 글을 붙여넣는다. 프로그램이 묶음 붙여넣기를 켜 두었으면 표식으로 감싼다(여러 줄이 한 번에 실행되지 않게).</summary>
+    public void Paste(string text)
+    {
+        if (text.Length == 0 || IsExited) return;
+        text = text.Replace("\r\n", "\r").Replace('\n', '\r');
+        Connection.SendInput(_scanner.BracketedPaste ? $"\u001b[200~{text.Replace("\u001b", "")}\u001b[201~" : text);
+    }
+
+    /// <summary>
+    /// 앱이 떠난다(종료·업데이트). 호스트가 쥔 프로그램은 계속 돌게 두고 통로만 닫는다 — 다음에 켜질 때 다시 붙는다.
+    /// 앱이 직접 쥔 프로그램은 함께 끝난다.
+    /// </summary>
+    public void Detach()
+    {
+        if (_disposed) return;
+        bool survives = SurvivesApp;
+        _disposed = true;
+        StopTimers();
+        _pty?.Detach();
+        if (!survives) DeleteFiles();
+    }
+
+    /// <summary>탭을 닫는다: 프로그램을 끝내고 남긴 파일을 지운다.</summary>
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        StopTimers();
+        _pty?.Close();
+        DeleteFiles();
+        Disposed?.Invoke(this);
+    }
+
+    private void StopTimers()
+    {
+        _startTimer?.Stop();
+        _resizeTimer?.Stop();
+        Connection.InputReceived -= OnInput;
+        Connection.Resized -= OnResized;
+    }
+
+    private void DeleteFiles()
+    {
+        try { File.Delete(StatusFile); } catch { /* 남아도 다음 시작 때 정리된다 */ }
+        TerminalRecord.Delete(Id);
+    }
+}

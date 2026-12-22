@@ -1,0 +1,476 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Windows.Threading;
+using ClaudeAccountSwitcher.Localization;
+using ClaudeAccountSwitcher.Models;
+using ClaudeAccountSwitcher.Services;
+using ClaudeAccountSwitcher.Services.Terminal;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace ClaudeAccountSwitcher.ViewModels;
+
+/// <summary>대화 창 메뉴의 한 줄. 계정 줄은 <see cref="Children"/>(최근 폴더)을 가진다.</summary>
+public sealed class TerminalMenuEntry
+{
+    public required string Header { get; init; }
+
+    /// <summary>오른쪽 보조 글(이메일·상위 경로·남은 한도).</summary>
+    public string? Gesture { get; init; }
+
+    public string? Tip { get; init; }
+
+    public IRelayCommand? Command { get; init; }
+
+    /// <summary>강조색으로 보일 동작 줄("다른 폴더 선택…").</summary>
+    public bool IsAccent { get; init; }
+
+    public IReadOnlyList<TerminalMenuEntry>? Children { get; init; }
+}
+
+/// <summary>상태 막대의 한도 표시 하나(5시간 또는 주간): 이름 · 막대 · 남은 비율 · 초기화까지 남은 시간.</summary>
+public sealed record UsageMeter(string Label, double Percent, string Text, SessionLevel Level, string Reset, string? Tip);
+
+/// <summary>
+/// 창 하나(대화 창 또는 떼어 낸 창): 칸의 나무(<see cref="Root"/>)와 쓰는 칸, 그리고 아래 상태 막대
+/// (쓰는 칸에서 보이는 탭의 계정 · 플랜 · 폴더 · 모델 · 컨텍스트 · 남은 한도). 탭이 어느 칸에 있는지는
+/// <see cref="TerminalWorkspace"/> 가 옮기고, 여기는 사용자 동작(새 탭·닫기·나누기·떼기)을 그 호출로 바꾼다.
+/// 상태 막대의 한도는 claude 가 그 탭에 알려 준 값(실시간)이 있으면 그것을, 없으면 앱이 조회한 값을 쓴다.
+/// </summary>
+public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposable
+{
+    private static readonly TimeSpan UsagePollInterval = TimeSpan.FromSeconds(60);
+    private const int MaxPathLength = 48;
+
+    private static LocalizationManager L => LocalizationManager.Instance;
+
+    private readonly DispatcherTimer _usageTimer;
+    private TerminalSession? _watched;
+
+    public TerminalWindowViewModel(TerminalWorkspace workspace, bool isMain)
+    {
+        Workspace = workspace;
+        IsMain = isMain;
+        _activeGroup = new PaneGroup(this) { IsActive = true };
+        _root = _activeGroup;
+        _activeGroup.PropertyChanged += OnActiveGroupPropertyChanged;
+        // 초기화까지 남은 시간이 흐르므로 주기적으로 다시 그리고, 앱이 조회하는 한도도 그때 새로 받는다.
+        _usageTimer = new DispatcherTimer(UsagePollInterval, DispatcherPriority.Background, (_, _) => _ = PollUsageAsync(), Dispatcher.CurrentDispatcher);
+        _usageTimer.Stop();
+    }
+
+    public TerminalWorkspace Workspace { get; }
+
+    /// <summary>대화 창인지(아니면 떼어 낸 창). 대화 창은 비어도 남고, X 로 닫으면 숨는다.</summary>
+    public bool IsMain { get; }
+
+    /// <summary>칸의 나무. 나누지 않았으면 탭 묶음 하나.</summary>
+    [ObservableProperty]
+    private PaneNode _root;
+
+    /// <summary>지금 쓰는 칸. 새 탭이 여기에 열리고, 상태 막대는 이 칸에서 보이는 탭을 따른다.</summary>
+    [ObservableProperty]
+    private PaneGroup _activeGroup;
+
+    /// <summary>상태 막대가 보여 주는 탭(쓰는 칸에서 보이는 탭).</summary>
+    public TerminalSession? Selected => ActiveGroup.Selected;
+
+    public bool HasSelection => Selected is not null;
+
+    public bool HasSessions => Root.Groups.Any(g => g.Tabs.Count > 0);
+
+    /// <summary>창의 기억된 자리. 대화 창만 기억한다 — 떼어 낸 창은 그때그때 놓인다.</summary>
+    public WindowPlacement? WindowPlacement => IsMain ? Workspace.Store.Data.TerminalWindowPlacement ??= new() : null;
+
+    /// <summary>대화 창에 탭이 하나도 남지 않았다 → 창을 숨긴다.</summary>
+    public event Action? Emptied;
+
+    internal void NotifyEmptied()
+    {
+        OnPropertyChanged(nameof(HasSessions));
+        Emptied?.Invoke();
+    }
+
+    /// <summary>나무의 뿌리를 바꾼다(칸을 나누거나 접을 때 <see cref="TerminalWorkspace"/> 가 부른다).</summary>
+    internal void SetRoot(PaneNode node)
+    {
+        node.Parent = null;
+        Root = node;
+    }
+
+    partial void OnActiveGroupChanged(PaneGroup? oldValue, PaneGroup newValue)
+    {
+        if (oldValue is not null)
+        {
+            oldValue.PropertyChanged -= OnActiveGroupPropertyChanged;
+            oldValue.IsActive = false;
+        }
+        newValue.IsActive = true;
+        newValue.PropertyChanged += OnActiveGroupPropertyChanged;
+        OnSelectedChanged();
+    }
+
+    private void OnActiveGroupPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PaneGroup.Selected)) OnSelectedChanged();
+    }
+
+    private void OnSelectedChanged()
+    {
+        if (_watched is not null) _watched.PropertyChanged -= OnSelectedPropertyChanged;
+        _watched = Selected;
+        if (_watched is not null) _watched.PropertyChanged += OnSelectedPropertyChanged;
+
+        OnPropertyChanged(nameof(Selected));
+        OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(HasSessions));
+        DuplicateCommand.NotifyCanExecuteChanged();
+        OpenFolderCommand.NotifyCanExecuteChanged();
+        _usageTimer.IsEnabled = _watched is not null;
+        RefreshFooter();
+        _ = PollUsageAsync();
+    }
+
+    private void OnSelectedPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(TerminalSession.Status) or nameof(TerminalSession.IsExited)) RefreshFooter();
+    }
+
+    // ---------------------------------------------------------------- 탭 동작
+
+    /// <summary>명령의 대상: 넘겨받은 탭, 없으면 쓰는 칸에서 보이는 탭.</summary>
+    private TerminalSession? Target(TerminalSession? session) => session ?? Selected;
+
+    [RelayCommand]
+    private void Select(TerminalSession? session)
+    {
+        if (session is null || Workspace.Find(session) is not { } group) return;
+        group.Selected = session;
+        Workspace.Activate(group);
+    }
+
+    /// <summary>
+    /// 탭을 닫는다. 대화는 기록에 남아 "최근 대화"에서 이어할 수 있으므로 보통은 묻지 않는다 — claude 가 한창 일하는 중일 때만
+    /// 확인한다(하던 작업이 멈춘다).
+    /// </summary>
+    [RelayCommand]
+    private void Close(TerminalSession? session)
+    {
+        if (Target(session) is not { } s) return;
+        if (s is { IsBusy: true, IsExited: false, Kind: TerminalKind.Chat }
+            && !Workspace.Dialogs.Confirm(L["TermCloseTitle"], L.Tr("TermCloseBusy", s.Profile.Name), L["TermCloseOk"], L["TermCloseKeep"], danger: true))
+            return;
+        Workspace.Terminals.Close(s);
+    }
+
+    [RelayCommand]
+    private void NextTab() => StepTab(+1);
+
+    [RelayCommand]
+    private void PreviousTab() => StepTab(-1);
+
+    private void StepTab(int delta)
+    {
+        var tabs = ActiveGroup.Tabs;
+        if (tabs.Count < 2 || Selected is not { } current) return;
+        ActiveGroup.Selected = tabs[(tabs.IndexOf(current) + delta + tabs.Count) % tabs.Count];
+    }
+
+    /// <summary>다음 칸으로(끝에서는 처음으로 돌아간다).</summary>
+    [RelayCommand]
+    private void NextPane() => StepPane(+1);
+
+    [RelayCommand]
+    private void PreviousPane() => StepPane(-1);
+
+    private void StepPane(int delta)
+    {
+        var groups = Root.Groups.ToList();
+        if (groups.Count < 2) return;
+        Workspace.Activate(groups[(groups.IndexOf(ActiveGroup) + delta + groups.Count) % groups.Count]);
+    }
+
+    /// <summary>같은 계정·같은 폴더로 같은 칸에 탭을 하나 더 연다.</summary>
+    [RelayCommand(CanExecute = nameof(HasSelection))]
+    private Task Duplicate(TerminalSession? session) =>
+        Target(session) is { } s && Workspace.Find(s) is { } group ? OpenAsync(s.Profile, s.WorkingDirectory, () => group) : Task.CompletedTask;
+
+    /// <summary>같은 계정·같은 폴더의 새 탭을 오른쪽 칸에 연다(칸을 나눈다).</summary>
+    [RelayCommand]
+    private Task SplitRight(TerminalSession? session) => SplitNewAsync(session, SplitSide.Right);
+
+    /// <summary>같은 계정·같은 폴더의 새 탭을 아래 칸에 연다.</summary>
+    [RelayCommand]
+    private Task SplitDown(TerminalSession? session) => SplitNewAsync(session, SplitSide.Bottom);
+
+    // 칸은 탭이 실제로 열리는 순간에 만든다 — 폴더 선택이나 권한 확인에서 취소하면 빈 칸이 남지 않는다.
+    private Task SplitNewAsync(TerminalSession? session, SplitSide side) =>
+        Target(session) is { } s && Workspace.Find(s) is { } group
+            ? OpenAsync(s.Profile, s.WorkingDirectory, () => Workspace.AddGroupBeside(group, side))
+            : Task.CompletedTask;
+
+    /// <summary>이 탭을 오른쪽에 새 칸을 만들어 옮긴다.</summary>
+    [RelayCommand]
+    private void MoveRight(TerminalSession? session) => MoveToSplit(session, SplitSide.Right);
+
+    [RelayCommand]
+    private void MoveDown(TerminalSession? session) => MoveToSplit(session, SplitSide.Bottom);
+
+    private void MoveToSplit(TerminalSession? session, SplitSide side)
+    {
+        if (Target(session) is { } s && Workspace.Find(s) is { } group) Workspace.Split(s, group, side);
+    }
+
+    /// <summary>이 탭을 새 창으로 떼어 낸다.</summary>
+    [RelayCommand]
+    private void Detach(TerminalSession? session)
+    {
+        if (Target(session) is { } s) Workspace.Detach(s);
+    }
+
+    [RelayCommand(CanExecute = nameof(HasSelection))]
+    private void OpenFolder(TerminalSession? session)
+    {
+        if (Target(session) is not { } s || !Directory.Exists(s.WorkingDirectory)) return;
+        try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{s.WorkingDirectory}\"") { UseShellExecute = true }); }
+        catch { /* 탐색기를 못 열어도 탭은 그대로 */ }
+    }
+
+    // ---------------------------------------------------------------- 글자 크기
+
+    [RelayCommand]
+    private void ZoomIn() => SetFontSize((short)(TerminalAppearance.FontSize + 1));
+
+    [RelayCommand]
+    private void ZoomOut() => SetFontSize((short)(TerminalAppearance.FontSize - 1));
+
+    [RelayCommand]
+    private void ZoomReset() => SetFontSize(TerminalAppearance.DefaultFontSize);
+
+    // 값을 설정에 남기는 것은 앱이 한다(Ctrl + 휠로 바꾼 것도 같은 길로 저장된다).
+    private static void SetFontSize(short size) => TerminalAppearance.FontSize = size;
+
+    // ---------------------------------------------------------------- 새 탭 메뉴
+
+    /// <summary>칸의 [+] 메뉴를 채운다: (보고 있는 탭과 같은 곳) + 계정 ▸ 최근 폴더 · 다른 폴더 선택…. 새 탭은 그 칸에 열린다.</summary>
+    internal void FillNewTabMenu(PaneGroup group)
+    {
+        Workspace.Activate(group);
+        var menu = group.NewTabMenu;
+        menu.Clear();
+        if (group.Selected is { Kind: TerminalKind.Chat } current)
+        {
+            menu.Add(new TerminalMenuEntry
+            {
+                Header = L.Tr("TermNewSame", current.Profile.Name, current.FolderName),
+                Tip = current.WorkingDirectory,
+                Command = new AsyncRelayCommand(() => OpenAsync(current.Profile, current.WorkingDirectory, () => group)),
+            });
+        }
+
+        var folders = Workspace.Launch.RecentFolders();
+        foreach (var p in Workspace.Store.Data.Profiles.Where(Workspace.Store.HasCredentials))
+        {
+            List<TerminalMenuEntry> children = [];
+            foreach (string dir in folders)
+            {
+                var row = SessionMenuEntry.ForFolder(dir, new AsyncRelayCommand(() => OpenAsync(p, dir, () => group)));
+                children.Add(new TerminalMenuEntry { Header = row.Header, Gesture = row.Gesture, Tip = row.Tip, Command = row.Command });
+            }
+            children.Add(new TerminalMenuEntry { Header = L["CtxLaunchPick"], IsAccent = true, Command = new AsyncRelayCommand(() => OpenAsync(p, null, () => group)) });
+            menu.Add(new TerminalMenuEntry { Header = p.Name, Gesture = p.Identity, Children = children });
+        }
+
+        if (menu.Count == 0) menu.Add(new TerminalMenuEntry { Header = L["TrayNoProfiles"] });
+    }
+
+    /// <summary>이 계정으로 탭을 열어 <paramref name="placement"/> 가 가리키는 칸에 놓는다. 폴더가 null 이면 묻는다.</summary>
+    private async Task OpenAsync(Profile p, string? folder, Func<PaneGroup?> placement)
+    {
+        Workspace.PlaceNextIn(placement);
+        try
+        {
+            if (folder is null) await Workspace.Launch.LaunchNewWindowAsync(p, inApp: true);
+            else await Workspace.Launch.LaunchNewWindowAsync(p, folder, inApp: true);
+        }
+        catch (Exception ex) { Workspace.Dialogs.ShowError(ex.Message); }
+        finally { Workspace.ClearNextPlacement(); }
+    }
+
+    // ---------------------------------------------------------------- 다른 계정으로 이어하기
+
+    /// <summary>"다른 계정으로 이어하기" 메뉴: 이 탭의 대화를 넘겨받을 수 있는 다른 계정들(남은 한도와 함께). 열릴 때 채운다.</summary>
+    public ObservableCollection<TerminalMenuEntry> ContinueMenu { get; } = [];
+
+    [RelayCommand]
+    private void LoadContinueMenu(TerminalSession? session)
+    {
+        ContinueMenu.Clear();
+        if (Target(session) is not { } s) return;
+        var store = Workspace.Store;
+        foreach (var p in store.Data.Profiles.Where(p => p.Id != s.Profile.Id && store.HasCredentials(p)))
+        {
+            ContinueMenu.Add(new TerminalMenuEntry
+            {
+                Header = p.Name,
+                Gesture = p.LastUsage is { } usage ? UsageFormatter.Inline(usage) : p.Identity,
+                Tip = p.Identity,
+                Command = new AsyncRelayCommand(() => ContinueAsAsync(s, p)),
+            });
+        }
+        if (ContinueMenu.Count == 0) ContinueMenu.Add(new TerminalMenuEntry { Header = L["TermContinueNone"] });
+    }
+
+    /// <summary>
+    /// 이 탭의 대화를 다른 계정으로 이어한다(한도를 다 썼을 때): 대화 기록을 그 계정으로 복사해 같은 칸에 새 탭으로 연다.
+    /// 어느 대화인지는 claude 가 알려 준 대화 ID 로 안다 — 아직 한 마디도 주고받지 않은 탭은 이어할 대화가 없다.
+    /// </summary>
+    private async Task ContinueAsAsync(TerminalSession session, Profile dest)
+    {
+        var dialogs = Workspace.Dialogs;
+        if (session.Status?.SessionId is not { Length: > 0 } id)
+        {
+            dialogs.ShowInfo(L["TermContinueTitle"], L["TermContinueNoSession"]);
+            return;
+        }
+
+        var source = session.Profile;
+        bool isActive = source.Id == Workspace.Store.Data.ActiveProfileId;
+        var entry = await Task.Run(() => Workspace.Sessions.ListForProfile(source, isActive).FirstOrDefault(e => e.SessionId == id));
+        if (entry is null)
+        {
+            dialogs.ShowInfo(L["TermContinueTitle"], L["TermContinueNoSession"]);
+            return;
+        }
+
+        var group = Workspace.Find(session);
+        Workspace.PlaceNextIn(() => group is { Tabs.Count: > 0 } ? group : null);
+        try { await Workspace.Launch.ResumeAsync(entry, dest, inApp: true); }
+        catch (Exception ex) { dialogs.ShowError(ex.Message); }
+        finally { Workspace.ClearNextPlacement(); }
+    }
+
+    [RelayCommand]
+    private void SavePlacement() => Workspace.Store.Save();
+
+    // ---------------------------------------------------------------- 상태 막대
+
+    [ObservableProperty] private string _footerName = "";
+    [ObservableProperty] private string? _footerIdentity;
+    [ObservableProperty] private string _planLabel = "";
+    [ObservableProperty] private PlanKind _planKind;
+    [ObservableProperty] private string _folderText = "";
+    [ObservableProperty] private string? _folderTip;
+
+    /// <summary>모델 이름(+ 생각 깊이). claude 가 알려 주기 전에는 null — 자리도 차지하지 않는다.</summary>
+    [ObservableProperty] private string? _modelText;
+
+    /// <summary>대화가 컨텍스트를 얼마나 채웠는지. 첫 답이 오기 전에는 null.</summary>
+    [ObservableProperty] private UsageMeter? _context;
+
+    /// <summary>주 한도(5시간, 그 한도가 없는 플랜이면 주간).</summary>
+    [ObservableProperty] private UsageMeter? _primaryUsage;
+
+    /// <summary>5시간 한도가 있을 때 함께 보이는 주간 한도.</summary>
+    [ObservableProperty] private UsageMeter? _secondaryUsage;
+
+    /// <summary>한도 막대 대신 보일 글: API 키 계정의 "종량제"/"서버 정책", 로그인이 끝난 계정의 "다시 로그인 필요".</summary>
+    [ObservableProperty] private string? _usageNote;
+
+    [ObservableProperty] private string? _usageNoteTip;
+
+    [ObservableProperty] private bool _usageNoteIsWarning;
+
+    /// <summary>이 계정의 한도를 다 썼다 → 상태 막대에 [다른 계정으로 이어하기]를 보인다.</summary>
+    [ObservableProperty] private bool _isLimitReached;
+
+    private void RefreshFooter()
+    {
+        (ModelText, Context, PrimaryUsage, SecondaryUsage, UsageNote, UsageNoteTip, UsageNoteIsWarning, IsLimitReached) = (null, null, null, null, null, null, false, false);
+        if (Selected is not { } s)
+        {
+            (FooterName, FooterIdentity, PlanLabel, PlanKind, FolderText, FolderTip) = ("", null, "", PlanKind.None, "", null);
+            return;
+        }
+
+        var p = s.Profile;
+        FooterName = p.Name;
+        FooterIdentity = p.Identity;
+        PlanLabel = p.PlanLabel;
+        PlanKind = PlanFormatter.KindOf(p.PlanLabel);
+        FolderText = s.Kind == TerminalKind.Login ? L["TermLoginTab"] : ShortPath(s.WorkingDirectory);
+        FolderTip = s.Kind == TerminalKind.Login ? null : s.WorkingDirectory + "\n" + L["TermOpenFolderTip"];
+
+        var status = s.Status;
+        ModelText = status?.Model is { Length: > 0 } model ? (status.Effort is { Length: > 0 } effort ? $"{model} · {effort}" : model) : null;
+        Context = status?.ContextUsedPercent is { } used
+            ? new UsageMeter(L["TermContext"], used, $"{used:0}%", used switch { >= 90 => SessionLevel.Low, >= 70 => SessionLevel.Medium, _ => SessionLevel.High }, "", L["TermContextTip"])
+            : null;
+
+        if (p.IsApiKey)
+        {
+            bool anthropic = ApiKeyAccount.IsAnthropic(p.ApiBaseUrl);
+            UsageNote = L[anthropic ? "UsagePayg" : "UsageCustom"];
+            UsageNoteTip = anthropic ? L["UsagePaygTip"] : L.Tr("UsageCustomTip", p.ApiHost);
+            return;
+        }
+
+        // claude 가 이 탭에 알려 준 값이 가장 새롭다. 창마다 따로 빠질 수 있어 빠진 창은 앱이 조회한 값으로 메운다.
+        var polled = p.LastUsage;
+        var session = status?.Session ?? polled?.Session;
+        var weekly = status?.Weekly ?? polled?.Weekly;
+        if (session is null && weekly is null)
+        {
+            if (p.NeedsRelogin) (UsageNote, UsageNoteIsWarning) = (L["StatusExpired"], true);
+            return;
+        }
+
+        SessionUsage usage = new(session, weekly, polled?.Scoped ?? []);
+        string tip = UsageFormatter.Detail(usage);
+        if (session is not null && !usage.WeeklyExhausted)
+        {
+            PrimaryUsage = Meter(L["TermUsageSession"], session, tip);
+            if (weekly is not null) SecondaryUsage = Meter(L["SessionWeeklyLabel"], weekly, tip);
+        }
+        else if (weekly is not null)
+        {
+            PrimaryUsage = Meter(L["SessionWeeklyLabel"], weekly, tip);
+        }
+        IsLimitReached = s.Kind == TerminalKind.Chat && usage.DisplayPercent <= 0;
+    }
+
+    /// <summary>긴 경로는 끝(지금 있는 폴더) 쪽을 남기고 앞을 줄인다.</summary>
+    private static string ShortPath(string path) => path.Length <= MaxPathLength ? path : "…" + path[^(MaxPathLength - 1)..];
+
+    private static UsageMeter Meter(string label, UsageWindow window, string tip)
+    {
+        double percent = window.RemainingPercent;
+        var level = percent switch { >= 50 => SessionLevel.High, >= 20 => SessionLevel.Medium, _ => SessionLevel.Low };
+        string reset = window.ResetsAt is { } at && at > DateTimeOffset.Now ? "↻ " + UsageFormatter.Remaining(at - DateTimeOffset.Now) : "";
+        return new UsageMeter(label, percent, $"{percent:0}%", level, reset, tip);
+    }
+
+    /// <summary>보고 있는 탭의 계정 한도를 조회한다(서비스가 5분 캐시). claude 가 알려 주기 전·알려 주지 않는 값(모델별 한도)을 메운다.</summary>
+    private async Task PollUsageAsync()
+    {
+        var store = Workspace.Store;
+        if (Selected?.Profile is not { IsApiKey: false } p || !store.HasCredentials(p)) { RefreshFooter(); return; }
+        try
+        {
+            var result = await Workspace.Usage.GetSessionUsageAsync(store.CredentialSources(p), p.Id);
+            if (result.Usage is { } usage) p.LastUsage = usage;
+            if (result.State != UsageState.Unavailable) p.NeedsRelogin = result.NeedsRelogin;
+        }
+        catch { /* 조회 실패 — 직전 값으로 둔다 */ }
+        RefreshFooter();
+    }
+
+    public void Dispose()
+    {
+        _usageTimer.Stop();
+        if (_watched is not null) _watched.PropertyChanged -= OnSelectedPropertyChanged;
+        ActiveGroup.PropertyChanged -= OnActiveGroupPropertyChanged;
+    }
+}
