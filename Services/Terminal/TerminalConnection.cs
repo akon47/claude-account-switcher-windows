@@ -5,7 +5,13 @@ namespace ClaudeAccountSwitcher.Services.Terminal;
 
 /// <summary>
 /// 터미널 컨트롤과 가상 콘솔 사이의 연결. 지나간 출력을 모아 두었다가 컨트롤이 (다시) 붙으면 처음부터 다시 보여 주므로,
-/// 창을 닫았다 다시 열어도 화면이 그대로다. UI 스레드에서만 다룬다.
+/// 창을 닫았다 다시 열어도 화면이 그대로다.
+/// <para>
+/// 출력(<see cref="Write"/>)은 프로그램의 출력을 읽는 스레드에서 곧바로 온다 — UI 스레드를 거치면 창이 다른 일(탭 줄 다시 그리기·
+/// 애니메이션)을 하는 동안 밀려서, claude 의 움직이는 표시(일하는 중의 글자 색 흐름)가 뚝뚝 끊겨 보인다(사용자 지적).
+/// 컨트롤은 출력을 어느 스레드에서 받아도 된다(안에서 잠근다). 그래서 지난 출력과 "붙어 있는지"는 잠금으로 지킨다.
+/// 나머지(입력·크기)는 UI 스레드에서만 다룬다.
+/// </para>
 /// </summary>
 public sealed class TerminalConnection : ITerminalConnection
 {
@@ -15,6 +21,7 @@ public sealed class TerminalConnection : ITerminalConnection
     /// <summary>지난 출력을 다시 그린 직후 이만큼은 컨트롤이 보내는 입력(옛 물음에 대한 답)을 버린다.</summary>
     private static readonly TimeSpan ReplayMute = TimeSpan.FromMilliseconds(300);
 
+    private readonly Lock _gate = new();
     private readonly StringBuilder _history = new();
     private DateTime _mutedUntil;
     private bool _started;
@@ -39,16 +46,28 @@ public sealed class TerminalConnection : ITerminalConnection
     {
         if (text.Length == 0) return;
 
-        _history.Append(text);
-        if (_history.Length > MaxHistoryLength)
+        lock (_gate)
         {
-            // 줄 단위로 잘라 VT 시퀀스 한가운데서 끊기는 일을 줄인다.
-            int cut = _history.Length - (MaxHistoryLength * 3 / 4);
-            int newline = _history.ToString(cut, Math.Min(4096, _history.Length - cut)).IndexOf('\n');
-            _history.Remove(0, newline >= 0 ? cut + newline + 1 : cut);
-        }
+            _history.Append(text);
+            if (_history.Length > MaxHistoryLength)
+            {
+                // 줄 단위로 잘라 VT 시퀀스 한가운데서 끊기는 일을 줄인다.
+                int cut = _history.Length - (MaxHistoryLength * 3 / 4);
+                int newline = _history.ToString(cut, Math.Min(4096, _history.Length - cut)).IndexOf('\n');
+                _history.Remove(0, newline >= 0 ? cut + newline + 1 : cut);
+            }
 
-        if (_started) TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(text));
+            if (_started) TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(text));
+        }
+    }
+
+    /// <summary>
+    /// 컨트롤에 출력을 그만 보낸다(지난 출력은 계속 모은다). 컨트롤을 놓기 직전에 부른다 — 돌아왔을 때는 다른 스레드에서 보내던
+    /// 출력도 끝나 있어, 사라진 컨트롤로 출력이 가지 않는다. 컨트롤이 다시 붙으면 처음부터 다시 그린다.
+    /// </summary>
+    public void Suspend()
+    {
+        lock (_gate) _started = false;
     }
 
     /// <summary>사용자 입력처럼 프로그램에 보낸다(붙여넣기 등).</summary>
@@ -59,10 +78,13 @@ public sealed class TerminalConnection : ITerminalConnection
 
     void ITerminalConnection.Start()
     {
-        _started = true;
-        if (_history.Length == 0) return;
-        MuteInput(ReplayMute);
-        TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(_history.ToString()));
+        lock (_gate)
+        {
+            _started = true;
+            if (_history.Length == 0) return;
+            MuteInput(ReplayMute);
+            TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(_history.ToString()));
+        }
     }
 
     // 터미널 컨트롤이 보내는 입력: 사용자의 타자와, 프로그램의 물음에 대한 터미널의 답. 지난 출력을 되살리는 동안에는
@@ -98,5 +120,5 @@ public sealed class TerminalConnection : ITerminalConnection
     }
 
     // 컨트롤이 떨어졌다. 다시 붙으면 기록부터 다시 보여 준다.
-    void ITerminalConnection.Close() => _started = false;
+    void ITerminalConnection.Close() => Suspend();
 }

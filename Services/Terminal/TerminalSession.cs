@@ -242,6 +242,10 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
             // 매번 화면 전체를 그리게 해 두면 다시 붙은 뒤 크기를 살짝 흔드는 것만으로 화면이 돌아온다. claude 도 Windows 의
             // 백그라운드 대화에는 스스로 이 값을 켠다(문서). 글자 조각이 남는 문제도 함께 막는다.
             ["CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT"] = "1",
+            // 이 터미널은 Windows Terminal 과 같은 엔진이다 — 그렇다고 알려 준다. claude 는 이 값으로 터미널을 알아보고, 화면 한 장을
+            // 다 그린 뒤 한 번에 보여 주는 방식(동기화 출력)을 쓴다. 없으면 화면을 지우고 다시 그리는 과정이 그대로 보여서
+            // 움직이는 표시가 진짜 터미널보다 끊겨 보인다(사용자 지적, 출력을 재서 확인: 이 값이 있을 때만 동기화 출력을 쓴다).
+            ["WT_SESSION"] = Guid.NewGuid().ToString(),
         };
         if (_command.PathWithBin is { } path) environment["PATH"] = path;
 
@@ -318,6 +322,11 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         // 되살리는 출력에는 예전에 프로그램이 터미널에 던진 물음도 들어 있다. 터미널이 거기에 또 답하면 그 답이 엉뚱한 입력으로
         // 프로그램에 들어가므로, 되살리는 동안은 터미널의 입력을 받지 않는다.
         Connection.MuteInput(ReattachMute);
+        // 가상 콘솔은 시작할 때 터미널에 "키를 win32 방식으로 보내라"(?9001h)고 한다. 다시 붙은 새 터미널은 그 말을 듣지 못했으므로
+        // 여기서 켜 준다 — 안 그러면 Esc 가 날것(1바이트)으로 나가고, 그렇게 받을 줄 모르는 가상 콘솔이 뒤따르는 키와 묶어 버려서
+        // claude 에서 Esc 로 멈출 수 없고 백스페이스가 엉뚱하게 먹는다(0.18.0 에서 실제로 그랬다). 새 호스트는 이 모드를 되살려 주지만
+        // (OutputHistory), 예전 호스트가 쥔 탭은 앱이 켜 줘야 한다. Windows 11 의 가상 콘솔은 늘 이 방식을 요청한다.
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) Connection.Write("\u001b[?9001h");
         _pty = HostedTerminal.Attach(HostProtocol.PipeName(Id), OnOutput, OnExited);
         _repaintAfterAttach = _pty is not null;
         return _pty is not null;
@@ -355,6 +364,8 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         int count = _decoder.GetChars(span, chars, flush: false);
         if (count == 0) return;
 
+        // 화면에는 곧바로 보낸다(이 스레드에서). 제목·상태를 읽는 일만 UI 스레드로 넘긴다 — 그쪽은 조금 늦어도 된다.
+        Connection.Write(new string(chars, 0, count));
         lock (_pendingLock)
         {
             _pending.Append(chars, 0, count);
@@ -384,7 +395,6 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         // claude 가 "상태를 알려 줄까?" 하고 물으면 그렇다고 답한다 — 그 뒤로 일하는 중·확인 필요·끝남을 알려 온다.
         if (_scanner.TakeStatusQuery()) _pty?.Write(Encoding.UTF8.GetBytes(TerminalOutputScanner.StatusQueryReply));
         if (!Equals(_scanner.Status, Program)) Program = _scanner.Status;
-        Connection.Write(text);
     }
 
     private void OnExited(int exitCode) => _dispatcher.BeginInvoke(() =>

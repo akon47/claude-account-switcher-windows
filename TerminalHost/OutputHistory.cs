@@ -15,7 +15,9 @@ namespace ClaudeAccountSwitcher.TerminalHost;
 internal sealed class OutputHistory(int capacity)
 {
     /// <summary>앱이 붙을 때 다시 켜 줄 모드(DECSET). 대체 화면과 커서는 따로 다룬다.</summary>
-    private static readonly int[] RestoredModes = [1, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 2004, 2026];
+    // 9001 = 키를 win32 방식으로 보내기: 프로그램이 아니라 가상 콘솔이 시작할 때 터미널에 요청한다. 빠지면 다시 붙은 터미널이
+    // Esc 를 날것으로 보내 claude 가 받지 못한다.
+    private static readonly int[] RestoredModes = [9001, 1, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 2004, 2026];
 
     private const int MaxSequenceLength = 1024;
 

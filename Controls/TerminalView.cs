@@ -216,6 +216,7 @@ public sealed class TerminalView : Border
         _linkTimer?.Stop();
         if (_waitingForHost) LayoutUpdated -= OnLayoutUpdated;
 
+        _session.Connection.Suspend(); // 출력은 다른 스레드에서 온다 — 컨트롤을 놓기 전에 멈춘다
         if (_terminal is not null && _connected) _terminal.Connection = null;
         if (_host is not null) _host.MessageHook -= OnTerminalMessage;
         _inputMethod.Release();

@@ -95,6 +95,33 @@ public class TerminalHostTests : IDisposable
     }
 
     [Fact]
+    public async Task Returning_to_a_full_screen_program_restores_the_keyboard_mode_the_console_asked_for()
+    {
+        // 가상 콘솔은 시작할 때 터미널에 "키를 win32 방식으로 보내라"(?9001h)고 한다. 전체 화면 프로그램(claude)에 다시 붙을 때는
+        // 지난 출력을 다시 흘리지 않으므로 그 모드를 따로 되살려야 한다 — 빠지면 Esc 가 날것으로 나가 프로그램이 받지 못한다.
+        const string Win32Input = "\u001b[?9001h", AlternateScreen = "\u001b[?1049h";
+        var first = HostedTerminal.Start(HostPath, Spec("cmd.exe /D /Q"), Collect, code => _exited.TrySetResult(code));
+        first.Write("powershell -NoProfile -Command \"[Console]::Write([char]27 + '[?1049h' + 'in-' + 'alt')\"\r"u8);
+        await WaitForAsync("in-alt");
+        bool asked;
+        lock (_output) asked = _output.ToString().Contains(Win32Input, StringComparison.Ordinal);
+
+        first.Detach();
+        await Task.Delay(300);
+
+        StringBuilder second = new();
+        var again = HostedTerminal.Attach(HostProtocol.PipeName(_id), data => { lock (second) second.Append(Encoding.UTF8.GetString(data.Span)); }, _ => { });
+        Assert.NotNull(again);
+        await WaitForAsync(AlternateScreen, second);
+        await Task.Delay(300);
+        string replay;
+        lock (second) replay = second.ToString();
+        Assert.DoesNotContain("in-alt", replay); // 전체 화면이면 지난 출력을 다시 흘리지 않는다(프로그램이 새로 그린다)
+        if (asked) Assert.Contains(Win32Input, replay); // 이 Windows 의 가상 콘솔이 요청했다면 반드시 되살린다
+        again!.Close();
+    }
+
+    [Fact]
     public async Task Closing_the_tab_ends_the_program_and_the_host()
     {
         var terminal = HostedTerminal.Start(HostPath, Spec("cmd.exe /D /Q"), Collect, code => _exited.TrySetResult(code));
