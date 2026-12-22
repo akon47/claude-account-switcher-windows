@@ -233,7 +233,7 @@
   "SessColProject": "Dự án",
   "SessColWhen": "Dùng lần cuối",
   "SessColPreview": "Xem trước",
-  "SessSearchHint": "Tìm theo tên, dự án, nội dung",
+  "SessSearchHint": "Tìm theo tên, dự án hoặc nội dung",
   "SessLoading": "Đang tải các cuộc trò chuyện…",
   "SessEmpty": "Chưa có cuộc trò chuyện nào. Mở cửa sổ mới với tài khoản này và trò chuyện — chúng sẽ hiện ở đây.",
   "SessNoMatch": "Không có kết quả phù hợp.",
@@ -454,5 +454,15 @@
   "TermNotifyLimit": "Tài khoản này đã hết hạn mức. Nhấp để tiếp tục bằng tài khoản khác.",
   "SetCopyDiagnostics": "Sao chép thông tin chẩn đoán",
   "SetCopyDiagnosticsTip": "Sao chép thông tin để dán vào báo cáo lỗi (phiên bản, môi trường, cài đặt). Không có email, khóa hay tên thư mục.",
-  "SetCopied": "Đã sao chép"
+  "SetCopied": "Đã sao chép",
+  "TermZoomPane": "Chỉ hiện ngăn này",
+  "TermEqualizePanes": "Chia đều kích thước các ngăn",
+  "TermZoomRestore": "Khôi phục",
+  "TermZoomRestoreTip": "Các ngăn khác đang bị ẩn. Nhấp để trở lại bố cục chia ngăn. (Ctrl+Shift+M)",
+  "TermTabList": "Danh sách tab",
+  "TermNotifyLimitReset": "Hạn mức đã được đặt lại. Bạn có thể tiếp tục công việc.",
+  "SetTermFont": "Phông chữ của tab",
+  "SetTermFontAuto": "Tự động ({0})",
+  "SetTermFontDesc": "Phông chữ của terminal trong cửa sổ trò chuyện. Chữ được vẽ theo lưới nên chỉ liệt kê phông có độ rộng cố định. Đổi cỡ chữ bằng Ctrl + cuộn chuột trong cửa sổ trò chuyện.",
+  "SessSearchingContent": "Đang tìm trong nội dung cuộc trò chuyện…"
 }

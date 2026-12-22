@@ -52,6 +52,9 @@ public sealed class AppData
     /// <summary>대화 창 터미널의 글자 크기(pt). null 이면 기본값. 창에서 Ctrl + 휠 · Ctrl+= · Ctrl+- 로 바꾼다.</summary>
     public short? TerminalFontSize { get; set; }
 
+    /// <summary>대화 창 터미널의 글꼴(null = 자동: 이 PC 에 있는 터미널용 글꼴).</summary>
+    public string? TerminalFontFamily { get; set; }
+
     /// <summary>대화 창의 마지막 위치/크기.</summary>
     public WindowPlacement? TerminalWindowPlacement { get; set; }
 

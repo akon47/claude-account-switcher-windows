@@ -59,12 +59,6 @@ public sealed class TerminalView : Border
     private static readonly Color Background0 = Color.FromRgb(0x18, 0x18, 0x19);
     private static readonly Color Foreground0 = Color.FromRgb(0xCC, 0xCC, 0xCC);
 
-    private static readonly Lazy<string> FontFamilyName = new(() =>
-    {
-        var installed = Fonts.SystemFontFamilies.Select(f => f.Source).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return new[] { "Cascadia Mono", "Cascadia Code", "D2Coding", "Consolas" }.FirstOrDefault(installed.Contains) ?? "Consolas";
-    });
-
     /// <summary>이만큼(픽셀) 안에서 눌렀다 뗐으면 끌기가 아니라 클릭으로 본다.</summary>
     private const int ClickSlop = 3;
 
@@ -168,7 +162,7 @@ public sealed class TerminalView : Border
         }
 
         ApplyTheme(_terminal);
-        _inputMethod.SetFont(FontFamilyName.Value, TerminalAppearance.FontSize);
+        _inputMethod.SetFont(TerminalAppearance.ResolvedFontFamily, TerminalAppearance.FontSize);
         _host = host;
         _inputMethod.Attach(host);
         _host.MessageHook += OnTerminalMessage;
@@ -197,7 +191,7 @@ public sealed class TerminalView : Border
     private void OnAppearanceChanged()
     {
         if (_terminal is not null && _connected) ApplyTheme(_terminal);
-        _inputMethod.SetFont(FontFamilyName.Value, TerminalAppearance.FontSize);
+        _inputMethod.SetFont(TerminalAppearance.ResolvedFontFamily, TerminalAppearance.FontSize);
     }
 
     /// <summary>창에서 쓰는 탭이면 바로 칠 수 있게 포커스를 준다(화면에 놓인 뒤라야 받으므로 한 박자 늦춘다).</summary>
@@ -468,6 +462,6 @@ public sealed class TerminalView : Border
                 Rgb(0x3B, 0x78, 0xFF), Rgb(0xB4, 0x00, 0x9E), Rgb(0x61, 0xD6, 0xD6), Rgb(0xF2, 0xF2, 0xF2),
             ],
         };
-        terminal.SetTheme(theme, FontFamilyName.Value, TerminalAppearance.FontSize, Background0);
+        terminal.SetTheme(theme, TerminalAppearance.ResolvedFontFamily, TerminalAppearance.FontSize, Background0);
     }
 }

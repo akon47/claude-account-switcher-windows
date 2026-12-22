@@ -142,13 +142,26 @@ public sealed class TerminalService : IDisposable
     /// <summary>이 탭의 계정이 한도를 다 썼다(claude 가 알려 준 값으로 안다). 한도가 풀릴 때까지 탭마다 한 번만 알린다.</summary>
     public event Action<TerminalSession>? LimitReached;
 
-    private readonly HashSet<string> _limitNotified = [];
+    /// <summary>다 썼던 한도가 풀렸다(초기화 시각이 지났다) — 멈춰 있던 일을 이어서 할 수 있다.</summary>
+    public event Action<TerminalSession>? LimitReset;
+
+    // 한도를 다 쓴 탭 → 그 한도가 풀리는 시각(모르면 null). claude 는 일이 있을 때만 상태를 알려 주므로, 풀리는 때는 시각으로 안다.
+    private readonly Dictionary<string, DateTimeOffset?> _limitNotified = [];
 
     private void CheckLimit(TerminalSession session, TerminalStatus status)
     {
-        bool exhausted = status.Session is { RemainingPercent: <= 0 } || status.Weekly is { RemainingPercent: <= 0 };
-        if (!exhausted) _limitNotified.Remove(session.Id);
-        else if (session.Kind == TerminalKind.Chat && _limitNotified.Add(session.Id)) LimitReached?.Invoke(session);
+        // 주간 한도를 다 썼으면 5시간 한도가 풀려도 쓸 수 없다 — 주간이 풀리는 때를 기다린다.
+        UsageWindow? exhausted = status.Weekly is { RemainingPercent: <= 0 } weekly ? weekly
+            : status.Session is { RemainingPercent: <= 0 } window ? window : null;
+        if (exhausted is null) _limitNotified.Remove(session.Id);
+        else if (session.Kind == TerminalKind.Chat && _limitNotified.TryAdd(session.Id, exhausted.ResetsAt)) LimitReached?.Invoke(session);
+    }
+
+    private void CheckLimitReset(TerminalSession session, DateTimeOffset now)
+    {
+        if (!_limitNotified.TryGetValue(session.Id, out var resetsAt) || resetsAt is not { } at || now < at) return;
+        _limitNotified.Remove(session.Id);
+        LimitReset?.Invoke(session);
     }
 
     private void Track(TerminalSession session)
@@ -215,6 +228,7 @@ public sealed class TerminalService : IDisposable
             {
                 ReadStatus(session);
                 ReadEvents(session);
+                CheckLimitReset(session, now);
             }
             session.Tick(now);
         }

@@ -454,5 +454,15 @@
   "TermNotifyLimit": "Esta cuenta ha alcanzado su límite. Haz clic para continuar con otra cuenta.",
   "SetCopyDiagnostics": "Copiar diagnóstico",
   "SetCopyDiagnosticsTip": "Copia los datos para pegar en un informe de error (versión, entorno, ajustes). No incluye correos, claves ni nombres de carpetas.",
-  "SetCopied": "Copiado"
+  "SetCopied": "Copiado",
+  "TermZoomPane": "Mostrar solo este panel",
+  "TermEqualizePanes": "Igualar el tamaño de los paneles",
+  "TermZoomRestore": "Restaurar",
+  "TermZoomRestoreTip": "Los demás paneles están ocultos. Haz clic para volver a la vista dividida. (Ctrl+Shift+M)",
+  "TermTabList": "Lista de pestañas",
+  "TermNotifyLimitReset": "El límite se ha restablecido. Puedes seguir trabajando.",
+  "SetTermFont": "Fuente de las pestañas",
+  "SetTermFontAuto": "Automática ({0})",
+  "SetTermFontDesc": "La fuente del terminal de la ventana de chat. El texto se dibuja en una cuadrícula, así que solo aparecen fuentes de ancho fijo. Cambia el tamaño con Ctrl + rueda en la ventana de chat.",
+  "SessSearchingContent": "Buscando dentro de las conversaciones…"
 }

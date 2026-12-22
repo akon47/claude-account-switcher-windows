@@ -209,8 +209,8 @@
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock
-                                            Text="{Binding Preview}"
-                                            ToolTip="{Binding Preview}"
+                                            Text="{Binding PreviewText}"
+                                            ToolTip="{Binding PreviewText}"
                                             TextTrimming="CharacterEllipsis"
                                             Foreground="{DynamicResource SageMistBrush}"
                                             />

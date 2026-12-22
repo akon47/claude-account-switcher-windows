@@ -68,7 +68,66 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
     public string ExportAllText => L.Tr("SessExportAll", Sessions.Count);
 
     /// <summary>목록이 비었을 때의 안내(검색 결과 없음 / 대화 없음).</summary>
-    public string EmptyText => _all.Count > 0 ? L["SessNoMatch"] : IsFileSource ? L["SessImportEmpty"] : L["SessEmpty"];
+    public string EmptyText => IsSearchingContent ? L["SessSearchingContent"]
+        : _all.Count > 0 ? L["SessNoMatch"] : IsFileSource ? L["SessImportEmpty"] : L["SessEmpty"];
+
+    /// <summary>이름·미리보기에 없는 낱말을 대화 내용에서 찾는 중인지(백그라운드 — 찾는 대로 목록에 더해진다).</summary>
+    [NotifyPropertyChangedFor(nameof(EmptyText))]
+    [ObservableProperty] private bool _isSearchingContent;
+
+    private CancellationTokenSource? _contentSearch;
+
+    /// <summary>내용 검색을 시작하기 전에 기다리는 시간(글자를 치는 동안에는 파일을 읽지 않는다).</summary>
+    private static readonly TimeSpan ContentSearchDelay = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>
+    /// 이름·프로젝트·미리보기로 걸러지지 않은 대화를 파일에서 찾는다: 빠진 낱말이 모두 대화의 글에 있으면 목록에 더한다(순서는 원래
+    /// 목록 그대로, 미리보기 칸에는 찾은 자리의 글). 검색어가 바뀌면 그만둔다.
+    /// </summary>
+    private async Task SearchContentAsync(string[] words)
+    {
+        _contentSearch?.Cancel();
+        if (words.Length == 0 || words.All(w => w.Length < 2))
+        {
+            IsSearchingContent = false;
+            return;
+        }
+
+        CancellationTokenSource search = _contentSearch = new();
+        HashSet<SessionItemViewModel> shown = [.. Sessions];
+        var candidates = _all.Where(item => !shown.Contains(item)).ToList();
+        IsSearchingContent = candidates.Count > 0;
+        try
+        {
+            await Task.Delay(ContentSearchDelay, search.Token);
+            foreach (var item in candidates)
+            {
+                string[] missing = words.Where(w => !item.Matches(w)).ToArray();
+                string? snippet = await Task.Run(() => SessionSearch.FindSnippet(item.Entry.FilePath, missing, search.Token), search.Token);
+                if (search.IsCancellationRequested) return;
+                if (snippet is null) continue;
+
+                item.Snippet = snippet;
+                shown.Add(item);
+                // 원래 목록의 순서(최근 대화가 위)를 지킨다.
+                int at = 0, position = _all.IndexOf(item);
+                while (at < Sessions.Count && _all.IndexOf(Sessions[at]) < position) at++;
+                Sessions.Insert(at, item);
+                SelectedSession ??= item;
+                OnPropertyChanged(nameof(IsEmpty));
+                OnPropertyChanged(nameof(ExportAllText));
+                ExportAllCommand.NotifyCanExecuteChanged();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 검색어가 바뀌었다
+        }
+        finally
+        {
+            if (ReferenceEquals(_contentSearch, search)) IsSearchingContent = false;
+        }
+    }
 
     /// <summary>목록에서 다중 선택된 항목(내보내기 대상). ListView 의 SelectedItems 를 첨부 동작이 밀어넣는다.</summary>
     public ObservableCollection<object> SelectedSessions { get; } = [];
@@ -187,8 +246,10 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
         Sessions.Clear();
         foreach (var item in _all)
         {
+            item.Snippet = null;
             if (words.Length == 0 || words.All(w => item.Matches(w))) Sessions.Add(item);
         }
+        _ = SearchContentAsync(words);
         SelectedSession = Sessions.FirstOrDefault();
         ExportSelectedCommand.NotifyCanExecuteChanged();
         ExportAllCommand.NotifyCanExecuteChanged();

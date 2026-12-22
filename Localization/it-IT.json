@@ -233,7 +233,7 @@
   "SessColProject": "Progetto",
   "SessColWhen": "Ultimo utilizzo",
   "SessColPreview": "Anteprima",
-  "SessSearchHint": "Cerca per nome, progetto, contenuto",
+  "SessSearchHint": "Cerca nome, progetto o contenuto",
   "SessLoading": "Caricamento conversazioni…",
   "SessEmpty": "Ancora nessuna conversazione. Apri una nuova finestra con questo account e chatta: le conversazioni compariranno qui.",
   "SessNoMatch": "Nessun risultato per la ricerca.",
@@ -454,5 +454,15 @@
   "TermNotifyLimit": "Questo account ha raggiunto il limite. Fai clic per continuare con un altro account.",
   "SetCopyDiagnostics": "Copia diagnostica",
   "SetCopyDiagnosticsTip": "Copia i dati da incollare in una segnalazione (versione, ambiente, impostazioni). Non include email, chiavi o nomi di cartelle.",
-  "SetCopied": "Copiato"
+  "SetCopied": "Copiato",
+  "TermZoomPane": "Mostra solo questo riquadro",
+  "TermEqualizePanes": "Rendi i riquadri della stessa dimensione",
+  "TermZoomRestore": "Ripristina",
+  "TermZoomRestoreTip": "Gli altri riquadri sono nascosti. Fai clic per tornare alla disposizione divisa. (Ctrl+Shift+M)",
+  "TermTabList": "Elenco schede",
+  "TermNotifyLimitReset": "Il limite è stato reimpostato. Puoi riprendere il lavoro.",
+  "SetTermFont": "Carattere delle schede",
+  "SetTermFontAuto": "Automatico ({0})",
+  "SetTermFontDesc": "Il carattere del terminale nella finestra di chat. Il testo è disegnato su una griglia, quindi sono elencati solo i caratteri a larghezza fissa. Cambia la dimensione con Ctrl + rotellina nella finestra di chat.",
+  "SessSearchingContent": "Ricerca nelle conversazioni…"
 }

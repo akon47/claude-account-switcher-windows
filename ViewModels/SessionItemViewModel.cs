@@ -24,6 +24,12 @@ public sealed class SessionItemViewModel
 
     public string Preview => Entry.Preview ?? "";
 
+    /// <summary>검색어가 이름·미리보기가 아니라 대화 내용에서 찾아졌을 때, 그 자리의 앞뒤 글. 아니면 null.</summary>
+    public string? Snippet { get; set; }
+
+    /// <summary>목록의 미리보기 칸: 내용에서 찾았으면 그 자리의 글, 아니면 대화의 미리보기.</summary>
+    public string PreviewText => Snippet ?? Preview;
+
     public string ProfileName => Entry.ProfileName;
 
     /// <summary>상대 시각(방금/N분 전/N시간 전/N일 전) — 최근 대화 파악용.</summary>

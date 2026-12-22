@@ -233,7 +233,7 @@
   "SessColProject": "Projeto",
   "SessColWhen": "Último uso",
   "SessColPreview": "Prévia",
-  "SessSearchHint": "Pesquisar nome, projeto, conteúdo",
+  "SessSearchHint": "Buscar por nome, projeto ou conteúdo",
   "SessLoading": "Carregando conversas…",
   "SessEmpty": "Ainda não há conversas. Abra uma nova janela com esta conta e converse — elas aparecem aqui.",
   "SessNoMatch": "Nada corresponde à sua pesquisa.",
@@ -454,5 +454,15 @@
   "TermNotifyLimit": "Esta conta atingiu o limite. Clique para continuar com outra conta.",
   "SetCopyDiagnostics": "Copiar diagnóstico",
   "SetCopyDiagnosticsTip": "Copia os dados para colar em um relato de problema (versão, ambiente, configurações). Não inclui e-mails, chaves nem nomes de pastas.",
-  "SetCopied": "Copiado"
+  "SetCopied": "Copiado",
+  "TermZoomPane": "Mostrar só este painel",
+  "TermEqualizePanes": "Deixar os painéis do mesmo tamanho",
+  "TermZoomRestore": "Restaurar",
+  "TermZoomRestoreTip": "Os outros painéis estão ocultos. Clique para voltar ao layout dividido. (Ctrl+Shift+M)",
+  "TermTabList": "Lista de abas",
+  "TermNotifyLimitReset": "O limite foi redefinido. Você pode continuar o trabalho.",
+  "SetTermFont": "Fonte das abas",
+  "SetTermFontAuto": "Automática ({0})",
+  "SetTermFontDesc": "A fonte do terminal na janela de conversa. O texto é desenhado em uma grade, então só aparecem fontes de largura fixa. Mude o tamanho com Ctrl + roda do mouse na janela de conversa.",
+  "SessSearchingContent": "Procurando dentro das conversas…"
 }

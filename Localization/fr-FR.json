@@ -233,7 +233,7 @@
   "SessColProject": "Projet",
   "SessColWhen": "Dernière utilisation",
   "SessColPreview": "Aperçu",
-  "SessSearchHint": "Rechercher un nom, un projet, un contenu",
+  "SessSearchHint": "Rechercher un nom, un projet ou un contenu",
   "SessLoading": "Chargement des conversations…",
   "SessEmpty": "Aucune conversation pour l'instant. Ouvrez une nouvelle fenêtre avec ce compte et discutez : vos conversations apparaîtront ici.",
   "SessNoMatch": "Aucun résultat pour votre recherche.",
@@ -454,5 +454,15 @@
   "TermNotifyLimit": "Ce compte a atteint sa limite. Cliquez pour continuer avec un autre compte.",
   "SetCopyDiagnostics": "Copier le diagnostic",
   "SetCopyDiagnosticsTip": "Copie les informations à coller dans un rapport de bug (version, environnement, réglages). Aucune adresse e-mail, clé ou nom de dossier n'est inclus.",
-  "SetCopied": "Copié"
+  "SetCopied": "Copié",
+  "TermZoomPane": "Afficher uniquement ce volet",
+  "TermEqualizePanes": "Égaliser la taille des volets",
+  "TermZoomRestore": "Restaurer",
+  "TermZoomRestoreTip": "Les autres volets sont masqués. Cliquez pour revenir à la disposition partagée. (Ctrl+Shift+M)",
+  "TermTabList": "Liste des onglets",
+  "TermNotifyLimitReset": "La limite a été réinitialisée. Vous pouvez reprendre votre travail.",
+  "SetTermFont": "Police des onglets",
+  "SetTermFontAuto": "Automatique ({0})",
+  "SetTermFontDesc": "La police du terminal de la fenêtre de discussion. Le texte est dessiné sur une grille : seules les polices à chasse fixe sont proposées. Modifiez la taille avec Ctrl + molette dans la fenêtre de discussion.",
+  "SessSearchingContent": "Recherche dans les conversations…"
 }

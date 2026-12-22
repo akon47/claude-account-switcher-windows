@@ -75,6 +75,27 @@
             b:MenuBehaviors.OpenedCommand="{Binding LoadContinueMenuCommand}"
             />
 
+        <!-- 탭 목록(탭이 넘칠 때): 보이는 탭은 강조색 -->
+        <ContextMenu
+            x:Key="TabListMenu"
+            x:Shared="False"
+            ItemsSource="{Binding TabListMenu}"
+            b:MenuBehaviors.OpenedCommand="{Binding LoadTabListMenuCommand}"
+            >
+            <ContextMenu.Resources>
+                <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                    <Setter Property="Header" Value="{Binding Header}" />
+                    <Setter Property="ToolTip" Value="{Binding Tip}" />
+                    <Setter Property="Command" Value="{Binding Command}" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsAccent}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource AzureMistBrush}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ContextMenu.Resources>
+        </ContextMenu>
+
         <!-- [+] 메뉴와 그 하위 메뉴(계정 ▸ 최근 폴더)가 같은 모양을 쓴다. DataContext 는 TerminalMenuEntry. -->
         <ContextMenu
             x:Key="NewTabMenu"
@@ -248,6 +269,16 @@
                             Command="{Binding PlacementTarget.Tag.DetachCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                             CommandParameter="{Binding}"
                             />
+                        <MenuItem
+                            Header="{loc:Loc TermZoomPane}"
+                            InputGestureText="Ctrl+Shift+M"
+                            Command="{Binding PlacementTarget.Tag.ToggleZoomCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            CommandParameter="{Binding}"
+                            />
+                        <MenuItem
+                            Header="{loc:Loc TermEqualizePanes}"
+                            Command="{Binding PlacementTarget.Tag.EqualizePanesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            />
                         <Separator />
                         <!-- 한도를 다 썼을 때: 이 대화를 다른 계정으로 넘겨 같은 칸에서 이어한다 -->
                         <MenuItem
@@ -412,11 +443,12 @@
                             <ItemsControl
                                 ItemsSource="{Binding Tabs}"
                                 ItemTemplate="{StaticResource TabTemplate}"
+                                ClipToBounds="True"
                                 Focusable="False"
                                 >
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
-                                        <ctrl:ShrinkingTabPanel />
+                                        <ctrl:ShrinkingTabPanel SelectedItem="{Binding Selected}" />
                                     </ItemsPanelTemplate>
                                 </ItemsControl.ItemsPanel>
                             </ItemsControl>
@@ -442,6 +474,38 @@
                                     UseLayoutRounding="True"
                                     />
                             </Button>
+                            <!-- 탭 목록: 탭이 가장 작은 폭으로도 다 안 들어갈 때만 나온다(넘친 탭을 고르는 곳) -->
+                            <Button
+                                Width="25"
+                                Height="25"
+                                Margin="1 1 0 0"
+                                Style="{DynamicResource IconButtonStyle}"
+                                ToolTip="{loc:Loc TermTabList}"
+                                ContextMenu="{StaticResource TabListMenu}"
+                                ctrl:TabStripPanel.OverflowOnly="True"
+                                b:MenuBehaviors.IsDropDown="True"
+                                >
+                                <Path
+                                    Width="9"
+                                    Height="5"
+                                    Data="M0,0 L4.5,4.5 L9,0"
+                                    Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                    StrokeThickness="1.2"
+                                    />
+                            </Button>
+                            <!-- 이 칸만 크게 보는 중: 다른 칸이 가려져 있음을 알리고 되돌리는 곳 -->
+                            <Button
+                                Height="23"
+                                Margin="6 1 0 0"
+                                Padding="8 0"
+                                Content="{loc:Loc TermZoomRestore}"
+                                FontSize="12"
+                                Foreground="{DynamicResource AzureMistBrush}"
+                                Style="{DynamicResource SubtleButtonStyle}"
+                                ToolTip="{loc:Loc TermZoomRestoreTip}"
+                                Command="{Binding Window.ToggleZoomCommand}"
+                                Visibility="{Binding IsZoomed, Converter={StaticResource BoolToVisibility}}"
+                                />
                     </ctrl:TabStripPanel>
                 </Border>
 
@@ -508,6 +572,7 @@
         <KeyBinding Key="W" Modifiers="Ctrl+Shift" Command="{Binding CloseCommand}" />
         <KeyBinding Key="Z" Modifiers="Ctrl+Shift" Command="{Binding ReopenClosedCommand}" />
         <KeyBinding Key="F2" Command="{Binding RenameCommand}" />
+        <KeyBinding Key="M" Modifiers="Ctrl+Shift" Command="{Binding ToggleZoomCommand}" />
         <KeyBinding Key="D" Modifiers="Ctrl+Shift" Command="{Binding SplitRightCommand}" />
         <KeyBinding Key="D" Modifiers="Alt+Shift" Command="{Binding SplitDownCommand}" />
         <KeyBinding Key="F6" Command="{Binding NextPaneCommand}" />
@@ -524,7 +589,7 @@
         </Grid.RowDefinitions>
 
         <!-- 칸의 나무: 탭 묶음 하나이거나, 좌우·상하로 나눈 칸들 -->
-        <ContentControl Grid.Row="0" Content="{Binding Root}" Focusable="False" />
+        <ContentControl Grid.Row="0" Content="{Binding View}" Focusable="False" />
 
         <!-- 상태 막대: 왼쪽 = 누구로 어디서(플랜 · 계정 · 폴더), 오른쪽 = 지금 상태(모델 · 컨텍스트 · 남은 한도) -->
         <Border

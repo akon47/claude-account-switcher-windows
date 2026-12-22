@@ -233,7 +233,7 @@
   "SessColProject": "プロジェクト",
   "SessColWhen": "最終使用",
   "SessColPreview": "プレビュー",
-  "SessSearchHint": "名前・プロジェクト・内容を検索",
+  "SessSearchHint": "名前・プロジェクト・会話の内容を検索",
   "SessLoading": "会話を読み込み中…",
   "SessEmpty": "まだ会話がありません。このアカウントで新しいウィンドウを開いて会話すると、ここに表示されます。",
   "SessNoMatch": "検索に一致する会話はありません。",
@@ -454,5 +454,15 @@
   "TermNotifyLimit": "このアカウントは上限に達しました。クリックすると別のアカウントで続けられます。",
   "SetCopyDiagnostics": "診断情報をコピー",
   "SetCopyDiagnosticsTip": "不具合の報告に貼り付ける情報（バージョン・環境・設定）をコピーします。メールアドレス・キー・フォルダー名は含まれません。",
-  "SetCopied": "コピーしました"
+  "SetCopied": "コピーしました",
+  "TermZoomPane": "このペインだけを表示",
+  "TermEqualizePanes": "ペインを同じ大きさにそろえる",
+  "TermZoomRestore": "元に戻す",
+  "TermZoomRestoreTip": "ほかのペインは隠れています。クリックすると分割した配置に戻ります。(Ctrl+Shift+M)",
+  "TermTabList": "タブ一覧",
+  "TermNotifyLimitReset": "上限がリセットされました。作業を続けられます。",
+  "SetTermFont": "タブのフォント",
+  "SetTermFontAuto": "自動 ({0})",
+  "SetTermFontDesc": "チャットウィンドウのターミナルのフォントです。文字をマス目に合わせて描くため、等幅フォントだけを選べます。大きさはチャットウィンドウで Ctrl + ホイールで変えます。",
+  "SessSearchingContent": "会話の内容を検索しています…"
 }

@@ -95,9 +95,14 @@ public partial class App : Application
         _terminals.Changed += RebuildMenu;
         _terminals.AttentionRequested += OnTerminalAttention;
         _terminals.LimitReached += OnTerminalLimitReached;
+        _terminals.LimitReset += session =>
+        {
+            if (_store.Data.TerminalNotifications) Notify($"{session.Profile.Name} · {session.TabDetail}", L["TermNotifyLimitReset"], () => OpenTab(session));
+        };
         // 탭으로 열지 못하면(가상 콘솔·터미널 컨트롤이 이 PC 에서 안 될 때) 예전처럼 새 창으로 연다.
         _terminals.StartFailed += (session, _) => _services.GetRequiredService<LaunchService>().FallBackToWindow(session);
         TerminalAppearance.FontSize = _store.Data.TerminalFontSize ?? TerminalAppearance.DefaultFontSize;
+        TerminalAppearance.FontFamily = _store.Data.TerminalFontFamily;
         _terminals.KeepAwakeWhileWorking = _store.Data.KeepAwakeWhileWorking;
         TerminalAppearance.Changed += () =>
         {
@@ -878,7 +883,7 @@ public partial class App : Application
         Window window = page switch
         {
             "settings" => new SettingsWindow { DataContext = _services.GetRequiredService<SettingsViewModel>() },
-            "sessions" => new SessionBrowserWindow { DataContext = _services.GetRequiredService<SessionBrowserViewModel>() },
+            "sessions" => new SessionBrowserWindow { DataContext = SampleSessionBrowser(Option("--search")) },
             "keepalive" => new KeepAliveDialog { DataContext = SampleKeepAlive() },
             "skip" => new SkipPermissionsDialog { DataContext = new SkipPermissionsDialogViewModel { ProfileName = _store.Data.Profiles.FirstOrDefault()?.Name ?? "Claude" } },
             "confirm" => new MessageDialog
@@ -932,12 +937,21 @@ public partial class App : Application
     }
 
     /// <summary>대화 창에 탭 하나를 연다(화면 확인용): 계정의 claude, 또는 <paramref name="run"/> 명령.</summary>
+    // --search <글>: 대화 기록 창을 그 검색어로 연다(이름·미리보기에 없으면 대화 내용에서 찾는 것까지 본다).
+    private SessionBrowserViewModel SampleSessionBrowser(string? search)
+    {
+        var vm = _services.GetRequiredService<SessionBrowserViewModel>();
+        if (search is not null) vm.SearchText = search;
+        return vm;
+    }
+
     private Window OpenSampleTerminal(string? run, string? dir, int row, int tabs, string? split)
     {
         _store.RefreshAll(); // 이메일·플랜을 파일에서 읽어 온다(평소에는 트레이 메뉴를 만들 때 한다)
         string cwd = dir is not null && Directory.Exists(dir) ? dir : AppPaths.UserHome;
         _workspace = _services.GetRequiredService<TerminalWorkspace>();
         _terminals.KeepAwakeWhileWorking = _store.Data.KeepAwakeWhileWorking; // 평소 시작과 같게(<png>.state.txt 의 awake)
+        TerminalAppearance.FontFamily = _store.Data.TerminalFontFamily;
         TerminalWindow window = new(_workspace.Main);
 
         // --tabs n: 다음 계정들로 탭을 더 연다. --split right|down|grid 는 그 탭들을 칸으로 나눠 놓는다(배치 확인용).
@@ -954,6 +968,9 @@ public partial class App : Application
         }
 
         var main = _workspace.Main;
+        // "grid+zoom" · "grid+equal": 나눈 뒤 마지막 탭의 칸만 크게 보기 / 칸 크기 같게 맞추기.
+        string? after = split?.Split('+').ElementAtOrDefault(1);
+        split = split?.Split('+')[0];
         switch (split)
         {
             case "right" when opened.Count > 1:
@@ -979,7 +996,9 @@ public partial class App : Application
                 _workspace.Split(opened[2], _workspace.Find(opened[1])!, SplitSide.Bottom);
                 break;
         }
-        if (_workspace.Find(opened[0]) is { } first)
+        if (after == "zoom") main.ToggleZoomCommand.Execute(opened[^1]);
+        else if (after == "equal") main.EqualizePanesCommand.Execute(null);
+        if (after is null && _workspace.Find(opened[0]) is { } first)
         {
             first.Selected = opened[0];
             _workspace.Activate(first);

@@ -63,6 +63,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _dialogs = dialogs;
         Cli = cli;
         _selectedShell = Shells.FirstOrDefault(o => o.Kind == _store.Data.Shell) ?? Shells[0];
+        _ = LoadTerminalFontsAsync();
         cli.Refresh();
 
         Languages = LocalizationManager.Available.Select(a => new LanguageOption(a.Culture, a.Display)).ToArray();
@@ -161,6 +162,36 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     /// <summary>앱 안 탭에서 Claude 가 일을 마치거나 확인을 기다릴 때 알릴지.</summary>
+    /// <summary>터미널 글꼴 선택지(Name 이 null 이면 자동).</summary>
+    public sealed record FontOption(string? Name, string Display);
+
+    /// <summary>자동 + 이 PC 의 고정폭 글꼴들. 글꼴을 훑는 데 시간이 걸려 창이 뜬 뒤 백그라운드에서 채운다.</summary>
+    [ObservableProperty] private FontOption[] _terminalFonts = [];
+
+    [ObservableProperty] private FontOption? _selectedTerminalFont;
+
+    private bool _loadingFonts;
+
+    private async Task LoadTerminalFontsAsync()
+    {
+        FontOption auto = new(null, L.Tr("SetTermFontAuto", Services.Terminal.TerminalAppearance.DefaultFontFamily));
+        _loadingFonts = true;
+        TerminalFonts = [auto];
+        SelectedTerminalFont = auto;
+        var names = await Task.Run(Services.Terminal.TerminalAppearance.MonospaceFonts);
+        TerminalFonts = [auto, .. names.Select(name => new FontOption(name, name))];
+        SelectedTerminalFont = TerminalFonts.FirstOrDefault(f => string.Equals(f.Name, _store.Data.TerminalFontFamily, StringComparison.OrdinalIgnoreCase)) ?? auto;
+        _loadingFonts = false;
+    }
+
+    partial void OnSelectedTerminalFontChanged(FontOption? value)
+    {
+        if (_loadingFonts || value is null) return;
+        _store.Data.TerminalFontFamily = value.Name;
+        _store.Save();
+        Services.Terminal.TerminalAppearance.FontFamily = value.Name; // 열려 있는 탭이 바로 따라온다
+    }
+
     public bool KeepAwakeWhileWorking
     {
         get => _store.Data.KeepAwakeWhileWorking;

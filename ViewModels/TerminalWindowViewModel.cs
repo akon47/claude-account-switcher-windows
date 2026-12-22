@@ -70,6 +70,53 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     [ObservableProperty]
     private PaneNode _root;
 
+    /// <summary>
+    /// 크게 보는 칸. 있으면 창에 이 칸만 보인다 — 다른 칸의 대화는 그대로 돌고, 배치도 그대로다(다시 누르면 돌아온다).
+    /// 다른 칸을 쓰게 되거나(새 탭이 다른 칸에 열림 · 칸 옮기기) 칸이 하나만 남으면 저절로 풀린다.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(View))]
+    private PaneGroup? _zoomed;
+
+    /// <summary>창에 그릴 것: 크게 보는 칸이 있으면 그 칸, 아니면 칸의 나무 전체.</summary>
+    public PaneNode View => Zoomed ?? Root;
+
+    partial void OnZoomedChanged(PaneGroup? oldValue, PaneGroup? newValue)
+    {
+        if (oldValue is not null) oldValue.IsZoomed = false;
+        if (newValue is not null) newValue.IsZoomed = true;
+    }
+
+    partial void OnRootChanged(PaneNode value)
+    {
+        if (Zoomed is { } zoomed && (value is not PaneSplit || !value.Groups.Contains(zoomed))) Zoomed = null;
+        OnPropertyChanged(nameof(View));
+    }
+
+    /// <summary>이 탭의 칸(없으면 쓰는 칸)만 크게 보거나, 크게 보는 중이면 원래 배치로 돌아간다.</summary>
+    [RelayCommand]
+    private void ToggleZoom(TerminalSession? session)
+    {
+        if (Zoomed is not null)
+        {
+            Zoomed = null;
+            return;
+        }
+        if (Root is not PaneSplit) return; // 칸이 하나뿐이다
+        var group = session is not null ? Workspace.Find(session) : ActiveGroup;
+        if (group is null || !ReferenceEquals(group.Window, this)) return;
+        Workspace.Activate(group);
+        Zoomed = group;
+    }
+
+    /// <summary>칸들의 크기를 같게 맞춘다.</summary>
+    [RelayCommand]
+    private void EqualizePanes()
+    {
+        Workspace.Equalize(Root);
+        Workspace.NotifyLayoutChanged();
+    }
+
     /// <summary>지금 쓰는 칸. 새 탭이 여기에 열리고, 상태 막대는 이 칸에서 보이는 탭을 따른다.</summary>
     [ObservableProperty]
     private PaneGroup _activeGroup;
@@ -109,6 +156,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         }
         newValue.IsActive = true;
         newValue.PropertyChanged += OnActiveGroupPropertyChanged;
+        if (Zoomed is not null && !ReferenceEquals(Zoomed, newValue)) Zoomed = null; // 다른 칸을 쓰게 됐다 — 그 칸이 보여야 한다
         OnSelectedChanged();
     }
 

@@ -196,6 +196,32 @@ public class SwitchingTests
     }
 
     [Fact]
+    public void History_search_finds_words_in_what_was_said_but_not_in_tool_output()
+    {
+        using var h = new FakeHome();
+        string file = Path.Combine(h.Root, "chat.jsonl");
+        File.WriteAllLines(file,
+        [
+            """{"type":"user","message":{"role":"user","content":"결제 모듈에서 NullReferenceException 이 나요.\n어제부터 그래요"},"cwd":"C:/work"}""",
+            """{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"PaymentService 의 초기화 순서를 먼저 볼게요."},{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"Secret.cs"}}]}}""",
+            """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"class Secret { string OnlyInToolOutput; }"}]}}""",
+            """{"type":"user","isMeta":true,"message":{"role":"user","content":"OnlyInMeta"}}""",
+            """{"type":"user","message":{"role":"user","content":"<system-reminder>OnlyInjected</system-reminder>"}}""",
+            """{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"반쯤 적힌 줄""",
+        ]);
+
+        Assert.Contains("NullReferenceException", SessionSearch.FindSnippet(file, ["nullreference"])!); // 대소문자 무시, 찾은 자리의 글
+        Assert.DoesNotContain("\n", SessionSearch.FindSnippet(file, ["결제"])!);                         // 한 줄로
+        Assert.NotNull(SessionSearch.FindSnippet(file, ["결제", "paymentservice"]));                    // 낱말이 서로 다른 글에 있어도 된다
+        Assert.Null(SessionSearch.FindSnippet(file, ["결제", "없는낱말"]));                              // 하나라도 없으면 아니다
+        Assert.Null(SessionSearch.FindSnippet(file, ["OnlyInToolOutput"]));                             // 도구가 읽은 내용
+        Assert.Null(SessionSearch.FindSnippet(file, ["Secret.cs"]));                                    // 도구 호출의 인자
+        Assert.Null(SessionSearch.FindSnippet(file, ["OnlyInMeta"]));
+        Assert.Null(SessionSearch.FindSnippet(file, ["OnlyInjected"]));
+        Assert.Null(SessionSearch.FindSnippet(Path.Combine(h.Root, "none.jsonl"), ["결제"]));
+    }
+
+    [Fact]
     public void Diagnostics_describe_the_setup_without_naming_the_person()
     {
         AppData data = new() { OpenInApp = true, Language = "ko-KR", LastWorkingDir = @"C:\secret-project" };

@@ -180,6 +180,27 @@
                             IsEnabled="{Binding OpenInApp}"
                             />
                         <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetTermNotifyDesc}" />
+                        <Grid Margin="0 12 0 0" IsEnabled="{Binding OpenInApp}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                Text="{loc:Loc SetTermFont}"
+                                VerticalAlignment="Center"
+                                Margin="0 0 12 0"
+                                Foreground="{DynamicResource WhiteBrush}"
+                                />
+                            <ComboBox
+                                Grid.Column="1"
+                                Width="220"
+                                HorizontalAlignment="Left"
+                                ItemsSource="{Binding TerminalFonts}"
+                                DisplayMemberPath="Display"
+                                SelectedItem="{Binding SelectedTerminalFont, Mode=TwoWay}"
+                                />
+                        </Grid>
+                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetTermFontDesc}" />
                         <CheckBox
                             Style="{StaticResource ToggleRow}"
                             Content="{loc:Loc SetKeepAwake}"

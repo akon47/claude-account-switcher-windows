@@ -233,7 +233,7 @@
   "SessColProject": "Projekt",
   "SessColWhen": "Zuletzt verwendet",
   "SessColPreview": "Vorschau",
-  "SessSearchHint": "Name, Projekt, Inhalt durchsuchen",
+  "SessSearchHint": "Name, Projekt oder Gesprächsinhalt suchen",
   "SessLoading": "Unterhaltungen werden geladen…",
   "SessEmpty": "Noch keine Unterhaltungen. Öffnen Sie mit diesem Konto ein neues Fenster und chatten Sie – sie erscheinen dann hier.",
   "SessNoMatch": "Keine Treffer für Ihre Suche.",
@@ -454,5 +454,15 @@
   "TermNotifyLimit": "Dieses Konto hat sein Limit erreicht. Klicke, um mit einem anderen Konto fortzufahren.",
   "SetCopyDiagnostics": "Diagnoseinfos kopieren",
   "SetCopyDiagnosticsTip": "Kopiert Angaben für einen Fehlerbericht (Version, Umgebung, Einstellungen). E-Mail-Adressen, Schlüssel und Ordnernamen sind nicht enthalten.",
-  "SetCopied": "Kopiert"
+  "SetCopied": "Kopiert",
+  "TermZoomPane": "Nur diesen Bereich anzeigen",
+  "TermEqualizePanes": "Bereiche gleich groß machen",
+  "TermZoomRestore": "Wiederherstellen",
+  "TermZoomRestoreTip": "Andere Bereiche sind ausgeblendet. Klicke, um zur geteilten Ansicht zurückzukehren. (Ctrl+Shift+M)",
+  "TermTabList": "Tab-Liste",
+  "TermNotifyLimitReset": "Das Limit wurde zurückgesetzt. Du kannst weiterarbeiten.",
+  "SetTermFont": "Schriftart der Tabs",
+  "SetTermFontAuto": "Automatisch ({0})",
+  "SetTermFontDesc": "Die Schriftart des Terminals im Chatfenster. Text wird in einem Raster gezeichnet, daher werden nur Schriftarten mit fester Breite angeboten. Die Größe änderst du im Chatfenster mit Strg + Mausrad.",
+  "SessSearchingContent": "Suche in den Unterhaltungen…"
 }

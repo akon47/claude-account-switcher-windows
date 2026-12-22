@@ -282,6 +282,24 @@ public class TerminalTests
     }
 
     [Fact]
+    public void Only_fixed_width_fonts_are_offered_and_a_missing_font_falls_back_to_the_default()
+    {
+        var fonts = TerminalAppearance.MonospaceFonts();
+        Assert.Contains("Consolas", fonts);
+        Assert.DoesNotContain("Arial", fonts);
+        Assert.DoesNotContain("Segoe UI", fonts);
+
+        try
+        {
+            TerminalAppearance.FontFamily = "Consolas";
+            Assert.Equal("Consolas", TerminalAppearance.ResolvedFontFamily);
+            TerminalAppearance.FontFamily = "이 PC 에 없는 글꼴";
+            Assert.Equal(TerminalAppearance.DefaultFontFamily, TerminalAppearance.ResolvedFontFamily);
+        }
+        finally { TerminalAppearance.FontFamily = null; }
+    }
+
+    [Fact]
     public void Dropped_files_become_paths_on_one_line_quoted_when_they_hold_spaces()
     {
         Assert.Equal(@"C:\work\a.png ", TerminalSession.FormatPaths([@"C:\work\a.png"]));

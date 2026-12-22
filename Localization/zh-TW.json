@@ -233,7 +233,7 @@
   "SessColProject": "專案",
   "SessColWhen": "最近使用",
   "SessColPreview": "預覽",
-  "SessSearchHint": "搜尋名稱、專案、內容",
+  "SessSearchHint": "搜尋名稱、專案或對話內容",
   "SessLoading": "正在載入對話…",
   "SessEmpty": "還沒有對話。用此帳號開啟新視窗並開始對話後，就會顯示在這裡。",
   "SessNoMatch": "沒有符合搜尋條件的對話。",
@@ -454,5 +454,15 @@
   "TermNotifyLimit": "此帳號的額度已用完。點擊可換另一個帳號繼續。",
   "SetCopyDiagnostics": "複製診斷資訊",
   "SetCopyDiagnosticsTip": "複製回報問題時要貼上的資訊（版本、環境、設定）。不包含電子郵件、金鑰和資料夾名稱。",
-  "SetCopied": "已複製"
+  "SetCopied": "已複製",
+  "TermZoomPane": "只顯示此窗格",
+  "TermEqualizePanes": "讓窗格大小相同",
+  "TermZoomRestore": "還原",
+  "TermZoomRestoreTip": "其他窗格已隱藏。點擊可回到分割配置。(Ctrl+Shift+M)",
+  "TermTabList": "分頁清單",
+  "TermNotifyLimitReset": "額度已重設，可以繼續工作了。",
+  "SetTermFont": "分頁字型",
+  "SetTermFontAuto": "自動（{0}）",
+  "SetTermFontDesc": "對話視窗中終端機的字型。文字依格線繪製，因此只列出等寬字型。在對話視窗中按 Ctrl + 滾輪可調整大小。",
+  "SessSearchingContent": "正在對話內容中尋找…"
 }

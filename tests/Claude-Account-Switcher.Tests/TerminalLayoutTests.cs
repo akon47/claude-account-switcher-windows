@@ -78,6 +78,65 @@ public class TerminalLayoutTests : IDisposable
     }
 
     [Fact]
+    public void Zooming_shows_one_pane_without_changing_the_layout_and_ends_when_another_pane_is_used()
+    {
+        var a = Open();
+        var b = Open();
+        var c = Open();
+        _workspace.Split(b, _workspace.Find(a)!, SplitSide.Right);
+        _workspace.Split(c, _workspace.Find(b)!, SplitSide.Bottom);
+        var root = Main.Root;
+        var right = _workspace.Find(b)!;
+
+        Main.ToggleZoomCommand.Execute(b);
+        Assert.Same(right, Main.View);          // 창에는 그 칸만
+        Assert.True(right.IsZoomed);
+        Assert.Same(root, Main.Root);           // 배치는 그대로
+        Assert.Same(right, Main.ActiveGroup);
+
+        Main.ToggleZoomCommand.Execute(null);   // 다시 누르면 돌아온다
+        Assert.Same(root, Main.View);
+        Assert.False(right.IsZoomed);
+
+        // 다른 칸을 쓰게 되면(새 탭이 다른 칸에 열림 등) 그 칸이 보여야 하므로 풀린다.
+        Main.ToggleZoomCommand.Execute(b);
+        _workspace.Activate(_workspace.Find(a)!);
+        Assert.Same(root, Main.View);
+
+        // 칸이 하나만 남으면 크게 볼 것이 없다.
+        Main.ToggleZoomCommand.Execute(a);
+        _terminals.Close(b);
+        _terminals.Close(c);
+        Assert.Null(Main.Zoomed);
+        Assert.IsType<PaneGroup>(Main.View);
+        Main.ToggleZoomCommand.Execute(a);
+        Assert.Null(Main.Zoomed);
+    }
+
+    [Fact]
+    public void Equalizing_gives_panes_split_the_same_way_the_same_share()
+    {
+        var a = Open();
+        var b = Open();
+        var c = Open();
+        var d = Open();
+        // 왼쪽 | 가운데 | 오른쪽(위·아래)
+        _workspace.Split(b, _workspace.Find(a)!, SplitSide.Right);
+        _workspace.Split(c, _workspace.Find(b)!, SplitSide.Right);
+        _workspace.Split(d, _workspace.Find(c)!, SplitSide.Bottom);
+        var outer = Assert.IsType<PaneSplit>(Main.Root);
+        var inner = Assert.IsType<PaneSplit>(outer.Second);
+        var stacked = Assert.IsType<PaneSplit>(inner.Second);
+        (outer.Ratio, inner.Ratio, stacked.Ratio) = (0.8, 0.2, 0.7);
+
+        Main.EqualizePanesCommand.Execute(null);
+
+        Assert.Equal(1.0 / 3, outer.Ratio, 3);  // 세로로 나눈 세 칸이 1/3 씩
+        Assert.Equal(0.5, inner.Ratio, 3);
+        Assert.Equal(0.5, stacked.Ratio, 3);    // 위·아래는 반반
+    }
+
+    [Fact]
     public void Splitting_moves_a_tab_into_a_new_pane_on_the_chosen_side()
     {
         var a = Open();

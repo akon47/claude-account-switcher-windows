@@ -233,7 +233,7 @@
   "SessColProject": "Proje",
   "SessColWhen": "Son kullanım",
   "SessColPreview": "Önizleme",
-  "SessSearchHint": "Ad, proje, içerik ara",
+  "SessSearchHint": "Ad, proje veya konuşma içeriği ara",
   "SessLoading": "Sohbetler yükleniyor…",
   "SessEmpty": "Henüz sohbet yok. Bu hesapla yeni bir pencere açıp sohbet edin — sohbetler burada görünür.",
   "SessNoMatch": "Aramanızla eşleşen bir şey yok.",
@@ -454,5 +454,15 @@
   "TermNotifyLimit": "Bu hesap sınırına ulaştı. Başka bir hesapla devam etmek için tıklayın.",
   "SetCopyDiagnostics": "Tanılama bilgilerini kopyala",
   "SetCopyDiagnosticsTip": "Sorun bildirirken yapıştırılacak bilgileri (sürüm, ortam, ayarlar) kopyalar. E-posta, anahtar veya klasör adı içermez.",
-  "SetCopied": "Kopyalandı"
+  "SetCopied": "Kopyalandı",
+  "TermZoomPane": "Yalnızca bu bölmeyi göster",
+  "TermEqualizePanes": "Bölmeleri aynı boyuta getir",
+  "TermZoomRestore": "Geri yükle",
+  "TermZoomRestoreTip": "Diğer bölmeler gizli. Bölünmüş düzene dönmek için tıklayın. (Ctrl+Shift+M)",
+  "TermTabList": "Sekme listesi",
+  "TermNotifyLimitReset": "Sınır sıfırlandı. Çalışmaya devam edebilirsiniz.",
+  "SetTermFont": "Sekme yazı tipi",
+  "SetTermFontAuto": "Otomatik ({0})",
+  "SetTermFontDesc": "Sohbet penceresindeki terminalin yazı tipi. Metin bir ızgaraya çizildiği için yalnızca sabit genişlikli yazı tipleri listelenir. Boyutu sohbet penceresinde Ctrl + tekerlek ile değiştirin.",
+  "SessSearchingContent": "Konuşmaların içinde aranıyor…"
 }

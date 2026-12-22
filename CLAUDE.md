@@ -79,7 +79,7 @@
   **인스톨러·언인스톨러에서 앱을 끝낼 때 `taskkill /T` 금지(0.15.1 수정)**: 앱이 띄운 새 창(PowerShell·cmd → claude)은 앱의 자식
   프로세스라, 트리째 끝내면 업데이트·제거할 때마다 사용자가 열어 둔 claude 대화가 전부 꺼졌다(0.15.0 까지 실제로 그랬고,
   0.15.1 시험 중에도 이 세션이 그렇게 꺼졌다). `taskkill /F /IM <exe>` 로 앱만 끝낸다 — 자식 창은 부모가 죽어도 살아 있다.
-- **버전**: csproj `<Version>`(현재 0.20.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.21.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -133,7 +133,7 @@
     (`PaneSplit`, 비율 15~85%). `TerminalWorkspace` 가 대화 창 하나와 떼어 낸 창들을 갖고 탭을 옮긴다. 탭을 끌어서: 탭 줄 = 그 자리에
     끼우기, 칸의 가장자리 20% = 그쪽으로 나누기, 가운데 = 그 칸으로 옮기기, 창 밖 = 새 창으로 떼기(`Controls/TabDrag.cs`).
     같은 일을 탭 우클릭 메뉴와 단축키로도 한다(끌기에만 기대지 않는다): Ctrl+Shift+D 오른쪽에 새 탭 · Alt+Shift+D 아래에 새 탭 ·
-    F6/Shift+F6 다음·이전 칸 · Ctrl+Tab · Ctrl+Shift+T(같은 곳 새 탭) · Ctrl+Shift+W · Ctrl+Shift+Z(닫은 탭 다시 열기) · Ctrl+=/−/0 · Ctrl+휠(글자 크기).
+    F6/Shift+F6 다음·이전 칸 · Ctrl+Tab · Ctrl+Shift+T(같은 곳 새 탭) · Ctrl+Shift+W · Ctrl+Shift+Z(닫은 탭 다시 열기) · Ctrl+Shift+M(이 칸만 크게 보기) · F2(탭 이름) · Ctrl+=/−/0 · Ctrl+휠(글자 크기).
     칸이 비면 접히고, 떼어 낸 창이 비면 닫히고, 떼어 낸 창을 X 로 닫으면 그 탭들은 대화 창으로 돌아간다(대화는 끝나지 않는다).
     탭의 화면(`TerminalView`)은 탭마다 하나뿐이고 칸·창을 옮길 때 그대로 옮겨 온다(`TerminalViewHost`) — 내용·스크롤이 유지된다.
   - **앱이 꺼져도 대화는 계속(터미널 호스트)**: 탭의 가상 콘솔은 앱이 아니라 **호스트 프로세스**(`TerminalHost\` — NativeAOT 2.3MB exe,
@@ -295,6 +295,7 @@ Services/SessionStore.cs   프로필별 대화 세션(트랜스크립트) 열거
                           세션 이름은 트랜스크립트의 `ai-title`(대화 진행 중 갱신 → 파일 꼬리에서 마지막 값 = 현재 이름; ReadLastAiTitle).
                           서브에이전트는 신구조 모두 복사: (신) 세션 사이드카 폴더 `<enc>\<id>\`(subagents 등) 통째 + (구) 평면 agent-*.jsonl(내부 sessionId==부모).
                           ImportInto(overrideProjectFolder): 다른 PC 로 옮겨 작업 폴더가 바뀌면 새 cwd 로 다시 인코딩한 enc 폴더로 복사(resume 가 찾게)
+Services/SessionSearch.cs  대화 기록의 내용 검색(이름·미리보기에 없는 낱말을 대화 파일에서 — 사람과 Claude 가 쓴 글만)
 Services/SessionRetention.cs 대화 기록 보관 기간(cleanupPeriodDays)을 모든 설정 폴더에 맞춤 + 보관 중인 양 계산 + 트랜스크립트→설정 폴더
 Services/ClaudeSettingsJson.cs settings.json 안전 편집(JSONC 허용, 못 읽으면 안 씀, 바뀐 게 없으면 안 씀). 상태줄·보관 기간이 공유
 Services/ClaudeSessions.cs 설정 폴더의 살아 있는 claude 수(`sessions\<pid>.json` 의 pid + procStart(FILETIME) 확인). 전환 경고·토큰 갱신 양보에 씀
@@ -515,6 +516,22 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   **사람 손으로 안 해 본 것**: 실제 브라우저 로그인으로 임시 폴더 로그인이 옮겨지는 것(폴더 모양은 새 계정 추가와 같다) · 닫은 탭을 단축키로
   다시 여는 것 · 탐색기에서 실제로 끌어다 놓기(메시지를 받은 뒤의 길만 확인) · 실제 클립보드 그림으로 Ctrl+V(저장하는 부분만 시험) ·
   알림 풍선의 문구와 작업 표시줄 깜빡임 · 트레이의 "답을 기다려요" 줄.
+- **0.21.0**(2026-12-22): 남은 후보 가운데 다섯 가지.
+  ① **이 칸만 크게 보기**(Ctrl+Shift+M · 탭 메뉴 · 탭 줄의 [원래대로]): `TerminalWindowViewModel.Zoomed` 가 있으면 창은 나무(`Root`) 대신 그 칸만
+  그린다(`View`). 배치는 그대로고 다른 칸의 대화도 그대로 돈다. 다른 칸을 쓰게 되거나(새 탭이 다른 칸에 열림 · F6) 칸이 하나만 남으면 풀린다.
+  **칸 크기 같게 맞추기**(탭 메뉴, `TerminalWorkspace.Equalize`): 같은 방향으로 이어 나눈 칸끼리 같은 크기(셋이면 1/3 씩).
+  ② **탭이 넘칠 때**: 탭이 가장 작은 폭(84)으로도 다 안 들어가면 [+] 옆에 탭 목록 버튼(▾)이 나오고(`TabStripPanel.OverflowOnly`), 탭 줄은
+  보이는 탭이 잘리지 않게 왼쪽으로 밀린다(`ShrinkingTabPanel.SelectedItem`). 예전에는 넘친 탭이 그냥 잘렸다.
+  ③ **한도가 풀리면 알림**(`TerminalService.LimitReset`): 한도를 다 쓴 탭은 풀리는 시각을 적어 두었다가 그 시각이 지나면 한 번 알린다
+  (claude 는 일이 있을 때만 상태를 알려 주므로 시각으로 안다. 주간을 다 썼으면 주간이 풀리는 때).
+  ④ **대화 기록의 내용 검색**(`Services/SessionSearch.cs`): 이름·프로젝트·미리보기에 없는 낱말을 대화 파일에서 찾아 목록에 더하고 미리보기
+  칸에 찾은 자리의 글을 보인다. 사람과 Claude 가 쓴 글만 본다(도구가 읽은 파일·명령 출력·주입된 메시지는 빼고). 백그라운드에서 0.3초 뒤
+  시작해 찾는 대로 더하고, 검색어가 바뀌면 그만둔다. 낱말은 2자 이상.
+  ⑤ **탭의 글꼴**(설정 > 새 창, `AppData.TerminalFontFamily` → `TerminalAppearance.FontFamily`): 자동 + 이 PC 의 고정폭 글꼴('i' 와 'W' 의 폭이
+  같은 글꼴). 고르면 열려 있는 탭이 바로 따라온다. 없는 글꼴이면 자동으로 돌아간다.
+  시험 78개. 화면 확인: `--split grid+zoom|grid+equal|none+last`, `--tabs 16`(넘침), `--page sessions --search <글>`.
+  **사람 손으로 안 해 본 것**: 단축키로 크게 보기를 오가는 것(화면이 칸을 옮겨 다닌다 — 그리기는 찍어서 확인) · 탭 목록 메뉴에서 고르기 ·
+  한도 풀림 알림(시각이 지나야 뜬다) · 대화가 아주 많을 때 내용 검색의 속도.
 
 ## 남은 일 / 다음 후보
 
@@ -528,7 +545,7 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   claude 의 값으로 바뀌는 것과 "다른 계정으로 이어하기"(가짜 API 키 계정으로는 모델·생각 깊이가 넘어오는 것까지 확인). ⑦ 실제 설치
   파일로 업데이트했을 때 탭이 이어지는 것(게시본을 `--sandbox` 로 띄워 "강제 종료 → 다시 켜기 → 탭·배치·화면 복원"은 확인했다).
   문제가 있으면 설정에서 끄면 예전 방식 그대로다.
-- **앱 안 탭 다음 단계**: ① 탭이 아주 많아 가장 작은 폭으로도 다 안 들어갈 때 넘겨 보기(지금은 줄어들다가 넘치면 잘린다 — Ctrl+Tab 으로는 간다). ② 떼어 낸 창의 제목 표시줄을 끌어
+- **앱 안 탭 다음 단계**: ① 최근에 쓴 순서로 도는 Ctrl+Tab. ② 떼어 낸 창의 제목 표시줄을 끌어
   탭 줄에 다시 붙이기(Simple Remote Desktop 의 방식) — 지금은 탭을 끌거나 창을 닫아서 되돌린다. ③ 터미널 안 검색 · 색 테마 고르기. ④ 떼어 낸 창의 자리 기억.
   ⑤ 답을 기다리는 탭만 모아 보기 · 앱에서 [허용]/[거절]로 답하기(훅이 결정을 돌려주면 된다 — 지금 훅은 알리기만 한다).
   ⑥ 한도를 다 쓰면 다음 계정으로 자동 이어하기 · 한도가 풀리면 멈춘 대화 자동으로 잇기(다른 통합 터미널을 조사해 추린 후보, 2026-12-22).

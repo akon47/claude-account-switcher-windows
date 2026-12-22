@@ -74,7 +74,9 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
     and when an account reaches its limit. Optionally the PC stays awake while Claude works.
   - **Files and pictures**: drop files or folders on a tab to insert their paths, and paste a screenshot straight from
     the clipboard with Ctrl+V.
-  - **Tidy tabs**: name a tab with F2, and reopen a closed tab with its conversation with Ctrl+Shift+Z.
+  - **Tidy tabs**: name a tab with F2, and reopen a closed tab with its conversation with Ctrl+Shift+Z. Show a single
+    pane of a split layout (Ctrl+Shift+M) or make panes the same size, pick from the tab list when there are many
+    tabs, and choose the font in Settings.
   - Links open with a click, multi-line pastes go in as one block, and Ctrl+C on a selection copies instead of
     interrupting. Ctrl + wheel changes the text size. Run as administrator still opens a separate window.
 - **Up to date at launch** — right before opening a new window or resuming a session, the app checks your update

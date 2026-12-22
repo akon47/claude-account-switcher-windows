@@ -233,7 +233,7 @@
   "SessColProject": "Proyek",
   "SessColWhen": "Terakhir digunakan",
   "SessColPreview": "Pratinjau",
-  "SessSearchHint": "Cari nama, proyek, isi",
+  "SessSearchHint": "Cari nama, proyek, atau isi percakapan",
   "SessLoading": "Memuat percakapan…",
   "SessEmpty": "Belum ada percakapan. Buka jendela baru dengan akun ini dan mulai mengobrol — percakapannya akan muncul di sini.",
   "SessNoMatch": "Tidak ada yang cocok dengan pencarian Anda.",
@@ -454,5 +454,15 @@
   "TermNotifyLimit": "Akun ini sudah mencapai batasnya. Klik untuk melanjutkan dengan akun lain.",
   "SetCopyDiagnostics": "Salin info diagnostik",
   "SetCopyDiagnosticsTip": "Menyalin info untuk ditempel ke laporan masalah (versi, lingkungan, pengaturan). Tidak menyertakan email, kunci, atau nama folder.",
-  "SetCopied": "Disalin"
+  "SetCopied": "Disalin",
+  "TermZoomPane": "Tampilkan panel ini saja",
+  "TermEqualizePanes": "Samakan ukuran panel",
+  "TermZoomRestore": "Kembalikan",
+  "TermZoomRestoreTip": "Panel lain disembunyikan. Klik untuk kembali ke tata letak terbagi. (Ctrl+Shift+M)",
+  "TermTabList": "Daftar tab",
+  "TermNotifyLimitReset": "Batas sudah direset. Anda dapat melanjutkan pekerjaan.",
+  "SetTermFont": "Font tab",
+  "SetTermFontAuto": "Otomatis ({0})",
+  "SetTermFontDesc": "Font terminal di jendela obrolan. Teks digambar pada kisi, jadi hanya font lebar tetap yang ditampilkan. Ubah ukurannya dengan Ctrl + roda mouse di jendela obrolan.",
+  "SessSearchingContent": "Mencari di dalam percakapan…"
 }

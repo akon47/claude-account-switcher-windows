@@ -200,6 +200,21 @@ public sealed class TerminalWorkspace
     }
 
     /// <summary><paramref name="target"/> 칸의 한쪽에 빈 칸을 만든다(곧 탭이 들어온다). 빈 채로 남으면 <see cref="CollapseIfEmpty"/> 로 접는다.</summary>
+    /// <summary>
+    /// 칸들의 크기를 같게 맞춘다: 같은 방향으로 이어 나눈 칸들은 서로 같은 크기가 되고(셋이면 1/3 씩), 방향이 다른 칸은 한 덩어리로 친다.
+    /// </summary>
+    public void Equalize(PaneNode node)
+    {
+        if (node is not PaneSplit split) return;
+        int first = Span(split.First, split.Orientation), second = Span(split.Second, split.Orientation);
+        split.Ratio = Math.Clamp((double)first / (first + second), MinRatio, MaxRatio);
+        Equalize(split.First);
+        Equalize(split.Second);
+
+        static int Span(PaneNode n, Orientation orientation) =>
+            n is PaneSplit s && s.Orientation == orientation ? Span(s.First, orientation) + Span(s.Second, orientation) : 1;
+    }
+
     public PaneGroup AddGroupBeside(PaneGroup target, SplitSide side)
     {
         var window = target.Window;

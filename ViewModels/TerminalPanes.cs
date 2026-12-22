@@ -37,6 +37,29 @@ public sealed partial class PaneGroup(TerminalWindowViewModel window) : PaneNode
     [RelayCommand]
     private void LoadNewTabMenu() => Window.FillNewTabMenu(this);
 
+    /// <summary>이 칸의 탭 목록 메뉴(탭이 많아 탭 줄에 다 안 보일 때 고르는 곳). 열릴 때 채운다.</summary>
+    public ObservableCollection<TerminalMenuEntry> TabListMenu { get; } = [];
+
+    [RelayCommand]
+    private void LoadTabListMenu()
+    {
+        TabListMenu.Clear();
+        foreach (var tab in Tabs)
+        {
+            TabListMenu.Add(new TerminalMenuEntry
+            {
+                Header = $"{tab.Profile.Name} · {tab.TabDetail}",
+                Tip = tab.TabTip,
+                IsAccent = ReferenceEquals(tab, Selected),
+                Command = new RelayCommand(() => Window.SelectCommand.Execute(tab)),
+            });
+        }
+    }
+
+    /// <summary>창에 이 칸만 크게 보이는 중인지(<see cref="TerminalWindowViewModel.Zoomed"/>). 탭 줄에 [원래대로]가 보인다.</summary>
+    [ObservableProperty]
+    private bool _isZoomed;
+
     /// <summary>이 칸에서 보이는 탭.</summary>
     [ObservableProperty]
     private TerminalSession? _selected;

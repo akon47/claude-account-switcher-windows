@@ -233,7 +233,7 @@
   "SessColProject": "프로젝트",
   "SessColWhen": "마지막 사용",
   "SessColPreview": "미리보기",
-  "SessSearchHint": "이름·프로젝트·내용 검색",
+  "SessSearchHint": "이름·프로젝트·대화 내용 검색",
   "SessLoading": "대화를 불러오는 중…",
   "SessEmpty": "아직 대화가 없어요. 이 계정으로 새 창을 열어 대화하면 여기에 쌓여요.",
   "SessNoMatch": "검색 결과가 없어요.",
@@ -454,5 +454,15 @@
   "TermNotifyLimit": "이 계정의 한도를 다 썼어요. 누르면 다른 계정으로 이어할 수 있어요.",
   "SetCopyDiagnostics": "진단 정보 복사",
   "SetCopyDiagnosticsTip": "문제를 알릴 때 붙여 넣을 정보(버전·환경·설정)를 복사해요. 이메일·키·폴더 이름은 들어가지 않아요.",
-  "SetCopied": "복사했어요"
+  "SetCopied": "복사했어요",
+  "TermZoomPane": "이 칸만 크게 보기",
+  "TermEqualizePanes": "칸 크기 같게 맞추기",
+  "TermZoomRestore": "원래대로",
+  "TermZoomRestoreTip": "다른 칸이 가려져 있어요. 누르면 나눈 배치로 돌아가요. (Ctrl+Shift+M)",
+  "TermTabList": "탭 목록",
+  "TermNotifyLimitReset": "한도가 풀렸어요. 이어서 작업할 수 있어요.",
+  "SetTermFont": "탭의 글꼴",
+  "SetTermFontAuto": "자동 ({0})",
+  "SetTermFontDesc": "대화 창의 터미널 글꼴이에요. 글자를 칸에 맞춰 그리므로 폭이 일정한 글꼴만 고를 수 있어요. 크기는 대화 창에서 Ctrl + 휠로 바꿔요.",
+  "SessSearchingContent": "대화 내용에서 찾는 중이에요…"
 }

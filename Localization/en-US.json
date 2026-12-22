@@ -233,7 +233,7 @@
   "SessColProject": "Project",
   "SessColWhen": "Last used",
   "SessColPreview": "Preview",
-  "SessSearchHint": "Search name, project, content",
+  "SessSearchHint": "Search names, projects and what was said",
   "SessLoading": "Loading conversations…",
   "SessEmpty": "No conversations yet. Open a new window with this account and chat — they show up here.",
   "SessNoMatch": "Nothing matches your search.",
@@ -454,5 +454,15 @@
   "TermNotifyLimit": "This account has reached its limit. Click to continue with another account.",
   "SetCopyDiagnostics": "Copy diagnostics",
   "SetCopyDiagnosticsTip": "Copies details to paste into a bug report (version, environment, settings). No emails, keys or folder names are included.",
-  "SetCopied": "Copied"
+  "SetCopied": "Copied",
+  "TermZoomPane": "Show only this pane",
+  "TermEqualizePanes": "Make panes the same size",
+  "TermZoomRestore": "Restore",
+  "TermZoomRestoreTip": "Other panes are hidden. Click to go back to the split layout. (Ctrl+Shift+M)",
+  "TermTabList": "Tab list",
+  "TermNotifyLimitReset": "The limit has reset. You can continue your work.",
+  "SetTermFont": "Tab font",
+  "SetTermFontAuto": "Automatic ({0})",
+  "SetTermFontDesc": "The font of the terminal in the chat window. Text is drawn on a grid, so only fixed-width fonts are listed. Change the size with Ctrl + wheel in the chat window.",
+  "SessSearchingContent": "Searching inside conversations…"
 }

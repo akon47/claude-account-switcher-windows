@@ -233,7 +233,7 @@
   "SessColProject": "项目",
   "SessColWhen": "最近使用",
   "SessColPreview": "预览",
-  "SessSearchHint": "搜索名称、项目、内容",
+  "SessSearchHint": "搜索名称、项目或对话内容",
   "SessLoading": "正在加载对话…",
   "SessEmpty": "还没有对话。用此账户打开新窗口并开始对话后，就会显示在这里。",
   "SessNoMatch": "没有符合搜索条件的对话。",
@@ -454,5 +454,15 @@
   "TermNotifyLimit": "此账号的额度已用完。点击可换另一个账号继续。",
   "SetCopyDiagnostics": "复制诊断信息",
   "SetCopyDiagnosticsTip": "复制反馈问题时要粘贴的信息（版本、环境、设置）。不包含邮箱、密钥和文件夹名称。",
-  "SetCopied": "已复制"
+  "SetCopied": "已复制",
+  "TermZoomPane": "只显示此窗格",
+  "TermEqualizePanes": "让窗格大小相同",
+  "TermZoomRestore": "还原",
+  "TermZoomRestoreTip": "其他窗格已隐藏。点击可回到分栏布局。(Ctrl+Shift+M)",
+  "TermTabList": "标签页列表",
+  "TermNotifyLimitReset": "额度已重置，可以继续工作了。",
+  "SetTermFont": "标签页字体",
+  "SetTermFontAuto": "自动（{0}）",
+  "SetTermFontDesc": "对话窗口中终端的字体。文字按网格绘制，因此只列出等宽字体。在对话窗口中按 Ctrl + 滚轮可调整大小。",
+  "SessSearchingContent": "正在对话内容中查找…"
 }
