@@ -56,6 +56,15 @@
     실제로 돌려 앱이 받아들이는지). 끝까지 가는 시험은 시험 키로: `build-installer.ps1 -OutRoot <폴더> -UpdateTestKey <공개키>` 로 두 버전을
     만들고 Windows Sandbox 에서 `--sandbox S --update-feed <로컬 주소> --apply-update <결과 파일>`(쓰는 앱에는 없는 길 — `--sandbox` 에서만 읽고,
     주소를 바꿔도 서명 확인은 그대로다)로 "서명 없음·다른 키·변조는 거절, 정상은 설치"를 돌린다.
+  - **릴리스 뒤에 확인한 것(0.19.0)**: 러너가 진짜 키로 서명한 릴리스를 내려받아 앱의 검증 코드·임베드한 공개키로 확인(주 키로 서명됨) ·
+    **손대지 않은 0.18.2 가 스스로 0.19.0 으로 업데이트**(Sandbox). "새 버전 → 그다음 버전"을 진짜 키로 보는 것은 0.19.0 다음 릴리스에서다
+    (시험 키로는 같은 흐름을 확인했다).
+  - **함정**: ① 이 PC 의 Windows Sandbox 는 네트워크가 안 된다(켜 두어도 접속 실패) — 옛 버전은 GitHub 만 보므로, Sandbox 안에 GitHub 역할을
+    세운다: 임시 인증서(api.github.com·github.com)를 만들어 Sandbox 의 루트 저장소에 넣고 `netsh http add sslcert` 로 443 에 묶은 뒤 hosts 로
+    두 이름을 127.0.0.1 로 돌리고, 미리 받아 둔 `releases/latest` 응답과 자산 파일을 HttpListener 로 내준다. 버튼은 UI 자동화(InvokePattern)로
+    누른다. ② PowerShell 에서 `CngKey.Create(알고리즘, $null, …)` 은 **$null 이 빈 문자열로 넘어가 키가 이 PC 의 키 저장소에 남는다**
+    (시험 키로 실제로 겪음 — 두 번째 호출이 "개체가 이미 있습니다"로 실패해서 알았다). `[NullString]::Value` 를 쓰고 `IsEphemeral` 로 확인한다.
+    ③ Sandbox 는 하나만 뜬다: 창 프로세스를 끝내도 VM(vmmemWindowsSandbox)이 잠깐 남아 다음 실행이 조용히 안 뜬다 — 끝난 것을 확인하고 띄운다.
 - **자동 업데이트**: `Services/UpdateService.cs` 가 GitHub `releases/latest` 태그를 현재 어셈블리 버전과
   비교 → 새 버전이면 `*Setup.exe` 자산을 받아 인스톨러 실행(켜자마자 1회 + 6시간마다, 실패하면 30초~30분 간격 재시도, 트레이·설정의 수동 확인).
   **알림은 한 번에 한 군데**(Simple Remote Desktop·SimpleVPN 과 같은 흐름): 관리 창이 보이면 안내 띠 [나중에][업데이트] → 나중에/창을 닫으면
