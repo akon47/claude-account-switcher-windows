@@ -50,7 +50,7 @@
   **인스톨러·언인스톨러에서 앱을 끝낼 때 `taskkill /T` 금지(0.15.1 수정)**: 앱이 띄운 새 창(PowerShell·cmd → claude)은 앱의 자식
   프로세스라, 트리째 끝내면 업데이트·제거할 때마다 사용자가 열어 둔 claude 대화가 전부 꺼졌다(0.15.0 까지 실제로 그랬고,
   0.15.1 시험 중에도 이 세션이 그렇게 꺼졌다). `taskkill /F /IM <exe>` 로 앱만 끝낸다 — 자식 창은 부모가 죽어도 살아 있다.
-- **버전**: csproj `<Version>`(현재 0.18.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.18.2). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -116,8 +116,8 @@
     Setup.nsi 가 호스트를 끝내고 그 폴더를 지운다. 호스트 exe 가 없는 빌드(개발 빌드)는 앱이 직접 쥔다(`LocalTerminal`) — 그때만
     종료·업데이트 전에 "대화가 닫혀요"를 묻는다. 호스트가 쥔 탭은 트레이 [종료]에서 처음 한 번 "계속 실행돼요"만 알린다.
   - **다시 붙었을 때 화면 되살리기**: 호스트가 지난 출력 2MB 와 터미널 모드를 보관한다(`TerminalHost\OutputHistory.cs`). 평소 화면이면
-    그 출력을 다시 흘려보내고, 전체 화면(claude)이면 "대체 화면으로"와 켜져 있던 모드·창 제목만 보낸 뒤 앱이 크기를 한 줄 줄였다
-    되돌려 claude 가 화면을 새로 그리게 한다. 그러려고 탭의 claude 에 `CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1` 을 건다(아래 함정).
+    그 출력을 다시 흘려보내고, 전체 화면(claude)이면 "대체 화면으로"와 켜져 있던 모드·창 제목만 보낸 뒤 앱이 "화면 다시 그리기" 키
+    (Ctrl+L)를 보내 claude 가 화면을 새로 그리게 한다(아래 함정. 0.18.1 까지는 `CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1` 을 걸었다).
   - **상태 막대**(창 아래, WPF 로 그린다): 플랜 뱃지 · 계정 · 폴더 | 모델 · 컨텍스트 · 5시간/주간 한도 막대와 초기화까지 남은 시간.
     claude 가 상태줄 명령에 주는 JSON 을 그대로 받는다: 탭의 셸에 환경 변수 `CAS_STATUS_FILE` 을 걸어 두면 `cas-statusline.ps1` 이
     그 파일에 JSON 을 적고 **아무것도 출력하지 않는다**(탭 안에서는 글자 상태줄 대신 이 막대가 보인다). claude 가 알려 주기 전·
@@ -440,7 +440,7 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
   칸 나누기·탭 옮기기·떼어 내기·배치 복원 / 터미널 호스트(앱이 꺼지거나 업데이트돼도 대화 유지, 다시 붙기) / 상태 막대(모델·컨텍스트·한도) /
   탭 상태 점 + "Claude가 멈추면 알림" / 한도를 다 쓰면 다른 계정으로 이어하기 / 링크 클릭 · 안전한 붙여넣기 · 선택 복사 · 글자 크기.
   **.NET 10** · **단일 exe → 폴더 배포**(설치 파일 약 45MB) · `--sandbox`(끝까지 가는 시험용 실행) · `--screenshot --page terminal` ·
-  시험 50개(터미널 32개: 출력 훑기·주소 찾기·상태 JSON·가상 콘솔 실제 실행·상태줄 스크립트·배치·호스트를 실제로 띄워 붙었다 떨어지기).
+  시험 51개(터미널 33개: 출력 훑기·주소 찾기·상태 JSON·가상 콘솔 실제 실행·상태줄 스크립트·배치·호스트를 실제로 띄워 붙었다 떨어지기).
 
 ## 남은 일 / 다음 후보
 
@@ -544,9 +544,14 @@ powershell Installer\publish-signing-secrets.ps1          # 패키지 서명 키
     상관없이 기본 크기(120×30)로 돈다(처음엔 이렇게 돌고 있었다 — 다시 붙은 탭이 화면을 새로 그리지 않아서 찾았다).
     그래서 연결 직후 `TerminalView.ReportSizeLater` 가 컨트롤의 지금 행·열을 직접 알린다. 지우지 말 것.
   - **가상 콘솔은 화면을 기억했다 다시 그려 주지 않는다**(26200 에서 확인): 크기를 바꿔도 claude 가 "이미 그려 둔 화면"과의 차이만
-    보내므로, 다시 붙은 빈 터미널에는 조각만 그려진다. `CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1` 로 매번 전체를 그리게 해야 크기를 살짝
-    흔드는 것으로 화면이 돌아온다(claude 도 Windows 의 백그라운드 대화에 스스로 켜는 값). 같은 크기를 다시 알려서는 아무 일도 없다 —
-    한 줄 줄였다 250ms 뒤 되돌린다(`TerminalSession.RepaintAsync`).
+    보내므로, 다시 붙은 빈 터미널에는 조각만 그려진다. 그래서 다시 붙은 뒤 전체 화면 프로그램에는 **"화면 다시 그리기" 키(Ctrl+L, 0x0C)**
+    를 보낸다(`TerminalSession.RepaintAsync`, 전체 화면인지는 `TerminalOutputScanner.AlternateScreen`). claude 는 입력하던 글을 둔 채
+    화면 전체를 다시 그린다(쉬는 중·일하는 중 모두 확인. 게시본을 `--sandbox` 로 띄워 강제 종료 → 다시 켜기로 화면이 그대로 돌아오는 것도 확인).
+    **`CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1` 은 쓰지 않는다(0.18.2)**: 0.18.1 까지 이 값으로 화면을 되살렸는데, 이 값이 있으면 claude 가
+    화면 갱신을 스스로 줄인다 — 같은 "일하는 중" 화면이 Windows Terminal 에서는 초당 5~6번, 우리 탭에서는 2.4번 바뀌었고(사용자가
+    "프레임이 떨어진다"고 느낌), 값을 빼니 6번이 됐다. **재는 법**: 로컬 가짜 서버(요청을 받아 SSE 를 연 채 붙잡아 둔다)로 claude 를
+    "일하는 중"에 세워 두고, 창의 화면 픽셀을 8ms 마다 떠서 바뀐 횟수를 센다 — 같은 방법으로 진짜 Windows Terminal(`wt.exe`)도 잰다.
+    느낌으로 고치지 말고 이렇게 양쪽을 재서 비교할 것(처음 두 번의 수정 — 출력 스레드·WT_SESSION — 은 재지 않고 넣어서 원인을 못 맞혔다).
   - **지난 출력을 되살릴 때 터미널이 옛 물음에 또 답한다**(장치 속성·키보드 방식 물음 등). 그 답이 프로그램에 엉뚱한 입력으로 들어가므로
     되살리는 동안은 컨트롤이 보내는 입력을 버린다(`TerminalConnection.MuteInput`).
   - **claude 의 상태 프로토콜(OSC 7501)은 지금 Windows 에서 성립하지 않는다**: claude 는 `OSC 7501 ; ?` 로 묻고 바로 뒤에 장치 속성 물음(DA1)을

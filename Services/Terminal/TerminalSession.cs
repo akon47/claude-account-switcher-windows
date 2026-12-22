@@ -30,7 +30,10 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     private static readonly TimeSpan ReattachMute = TimeSpan.FromSeconds(1.5);
 
     /// <summary>다시 붙은 뒤 화면을 새로 그리게 하려고 크기를 줄였다 되돌리는 사이의 틈.</summary>
-    private static readonly TimeSpan RepaintNudge = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan RepaintDelay = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>"화면 다시 그리기" 키(Ctrl+L).</summary>
+    private static readonly byte[] RedrawKey = [0x0C];
 
     /// <summary>크기 바꿈이 이만큼 멈춘 뒤에 가상 콘솔에 알린다.</summary>
     private static readonly TimeSpan ResizeSettle = TimeSpan.FromMilliseconds(80);
@@ -237,15 +240,12 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
             [StatusLineProvisioner.StatusFileVariable] = StatusFile,
             // 이 터미널은 하이퍼링크(OSC 8)를 그리고, 클릭하면 앱이 연다. claude 는 모르는 터미널에는 링크를 걸지 않으므로 알려 준다.
             ["FORCE_HYPERLINK"] = "1",
-            // claude 의 전체 화면은 평소 바뀐 칸만 다시 그린다. 그러면 앱을 다시 켜고 붙었을 때 화면을 되살릴 길이 없다 —
-            // 가상 콘솔은 화면을 기억해 두었다 다시 그려 주지 않고(확인함: 26200), claude 는 "이미 그려 둔 화면"과의 차이만 보낸다.
-            // 매번 화면 전체를 그리게 해 두면 다시 붙은 뒤 크기를 살짝 흔드는 것만으로 화면이 돌아온다. claude 도 Windows 의
-            // 백그라운드 대화에는 스스로 이 값을 켠다(문서). 글자 조각이 남는 문제도 함께 막는다.
-            ["CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT"] = "1",
             // 이 터미널은 Windows Terminal 과 같은 엔진이다 — 그렇다고 알려 준다. claude 는 이 값으로 터미널을 알아보고, 화면 한 장을
-            // 다 그린 뒤 한 번에 보여 주는 방식(동기화 출력)을 쓴다. 없으면 화면을 지우고 다시 그리는 과정이 그대로 보여서
-            // 움직이는 표시가 진짜 터미널보다 끊겨 보인다(사용자 지적, 출력을 재서 확인: 이 값이 있을 때만 동기화 출력을 쓴다).
+            // 다 그린 뒤 한 번에 보여 주는 방식(동기화 출력)을 쓴다(출력을 재서 확인: 이 값이 있을 때만 쓴다).
             ["WT_SESSION"] = Guid.NewGuid().ToString(),
+            // CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT 는 걸지 않는다. 다시 붙었을 때 화면을 되살리려고 걸었었는데(0.18.0~0.18.1), 그 값이 있으면
+            // claude 가 화면 갱신을 스스로 줄인다 — "일하는 중"의 움직임이 초당 2.4번으로, Windows Terminal(5~6번)의 절반도 안 됐다
+            // (사용자 지적, 화면을 재서 확인). 다시 붙었을 때는 "화면 다시 그리기" 키를 보낸다(RepaintAsync).
         };
         if (_command.PathWithBin is { } path) environment["PATH"] = path;
 
@@ -447,9 +447,14 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     private async Task RepaintAsync()
     {
         _repaintAfterAttach = false;
-        _pty?.Resize(Connection.Columns, Math.Max(2, Connection.Rows - 1));
-        await Task.Delay(RepaintNudge);
         _pty?.Resize(Connection.Columns, Connection.Rows);
+        if (!_scanner.AlternateScreen) return; // 평소 화면은 호스트가 지난 출력을 다시 흘려 주었다
+
+        // 전체 화면 프로그램(claude)은 바뀐 칸만 그리므로, 다시 붙은 빈 터미널에는 조각만 보인다. "화면 다시 그리기"(Ctrl+L)를 보내
+        // 전체를 새로 그리게 한다 — 전체 화면 프로그램들의 오랜 약속이고, claude 는 입력하던 글을 그대로 둔 채 화면만 다시 그린다
+        // (출력을 재서 확인: 쉬는 중·일하는 중 모두 화면 전체가 다시 온다). 크기를 먼저 맞추고 그 처리가 끝난 뒤에 보낸다.
+        await Task.Delay(RepaintDelay);
+        if (!_disposed && !IsExited) _pty?.Write(RedrawKey);
     }
 
     /// <summary>클립보드 글을 붙여넣는다. 프로그램이 묶음 붙여넣기를 켜 두었으면 표식으로 감싼다(여러 줄이 한 번에 실행되지 않게).</summary>

@@ -266,4 +266,18 @@ public class TerminalTests
             TerminalHostLocator.Disabled = hostWasDisabled;
         }
     }
+
+    [Fact]
+    public void Scanner_knows_when_the_program_is_on_the_full_screen()
+    {
+        // 다시 붙었을 때 "화면 다시 그리기"를 보낼지 가리는 데 쓴다: 전체 화면 프로그램에만 보낸다.
+        TerminalOutputScanner scanner = new();
+        scanner.Scan("plain output\r\n");
+        Assert.False(scanner.AlternateScreen);
+        scanner.Scan("\u001b[?1049h\u001b[?25l");
+        Assert.True(scanner.AlternateScreen);
+        scanner.Scan("\u001b[?10");
+        scanner.Scan("49l"); // 조각 경계에 걸려도
+        Assert.False(scanner.AlternateScreen);
+    }
 }

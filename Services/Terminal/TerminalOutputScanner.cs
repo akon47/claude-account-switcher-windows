@@ -55,6 +55,9 @@ public sealed class TerminalOutputScanner
     /// <summary>프로그램이 마우스 입력을 직접 받고 있는지(그동안 클릭·휠은 프로그램으로 간다).</summary>
     public bool MouseTracking { get; private set; }
 
+    /// <summary>프로그램이 전체 화면(대체 화면)에 있는지. 다시 붙었을 때 화면을 새로 그려 달라고 해야 하는 프로그램이다.</summary>
+    public bool AlternateScreen { get; private set; }
+
     /// <summary>프로그램이 마지막으로 알려 준 상태. 알려 온 적이 없으면 null.</summary>
     public ProgramStatus? Status { get; private set; }
 
@@ -160,6 +163,7 @@ public sealed class TerminalOutputScanner
             {
                 case "2004": BracketedPaste = on; break;
                 case "1000" or "1002" or "1003": MouseTracking = on; break;
+                case "1049" or "1047" or "47": AlternateScreen = on; break;
             }
         }
     }
