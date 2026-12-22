@@ -103,8 +103,14 @@ public class TerminalHostTests : IDisposable
         var first = HostedTerminal.Start(HostPath, Spec("cmd.exe /D /Q"), Collect, code => _exited.TrySetResult(code));
         first.Write("powershell -NoProfile -Command \"[Console]::Write([char]27 + '[?1049h' + 'in-' + 'alt')\"\r"u8);
         await WaitForAsync("in-alt");
-        bool asked;
-        lock (_output) asked = _output.ToString().Contains(Win32Input, StringComparison.Ordinal);
+        bool asked, passedThrough;
+        lock (_output)
+        {
+            asked = _output.ToString().Contains(Win32Input, StringComparison.Ordinal);
+            // Windows 11 21H2(22000) 의 가상 콘솔은 전체 화면 전환을 스스로 그려 버리고 ?1049h 를 넘기지 않는다 →
+            // 호스트는 전체 화면인 줄 모르고 평소처럼 지난 출력을 다시 흘린다(그 출력이 곧 콘솔이 그린 화면이다).
+            passedThrough = _output.ToString().Contains(AlternateScreen, StringComparison.Ordinal);
+        }
 
         first.Detach();
         await Task.Delay(300);
@@ -112,6 +118,12 @@ public class TerminalHostTests : IDisposable
         StringBuilder second = new();
         var again = HostedTerminal.Attach(HostProtocol.PipeName(_id), data => { lock (second) second.Append(Encoding.UTF8.GetString(data.Span)); }, _ => { });
         Assert.NotNull(again);
+        if (!passedThrough)
+        {
+            await WaitForAsync("in-alt", second); // 전체 화면 신호가 없는 Windows: 지난 출력을 다시 흘려 화면을 되살린다
+            again!.Close();
+            return;
+        }
         await WaitForAsync(AlternateScreen, second);
         await Task.Delay(300);
         string replay;
