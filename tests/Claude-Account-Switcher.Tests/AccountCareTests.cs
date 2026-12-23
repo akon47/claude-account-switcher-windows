@@ -219,6 +219,51 @@ public sealed class AccountCareTests
         Assert.Empty(new UsageHistory().For("a", Now.AddDays(1)));
     }
 
+    [Fact]
+    public void Tabs_of_one_account_agree_on_the_newest_limit_any_of_them_heard()
+    {
+        UsageWindow W(double left, double resetsInHours) => new(left, Now.AddHours(resetsInHours));
+        SessionUsage known = new(W(80, 3), W(60, 48), []);
+
+        var merged = SessionUsage.Merge(known, W(55, 3), null, Now);              // 다른 탭이 답을 받았다: 같은 한도에서 더 줄었다
+        Assert.Equal((55, 60), (merged.Session!.RemainingPercent, merged.Weekly!.RemainingPercent));
+        Assert.Same(merged, SessionUsage.Merge(merged, W(80, 3), W(60, 48), Now)); // 오래 쉬던 탭이 예전 값을 다시 알려도 되돌아가지 않는다
+        Assert.Equal(100, SessionUsage.Merge(merged, W(100, 5), null, Now).Session!.RemainingPercent);   // 새 5시간 한도가 시작됐다
+        Assert.Equal(55, SessionUsage.Merge(merged, W(100, -1), null, Now).Session!.RemainingPercent);   // 이미 지난 한도의 값은 버린다
+        Assert.Equal(30, SessionUsage.Merge(new(W(5, -1), null, []), W(30, 4), null, Now).Session!.RemainingPercent); // 알던 값이 지난 것
+        Assert.Equal(70, SessionUsage.Merge(new(new UsageWindow(100, null), null, []), W(70, 5), null, Now).Session!.RemainingPercent); // 한도가 막 시작됐다
+        Assert.Equal(40, SessionUsage.Merge(null, W(40, 2), null, Now).Session!.RemainingPercent);
+    }
+
+    [Fact]
+    public void A_limit_heard_in_one_tab_shows_in_every_tab_of_that_account()
+    {
+        using var h = new FakeHome();
+        var store = new ProfileStore();
+        store.Load();
+        Profile a = new() { Id = "a", Name = "A" }, b = new() { Id = "b", Name = "B" };
+        store.Data.Profiles.AddRange([a, b]);
+        using TerminalService terminals = new();
+        ViewModels.TerminalWorkspace workspace = new(terminals, store, null!, new UsageService(), null!, null!);
+        List<string> changed = [];
+        workspace.UsageReported += p => changed.Add(p.Id);
+        Directory.CreateDirectory(AppPaths.TerminalStatusDir);
+        ShellCommand idle = new("cmd.exe", "/D /Q", h.Root, null);
+        // 프로그램을 띄우지 않은 탭(상태 파일을 읽는 길만 본다).
+        TerminalSession one = new(a, idle, TerminalKind.Chat), two = new(a, idle, TerminalKind.Chat), other = new(b, idle, TerminalKind.Chat);
+        foreach (var session in (TerminalSession[])[one, two, other]) terminals.Sessions.Add(session);
+
+        long reset = DateTimeOffset.Now.AddHours(3).ToUnixTimeSeconds();
+        File.WriteAllText(two.StatusFile, """{"rate_limits":{"five_hour":{"used_percentage":37,"resets_at":RESET}}}""".Replace("RESET", reset.ToString()));
+        terminals.ReadNow();
+
+        Assert.Equal(["a"], changed);
+        Assert.Null(one.Status);                                   // 첫 탭은 아무것도 듣지 못했지만
+        Assert.Equal(63, a.LastUsage!.Session!.RemainingPercent);   // 계정의 값은 같다 — 막대는 이 값을 그린다
+        Assert.Null(b.LastUsage);
+        foreach (var session in (TerminalSession[])[one, two, other]) session.Dispose();
+    }
+
     [Theory]
     [InlineData("""{"loggedIn":true,"authMethod":"claude.ai"}""", true)]
     [InlineData("""{"loggedIn":true,"authMethod":"api_key"}""", false)]

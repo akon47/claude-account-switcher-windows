@@ -44,6 +44,29 @@ public sealed record SessionUsage(UsageWindow? Session, UsageWindow? Weekly, IRe
     /// <summary>화면 표시용 리셋 시각(주 표시가 가리키는 창의 리셋 시각).</summary>
     public DateTimeOffset? DisplayResetsAt => DisplayIsWeekly ? Weekly?.ResetsAt : Session?.ResetsAt;
 
+    /// <summary>
+    /// 알고 있던 값에 새로 들은 값(탭의 claude 가 알려 준 것)을 합친다. 언제 들은 값인지는 믿을 수 없어 — claude 는 답이 오지 않아도
+    /// 예전 값을 다시 알려 준다 — 값 자체로 어느 쪽이 새것인지 가린다: 초기화 시각이 지난 값은 지난 한도의 것이고, 초기화 시각이
+    /// 더 뒤인 쪽이 지금 한도이며, 같은 한도 안에서는 남은 양이 줄기만 하므로 더 적게 남은 쪽이 새것이다. 바뀐 것이 없으면 받은 그대로.
+    /// </summary>
+    public static SessionUsage Merge(SessionUsage? known, UsageWindow? session, UsageWindow? weekly, DateTimeOffset now)
+    {
+        var s = Newer(known?.Session, session, now);
+        var w = Newer(known?.Weekly, weekly, now);
+        return known is not null && ReferenceEquals(s, known.Session) && ReferenceEquals(w, known.Weekly) ? known : new(s, w, known?.Scoped ?? []);
+    }
+
+    private static UsageWindow? Newer(UsageWindow? known, UsageWindow? heard, DateTimeOffset now)
+    {
+        if (heard is null || known is null) return known ?? heard;
+        bool knownOver = known.ResetsAt <= now, heardOver = heard.ResetsAt <= now;
+        if (knownOver != heardOver) return heardOver ? known : heard;
+        // 초기화 시각이 없는 값은 "아직 시작하지 않은 한도"다 — 시각이 있는 쪽이 그 뒤의 것이다. 조회와 탭의 시각은 조금 어긋날 수 있다.
+        var gap = (heard.ResetsAt ?? DateTimeOffset.MinValue) - (known.ResetsAt ?? DateTimeOffset.MinValue);
+        if (gap.Duration() > TimeSpan.FromMinutes(5)) return gap > TimeSpan.Zero ? heard : known;
+        return heard.RemainingPercent < known.RemainingPercent ? heard : known;
+    }
+
     /// <summary>경고 단계(normal 아님)인 범위 한도가 하나라도 있는지 — 목록에 ⚠ 를 붙일지 결정한다.</summary>
     public bool HasScopedWarning => Scoped.Any(s => s.IsWarning);
 }
@@ -153,6 +176,21 @@ public sealed class UsageService
         }
         if (result is { State: UsageState.Ok, Usage: { } fresh }) Fetched?.Invoke(cacheKey, fresh);
         return result;
+    }
+
+    /// <summary>
+    /// 탭의 claude 가 알려 준 한도를 이 계정의 값에 합친다(<see cref="SessionUsage.Merge"/>). 조회해 둔 값에도 반영하므로 다음 조회 전까지
+    /// 어디서 물어도 같은 값이 나온다. 합친 값을 돌려준다.
+    /// </summary>
+    public SessionUsage Report(string cacheKey, SessionUsage? known, UsageWindow? session, UsageWindow? weekly)
+    {
+        lock (_cacheLock)
+        {
+            bool cached = _cache.TryGetValue(cacheKey, out var c) && c.Result is { State: UsageState.Ok, Usage: not null };
+            var merged = SessionUsage.Merge(cached ? c.Result.Usage : known, session, weekly, DateTimeOffset.Now);
+            if (cached && !ReferenceEquals(merged, c.Result.Usage)) _cache[cacheKey] = (c.Result with { Usage = merged }, c.At, c.Stamp);
+            return merged;
+        }
     }
 
     /// <summary>자격증명 파일들의 마지막 쓰기 시각을 뭉친 값. 파일이 바뀌면 값이 달라져 캐시가 무효화된다.</summary>

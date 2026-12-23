@@ -1061,11 +1061,13 @@ public partial class App : Application
         approvals.Enabled = true;
         TerminalWindow window = new(_workspace.Main);
 
-        // --tabs n: 다음 계정들로 탭을 더 연다. --split right|down|grid 는 그 탭들을 칸으로 나눠 놓는다(배치 확인용).
+        // --tabs n: 다음 계정들로 탭을 더 연다(--same 이면 모두 같은 계정으로 — 같은 계정의 탭끼리 한도가 맞는지 볼 때).
+        bool same = Environment.GetCommandLineArgs().Contains("--same");
+        // (이어서) --split right|down|grid 는 그 탭들을 칸으로 나눠 놓는다(배치 확인용).
         List<TerminalSession> opened = [];
         for (int i = 0; i < Math.Max(1, tabs); i++)
         {
-            var p = _store.Data.Profiles.ElementAtOrDefault(row + i) ?? new Profile { Name = "Claude" };
+            var p = _store.Data.Profiles.ElementAtOrDefault(same ? row : row + i) ?? new Profile { Name = "Claude" };
             ShellCommand command = run is null
                 ? Launcher.PrepareInProfile(p, cwd, _store.Data.Shell, skipPermissions: false, _store.Data.StatusLine, statusBridge: true)
                 : new ShellCommand("cmd.exe", "/D /K " + run, cwd, null);

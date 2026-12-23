@@ -74,6 +74,26 @@ public sealed class TerminalWorkspace
         terminals.Opened += session => Place(session, show: true);
         terminals.Restored += session => Place(session, show: false);
         terminals.Sessions.CollectionChanged += OnSessionsChanged;
+        terminals.StatusReported += OnStatusReported;
+    }
+
+    /// <summary>이 계정의 남은 한도가 바뀌었다(어느 탭에서든 claude 가 새 값을 알려 왔다).</summary>
+    public event Action<Profile>? UsageReported;
+
+    // 한도는 탭이 아니라 계정의 것이다: 한 탭이 들은 값을 계정에 두어 같은 계정의 다른 탭 · 창도 같은 값을 보인다.
+    // (예전에는 탭마다 자기가 마지막으로 들은 값을 보여서, 같은 계정의 탭 셋이 서로 다른 숫자를 보였다.)
+    private void OnStatusReported(TerminalSession session, TerminalStatus status)
+    {
+        var p = session.Profile;
+        if (p.IsApiKey || (status.Session is null && status.Weekly is null)) return;
+        var merged = Usage?.Report(p.Id, p.LastUsage, status.Session, status.Weekly)
+                     ?? SessionUsage.Merge(p.LastUsage, status.Session, status.Weekly, DateTimeOffset.Now);
+        if (ReferenceEquals(merged, p.LastUsage)) return;
+        p.LastUsage = merged;
+        // 탭이 든 계정 객체가 목록의 것과 다를 수 있다(다시 붙은 탭) — 같은 계정이면 함께 맞춘다.
+        foreach (var other in _terminals.Sessions.Select(s => s.Profile).Where(o => o.Id == p.Id && !ReferenceEquals(o, p))) other.LastUsage = merged;
+        if (Store?.Data.Profiles.FirstOrDefault(o => o.Id == p.Id) is { } listed) listed.LastUsage = merged;
+        UsageReported?.Invoke(p);
     }
 
     internal TerminalService Terminals => _terminals;

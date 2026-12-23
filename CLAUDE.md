@@ -79,7 +79,7 @@
   **인스톨러·언인스톨러에서 앱을 끝낼 때 `taskkill /T` 금지(0.15.1 수정)**: 앱이 띄운 새 창(PowerShell·cmd → claude)은 앱의 자식
   프로세스라, 트리째 끝내면 업데이트·제거할 때마다 사용자가 열어 둔 claude 대화가 전부 꺼졌다(0.15.0 까지 실제로 그랬고,
   0.15.1 시험 중에도 이 세션이 그렇게 꺼졌다). `taskkill /F /IM <exe>` 로 앱만 끝낸다 — 자식 창은 부모가 죽어도 살아 있다.
-- **버전**: csproj `<Version>`(현재 0.22.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.22.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -553,6 +553,13 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   시험 99개. 진짜 claude(2.1.356)+가짜 서버로 허용·거절·명령 실행·스킬/에이전트/CLAUDE.md 불러오기·worktree 를 확인했다.
   **사람 손으로 안 해 본 것**: 구석 창의 실제 클릭(누른 뒤의 길만 확인) · 터미널에서 먼저 답했을 때 구석 창이 사라지는 것 · 한도 알림 풍선 ·
   폴더 계정 확인 창 · Git Bash 로 도는 명령 · 자격 증명 관리자로 옮겨 간 실제 PC(claude 가 아직 켜지 않아 만들 수 없다).
+- **0.22.1**(2026-12-23): **같은 계정의 탭끼리 남은 한도가 달랐던 것**(사용자 지적). 상태 막대가 "그 탭의 claude 가 마지막으로 알려 준 값"을
+  그려서, 같은 계정의 탭 셋이 저마다 마지막 답을 받은 때의 숫자를 보였다. 한도는 계정의 것이므로 `TerminalWorkspace.OnStatusReported` 가 탭이 들은
+  값을 계정(`Profile.LastUsage` + `UsageService` 의 조회 캐시)에 합치고 `UsageReported` 로 그 계정을 보는 모든 창의 막대를 다시 그린다.
+  어느 값이 새것인지는 **들은 때가 아니라 값으로** 가린다(`SessionUsage.Merge`) — claude 는 답이 오지 않아도(모드 바꾸기 등) 예전 한도를 다시
+  알려 주므로, 나중에 들은 것을 믿으면 오래 쉬던 탭이 숫자를 되돌린다. 규칙: 초기화 시각이 지난 값은 버림 · 초기화 시각이 뒤인 쪽이 지금 한도 ·
+  같은 한도에서는 더 적게 남은 쪽. 서버 조회는 그대로 덮어쓴다(한도가 늘어난 드문 경우는 다음 조회에서 바로잡힌다).
+  시험 101개. 화면 확인: `--page terminal --tabs 3 --same`(모든 탭을 같은 계정으로) + 탭마다 다른 값을 상태 파일에 적는 `--run` 스크립트.
 
 ## 남은 일 / 다음 후보
 

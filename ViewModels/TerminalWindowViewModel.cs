@@ -37,7 +37,7 @@ public sealed record UsageMeter(string Label, double Percent, string Text, Sessi
 /// 창 하나(대화 창 또는 떼어 낸 창): 칸의 나무(<see cref="Root"/>)와 쓰는 칸, 그리고 아래 상태 막대
 /// (쓰는 칸에서 보이는 탭의 계정 · 플랜 · 폴더 · 모델 · 컨텍스트 · 남은 한도). 탭이 어느 칸에 있는지는
 /// <see cref="TerminalWorkspace"/> 가 옮기고, 여기는 사용자 동작(새 탭·닫기·나누기·떼기)을 그 호출로 바꾼다.
-/// 상태 막대의 한도는 claude 가 그 탭에 알려 준 값(실시간)이 있으면 그것을, 없으면 앱이 조회한 값을 쓴다.
+/// 상태 막대의 한도는 계정의 값이다: 앱이 조회한 값과 그 계정의 탭들이 claude 에게 들은 값(실시간) 가운데 가장 새것.
 /// </summary>
 public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposable
 {
@@ -59,6 +59,13 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         // 초기화까지 남은 시간이 흐르므로 주기적으로 다시 그리고, 앱이 조회하는 한도도 그때 새로 받는다.
         _usageTimer = new DispatcherTimer(UsagePollInterval, DispatcherPriority.Background, (_, _) => _ = PollUsageAsync(), Dispatcher.CurrentDispatcher);
         _usageTimer.Stop();
+        workspace.UsageReported += OnUsageReported;
+    }
+
+    // 같은 계정의 다른 탭이 새 한도를 들었다 — 보고 있는 탭의 막대도 따라 바꾼다.
+    private void OnUsageReported(Profile p)
+    {
+        if (Selected?.Profile.Id == p.Id) RefreshFooter();
     }
 
     public TerminalWorkspace Workspace { get; }
@@ -634,17 +641,16 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
             return;
         }
 
-        // claude 가 이 탭에 알려 준 값이 가장 새롭다. 창마다 따로 빠질 수 있어 빠진 창은 앱이 조회한 값으로 메운다.
-        var polled = p.LastUsage;
-        var session = status?.Session ?? polled?.Session;
-        var weekly = status?.Weekly ?? polled?.Weekly;
+        // 한도는 계정의 것이다: 앱이 조회한 값과 이 계정의 탭들이 claude 에게 들은 값 가운데 가장 새것(TerminalWorkspace 가 계정에 모아 둔다).
+        // 이 탭이 들은 값을 한 번 더 합쳐도 결과는 같다 — 모으기 전에 그려지는 순간을 위한 것이다.
+        var usage = SessionUsage.Merge(p.LastUsage, status?.Session, status?.Weekly, DateTimeOffset.Now);
+        var (session, weekly) = (usage.Session, usage.Weekly);
         if (session is null && weekly is null)
         {
             if (p.NeedsRelogin) (UsageNote, UsageNoteIsWarning) = (L["StatusExpired"], true);
             return;
         }
 
-        SessionUsage usage = new(session, weekly, polled?.Scoped ?? []);
         string tip = UsageFormatter.Detail(usage);
         if (session is not null && !usage.WeeklyExhausted)
         {

@@ -229,6 +229,9 @@ public sealed class TerminalService : IDisposable
             : Controls.NativeMethods.EsContinuous);
     }
 
+    /// <summary>탭들의 상태 파일을 지금 읽는다(평소에는 1초마다 스스로 읽는다).</summary>
+    public void ReadNow() => Tick();
+
     private void Tick()
     {
         var now = DateTime.Now;
