@@ -48,7 +48,33 @@ internal static class DemoData
         store.Data.CloseToTrayHintShown = true;
         usage.SampleSource = id => samples.GetValueOrDefault(id);
 
+        WriteHistory(work.Id, now);
+
         static UsageResult Usage(UsageWindow? session, UsageWindow weekly) => new(new SessionUsage(session, weekly, []), UsageState.Ok);
+    }
+
+    // 사용량 추이 창에 그릴 한 달 치 기록: 평일 낮에 쓰고 5시간마다 다시 차는 모양.
+    private static void WriteHistory(string id, DateTimeOffset now)
+    {
+        Random random = new(7);
+        List<string> lines = [];
+        double session = 100, weekly = 100;
+        DateTimeOffset start = now.AddDays(-30), sessionReset = start, weeklyReset = start.AddDays(1);
+        for (var t = start; t <= now; t = t.AddMinutes(20))
+        {
+            if (t >= weeklyReset) { weekly = 100; weeklyReset = weeklyReset.AddDays(7); }
+            if (t >= sessionReset) { session = 100; sessionReset = t.AddHours(5); }
+            bool working = t.LocalDateTime is { DayOfWeek: not (DayOfWeek.Saturday or DayOfWeek.Sunday), Hour: >= 9 and < 19 };
+            if (working)
+            {
+                double used = random.NextDouble() * 12;
+                session = Math.Max(0, session - used);
+                weekly = Math.Max(0, weekly - used * 0.08);
+            }
+            lines.Add(System.Text.Json.JsonSerializer.Serialize(new UsageSample(t.ToUnixTimeSeconds(), id, Math.Round(session), Math.Round(weekly),
+                sessionReset.ToUnixTimeSeconds(), weeklyReset.ToUnixTimeSeconds())));
+        }
+        File.WriteAllLines(Path.Combine(AppPaths.AppDataDir, "usage-history.jsonl"), lines);
     }
 
     private static Profile Subscription(string name, string email, string subscription, string? tier)

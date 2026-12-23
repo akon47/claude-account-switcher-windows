@@ -84,11 +84,16 @@ public sealed class SessionKeepAliveService
 
                 // 캐시된 창이 곧 끝나거나(2분 내) 이미 지났거나 창 정보가 애매하면(resets_at 없음)
                 // 강제 새로고침으로 리셋 순간을 놓치지 않는다.
-                var cached = (await _usage.GetSessionUsageAsync(sources, p.Id)).Usage;
+                var result = await _usage.GetSessionUsageAsync(sources, p.Id);
+                var cached = result.Usage;
                 if (cached is { HasSessionWindow: false }) continue; // 5시간 창이 없는 플랜 — 유지할 세션이 없다
 
                 bool soonOrPast = cached?.Session is { } s && (s.ResetsAt is null || s.ResetsAt <= DateTimeOffset.UtcNow.AddMinutes(2));
-                var usage = soonOrPast ? (await _usage.GetSessionUsageAsync(sources, p.Id, force: true)).Usage : cached;
+                if (soonOrPast) result = await _usage.GetSessionUsageAsync(sources, p.Id, force: true);
+                // 조회가 실패하면 서비스가 직전 값을 준다 — 그 값의 초기화 시각이 지난 것은 "창이 없다"는 뜻이 아니다.
+                // (예전에는 이것을 가리지 않아, 오프라인·429 동안 5분마다 한마디를 보냈다.)
+                if (result.IsStale) continue;
+                var usage = result.Usage;
 
                 // 유효한 usage 응답(=활성 5시간 창 정보를 받음)인데 5시간 창이 없거나(resets_at 없음, 100%)
                 // 이미 지났다 = 활성 창 없음 → 한마디로 새 5시간 창을 시작한다.

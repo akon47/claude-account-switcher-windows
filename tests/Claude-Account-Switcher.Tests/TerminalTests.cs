@@ -420,7 +420,7 @@ public class TerminalTests
         Assert.Equal("", RunHook(script, statusFile, """{"hook_event_name":"PreToolUse","tool_name":"AskUserQuestion"}"""));
         Assert.Equal("", RunHook(script, statusFile, """{"hook_event_name":"Elicitation","mcp_server_name":"x"}"""));
         string[] lines = File.ReadAllLines(AttentionHooks.EventsFile(statusFile));
-        Assert.Equal(["PermissionRequest\tBash", "PreToolUse\tAskUserQuestion", "Elicitation\t"], lines);
+        Assert.Equal(["PermissionRequest\tBash\t", "PreToolUse\tAskUserQuestion\t", "Elicitation\t\t"], lines); // 앱이 답할 준비가 안 됐으면 요청 번호가 없다
 
         Assert.Equal(ProgramStatus.Permission, AttentionHooks.Parse(lines[0])!.Kind);
         Assert.Equal(ProgramStatus.Question, AttentionHooks.Parse(lines[1])!.Kind);

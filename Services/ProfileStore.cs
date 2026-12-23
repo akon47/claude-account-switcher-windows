@@ -23,7 +23,7 @@ public sealed class ProfileStore
     {
         AppPaths.EnsureDirs();
         // 처음 설치한 사용자는 "앱 안의 탭으로 열기"를 켠 채로 시작한다. 쓰던 사용자(파일에 그 값이 없다)는 꺼진 채로 두고 안내만 한다.
-        Data = TryRead(AppPaths.DataFile) ?? TryRead(AppPaths.DataFile + ".bak") ?? new() { OpenInApp = true };
+        Data = TryRead(AppPaths.DataFile) ?? TryRead(AppPaths.DataFile + ".bak") ?? new() { OpenInApp = true, ShareConfig = true };
 
         static AppData? TryRead(string path)
         {
@@ -65,14 +65,14 @@ public sealed class ProfileStore
                     bool owned = known.Contains(Path.GetFileName(dir)[..^ReloginSuffix.Length]);
                     bool finished = File.Exists(Path.Combine(dir, ".credentials.json"));
                     if (owned && (finished || Directory.GetLastWriteTimeUtc(dir) > DateTime.UtcNow.AddDays(-1))) continue;
-                    try { Directory.Delete(dir, recursive: true); } catch { /* 다음 시작 때 다시 */ }
+                    try { Junction.DeleteTree(dir); } catch { /* 다음 시작 때 다시 */ }
                     continue;
                 }
                 if (File.Exists(Path.Combine(dir, ".credentials.json"))) continue;
                 if (File.Exists(Path.Combine(dir, ".claude.json"))) continue;
                 if (Directory.Exists(Path.Combine(dir, "projects"))) continue;
                 if (ApiKeyAccount.Read(dir) is not null) continue; // API 키 계정은 자격증명 파일 없이 설정에 키만 있다
-                try { Directory.Delete(dir, recursive: true); } catch { /* 잠김 등 — 다음 시작 때 다시 */ }
+                try { Junction.DeleteTree(dir); } catch { /* 잠김 등 — 다음 시작 때 다시 */ }
             }
         }
         catch { /* best effort */ }
@@ -81,7 +81,8 @@ public sealed class ProfileStore
     public Profile? Active =>
         Data.ActiveProfileId is null ? null : Data.Profiles.FirstOrDefault(p => p.Id == Data.ActiveProfileId);
 
-    public bool HasCredentials(Profile p) => HasLogin(p);
+    /// <summary>이 계정으로 claude 를 띄울 수 있는지. 로그인이 파일이 아닌 곳에 있는 계정(<see cref="Profile.LoginOutOfReach"/>)도 띄울 수는 있다.</summary>
+    public bool HasCredentials(Profile p) => HasLogin(p) || p.LoginOutOfReach;
 
     /// <summary>이 계정으로 claude 를 쓸 수 있는 정보가 저장돼 있는지: 구독은 자격증명 파일, API 키 계정은 설정에 든 키.</summary>
     public static bool HasLogin(Profile p) =>
@@ -230,7 +231,7 @@ public sealed class ProfileStore
         Profile p = new() { Name = name, Kind = AccountKind.ApiKey };
         if (!ApiKeyAccount.Write(p.ConfigDir, settings))
         {
-            try { Directory.Delete(p.ConfigDir, recursive: true); } catch { /* best effort */ }
+            try { Junction.DeleteTree(p.ConfigDir); } catch { /* best effort */ }
             throw new InvalidOperationException(LocalizationManager.Instance["ErrApiSave"]);
         }
 
@@ -360,7 +361,7 @@ public sealed class ProfileStore
     {
         try
         {
-            if (Directory.Exists(ReloginDir(p))) Directory.Delete(ReloginDir(p), recursive: true);
+            if (Directory.Exists(ReloginDir(p))) Junction.DeleteTree(ReloginDir(p));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -376,6 +377,28 @@ public sealed class ProfileStore
         File.Move(temp, destination, overwrite: true);
     }
 
+    /// <summary>
+    /// ~/.claude 의 로그인이 계정 폴더의 것보다 나중에 갱신됐을 때만 계정 폴더로 가져온다(덮기 전 백업). 기본 계정을 새 창·탭으로 쓰면
+    /// 계정 폴더 쪽이 갱신되고 ~/.claude 에는 옛 토큰이 남는다 — 그것으로 덮으면 멀쩡하던 계정이 "다시 로그인 필요"가 된다.
+    /// </summary>
+    private static void PullHomeLogin(Profile p)
+    {
+        if (!CredentialsReader.IsNewer(AppPaths.ClaudeCredentials, p.CredentialsPath)) return;
+        if (File.Exists(p.CredentialsPath)) BackupCredentials(p.CredentialsPath, $"credentials-{p.Id}");
+        ReplaceFile(AppPaths.ClaudeCredentials, p.CredentialsPath);
+    }
+
+    /// <summary>
+    /// 이 계정으로 새 창·탭을 띄우기 직전: 기본 계정이고 터미널의 claude(~/.claude)가 그 사이 토큰을 갱신했으면 계정 폴더에도 옮긴다.
+    /// 안 그러면 새 창이 이미 폐기된 옛 토큰으로 시작해 로그인 오류가 날 수 있다.
+    /// </summary>
+    public void RefreshLoginFromHome(Profile p)
+    {
+        if (p.IsApiKey || AppPaths.IsReadOnly || p.Id != Data.ActiveProfileId || !File.Exists(AppPaths.ClaudeCredentials) || !HomeBelongsTo(p)) return;
+        try { PullHomeLogin(p); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 쓰는 중 — 있던 것으로 띄운다 */ }
+    }
+
     /// <summary>대상 프로필을 ~/.claude 활성 계정으로 전환한다.</summary>
     public void SwitchTo(Profile target)
     {
@@ -389,7 +412,7 @@ public sealed class ProfileStore
             try
             {
                 Directory.CreateDirectory(active.ConfigDir);
-                File.Copy(AppPaths.ClaudeCredentials, active.CredentialsPath, overwrite: true);
+                PullHomeLogin(active);
                 // 떠나는 계정의 oauthAccount 도 최신으로 보관
                 StoreAccount(active, ClaudeConfig.FromClaudeJson(ClaudeConfig.HomeConfigPath));
             }
@@ -409,7 +432,7 @@ public sealed class ProfileStore
         {
             if (!File.Exists(target.CredentialsPath))
             {
-                throw new InvalidOperationException(LocalizationManager.Instance.Tr("ErrNoSavedLogin", target.Name));
+                throw new InvalidOperationException(LocalizationManager.Instance.Tr(target.LoginOutOfReach ? "ErrLoginOutOfReach" : "ErrNoSavedLogin", target.Name));
             }
 
             // 앱이 얹어 둔 API 키가 남아 있으면 claude 가 로그인보다 그 키를 먼저 쓴다 → 구독 계정으로 갈 때는 걷어 낸다.
@@ -480,7 +503,7 @@ public sealed class ProfileStore
         catch
         {
             archived = null;
-            try { if (Directory.Exists(p.ConfigDir)) Directory.Delete(p.ConfigDir, recursive: true); }
+            try { if (Directory.Exists(p.ConfigDir)) Junction.DeleteTree(p.ConfigDir); }
             catch { /* best effort */ }
         }
 
@@ -515,7 +538,7 @@ public sealed class ProfileStore
             if (!Directory.Exists(dir)) return;
             foreach (var d in new DirectoryInfo(dir).GetDirectories().Where(d => d.CreationTimeUtc < DateTime.UtcNow - DeletedKeep))
             {
-                try { d.Delete(recursive: true); } catch { /* 잠김 — 다음 시작 때 다시 */ }
+                try { Junction.DeleteTree(d.FullName); } catch { /* 잠김 — 다음 시작 때 다시 */ }
             }
         }
         catch { /* best effort */ }

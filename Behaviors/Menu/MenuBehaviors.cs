@@ -29,8 +29,16 @@ public static class MenuBehaviors
 
     private static void OnMenuOpened(object sender, RoutedEventArgs e)
     {
-        if (sender is ContextMenu menu && GetOpenedCommand(menu) is { } cmd && cmd.CanExecute(null)) cmd.Execute(null);
+        if (sender is ContextMenu menu && GetOpenedCommand(menu) is { } cmd && GetOpenedCommandParameter(menu) is var parameter && cmd.CanExecute(parameter)) cmd.Execute(parameter);
     }
+
+    /// <summary><see cref="OpenedCommandProperty"/> 에 넘길 값(기본 null).</summary>
+    public static readonly DependencyProperty OpenedCommandParameterProperty = DependencyProperty.RegisterAttached(
+        "OpenedCommandParameter", typeof(object), typeof(MenuBehaviors), new PropertyMetadata(null));
+
+    public static object? GetOpenedCommandParameter(DependencyObject o) => o.GetValue(OpenedCommandParameterProperty);
+
+    public static void SetOpenedCommandParameter(DependencyObject o, object? value) => o.SetValue(OpenedCommandParameterProperty, value);
 
     public static readonly DependencyProperty SubmenuOpenedCommandProperty = DependencyProperty.RegisterAttached(
         "SubmenuOpenedCommand", typeof(ICommand), typeof(MenuBehaviors), new PropertyMetadata(null, OnSubmenuOpenedCommandChanged));

@@ -40,9 +40,10 @@ public static partial class Launcher
     /// 같은 대화를 그대로 잇는다(지원하지 않는 버전이면 붙이지 않는다).
     /// </param>
     /// <param name="statusBridge">앱 안 탭이 claude 의 상태(모델·한도)를 받아 볼 수 있게 상태줄 스크립트를 깔아 둘지.</param>
+    /// <param name="worktree">같은 저장소의 따로 떨어진 작업 폴더(git worktree)에서 시작할지. 만들고 치우는 일은 claude 가 한다.</param>
     /// <param name="runAsAdmin">관리자 권한으로 띄울 명령이면 true(환경 변수를 넘길 수 없어 PATH 를 명령 안에서 붙인다).</param>
     public static ShellCommand PrepareInProfile(Profile p, string? workingDir, ShellKind shell, bool skipPermissions, bool statusLine,
-        string? resumeSessionId = null, bool allowAccountSwitch = false, bool statusBridge = false, bool runAsAdmin = false)
+        string? resumeSessionId = null, bool allowAccountSwitch = false, bool statusBridge = false, bool runAsAdmin = false, bool worktree = false)
     {
         Directory.CreateDirectory(p.ConfigDir);
         // 이 계정으로 띄운 claude 하단의 계정 상태줄: 설정이 켜져 있으면 설치/갱신, 꺼져 있으면 우리 것 제거.
@@ -50,6 +51,7 @@ public static partial class Launcher
 
         string cwd = workingDir is not null && Directory.Exists(workingDir) ? workingDir : AppPaths.UserHome;
         string command = skipPermissions ? "claude --dangerously-skip-permissions" : "claude";
+        if (worktree) command += " --worktree";
         // 특정 세션 이어하기(--resume <id>): 세션 파일은 호출 측에서 이 프로필 폴더로 복사해 둔다.
         if (!string.IsNullOrEmpty(resumeSessionId))
         {
@@ -78,6 +80,31 @@ public static partial class Launcher
         if (p.Email is { Length: > 0 } email && EmailRegex().IsMatch(email)) command += " --email " + email;
         return Build(configDir ?? p.ConfigDir, AppPaths.UserHome, shell, command, "Claude login: " + p.Name, runAsAdmin: false);
     }
+
+    // 돌고 있는 동안의 창 제목. 이 제목이면 그 셸은 아직 앞 명령을 돌리는 중이다(다음 명령을 거기에 쳐 넣지 않는다).
+    public const string CommandRunningTitle = "Claude: running";
+
+    private const string CommandReadyTitle = "Claude: ready";
+
+    /// <summary>
+    /// 셸에 치다 만 글을 지우는 Esc 키(누름 · 뗌, win32 입력 방식). 날것(0x1B)으로 보내면 바로 뒤의 글자와 묶여 Alt+글자로 읽힌다 —
+    /// PowerShell 은 Alt+. 을 "지난 명령의 마지막 값 붙이기"로 받아 명령이 깨졌다.
+    /// </summary>
+    public const string ClearTypedKeys = "\u001b[27;1;27;1;0;1_\u001b[27;1;27;0;0;1_";
+
+    // 명령 탭의 PowerShell 에 심어 두는 함수. 다음 명령부터는 ". claude-run <번호>" 한 줄만 치면 되어 화면이 어지럽지 않다.
+    // 점(.)으로 부르므로 명령이 만든 변수와 cd 가 창에 남고, 도는 동안만 창 제목이 바뀐다.
+    private static string RunFunction =>
+        $"function global:claude-run($id) {{ $Host.UI.RawUI.WindowTitle='{CommandRunningTitle}'; "
+        + $"try {{ $casRun=[IO.File]::ReadAllText((Join-Path '{PsQuote(CommandBlocks.Folder)}' ($id + '.txt'))); Write-Host $casRun -ForegroundColor DarkGray; . ([scriptblock]::Create($casRun)) }} "
+        + $"finally {{ $Host.UI.RawUI.WindowTitle='{CommandReadyTitle}' }} }}; ";
+
+    /// <summary>
+    /// 이 계정의 설정 폴더로 셸만 열어 명령 한 줄을 돌린다(<see cref="CommandBlocks.Prepare"/>). 셸은 남아 있어 결과를 읽고 이어서 칠 수 있다.
+    /// 계정 폴더를 걸어 두므로 "claude mcp add …" 같은 명령도 이 계정에 적용된다.
+    /// </summary>
+    public static ShellCommand PrepareShell(Profile p, string workingDir, ShellKind shell, string line) =>
+        Build(p.ConfigDir, workingDir, shell, shell == ShellKind.PowerShell ? RunFunction + line : line, CommandReadyTitle, runAsAdmin: false);
 
     // 셸 명령줄에 그대로 들어가므로 따옴표·공백·셸 메타문자가 없는 평범한 주소만 넘긴다.
     [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+$")]

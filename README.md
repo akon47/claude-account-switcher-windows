@@ -77,6 +77,18 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
   - **Tidy tabs**: name a tab with F2, and reopen a closed tab with its conversation with Ctrl+Shift+Z. Show a single
     pane of a split layout (Ctrl+Shift+M) or make panes the same size, pick from the tab list when there are many
     tabs, and choose the font in Settings.
+  - **Run the commands Claude gives you**: when an answer says "paste this into PowerShell", **Run command** appears in the
+    status bar. Pick one, check it, and it runs in a shell pane below — no selecting, copying and pasting.
+  - **Answer permission requests right away**: when a tab you aren't looking at asks for permission, a small window in the
+    corner shows exactly what would run, with Allow and Deny.
+  - **New tab in a worktree**: opens a separate working folder of the same repository so two chats don't overwrite each
+    other's files.
+- **Same setup in every account** — use the CLAUDE.md, skills, agents, commands, rules and MCP servers in `~/.claude` from
+  all accounts. Anything an account has of its own is left alone, and turning it off removes only what was added.
+- **Account per folder** — assign an account to a folder and you're asked before opening it with another one. **Pick the
+  account for me** uses that account, or the one with the most limit left.
+- **Limit alerts and history** — when a limit drops below 10% you're told when it refills and which account has room, and
+  **Usage history** shows the last 7 or 30 days.
   - Links open with a click, multi-line pastes go in as one block, and Ctrl+C on a selection copies instead of
     interrupting. Ctrl + wheel changes the text size. Run as administrator still opens a separate window.
 - **Up to date at launch** — right before opening a new window or resuming a session, the app checks your update

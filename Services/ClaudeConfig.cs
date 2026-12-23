@@ -149,6 +149,26 @@ public static class ClaudeConfig
         catch { /* best effort — 못 올려도 claude 가 한 번 묻는 것으로 끝난다 */ }
     }
 
+    /// <summary>
+    /// .claude.json 을 읽어 <paramref name="mutate"/> 로 고치고, 바뀌었다고 하면(true) 임시 파일에 적어 바꿔 끼운다. 파일이 없으면 빈 객체에서 시작한다.
+    /// 읽고 쓰는 데 문제가 없었으면(바뀐 것이 없어도) true, 읽을 수 없는 파일이면 건드리지 않고 false.
+    /// </summary>
+    public static bool Update(string path, Func<JsonObject, bool> mutate)
+    {
+        try
+        {
+            bool exists = File.Exists(path);
+            string text = exists ? File.ReadAllText(path) : "";
+            if ((exists ? JsonNode.Parse(text) : new JsonObject()) is not JsonObject root) return false;
+            if (!mutate(root)) return true;
+            string temp = path + ".cas-tmp";
+            SavePreservingStyle(temp, root, text);
+            File.Move(temp, path, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return false; }
+    }
+
     private static void Backup(string path, string prefix)
     {
         try

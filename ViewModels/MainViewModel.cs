@@ -172,6 +172,8 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(LaunchButtonText));
         OnPropertyChanged(nameof(LaunchMenuText));
         OnPropertyChanged(nameof(LaunchTip));
+        UpdateShareIntro();
+        _ = CheckCredentialStoreAsync();
 
         UpdateHomeLogin();
         Cli.Refresh();
@@ -232,11 +234,52 @@ public sealed partial class MainViewModel : ObservableObject
     private void SetOpensTabs(bool value)
     {
         _launch.SetOpensTabs(value);
+        UpdateShareIntro();
         OnPropertyChanged(nameof(ShowTabsIntro));
         OnPropertyChanged(nameof(LaunchButtonText));
         OnPropertyChanged(nameof(LaunchMenuText));
         OnPropertyChanged(nameof(LaunchTip));
     }
+
+    /// <summary>
+    /// "꾸며 둔 설정을 모든 계정에서" 안내 띠를 보일지: 쓰던 사용자가 아직 고르지 않았고, ~/.claude 에 나눌 것이 있을 때.
+    /// 안내 띠가 겹치지 않게 탭 안내에 답한 뒤에 보인다.
+    /// </summary>
+    [ObservableProperty] private bool _showShareIntro;
+
+    private void UpdateShareIntro() => ShowShareIntro = _store.Data.ShareConfig is null && !ShowTabsIntro && Profiles.Count > 0 && SharedConfig.HasAnything();
+
+    [RelayCommand]
+    private async Task EnableShare()
+    {
+        await SetShareAsync(true);
+        ShowToast(L["ToastShareOn"], ToastKind.Success, L["ToastUndo"], new AsyncRelayCommand(() => SetShareAsync(false)));
+    }
+
+    [RelayCommand]
+    private Task DismissShareIntro() => SetShareAsync(false);
+
+    private async Task SetShareAsync(bool value)
+    {
+        ShowShareIntro = false;
+        await _launch.SetShareConfigAsync(value);
+    }
+
+    /// <summary>로그인이 앱이 읽을 수 없는 곳(Windows 자격 증명 관리자)으로 옮겨 간 계정이 있다.</summary>
+    [ObservableProperty] private bool _hasOutOfReachLogin;
+
+    private async Task CheckCredentialStoreAsync()
+    {
+        bool changed = await CredentialStoreCheck.UpdateAsync(_store.Data.Profiles.ToList());
+        HasOutOfReachLogin = _store.Data.Profiles.Any(p => p.LoginOutOfReach);
+        if (!changed) return;
+        ReloadFromStore();
+        Changed?.Invoke();
+    }
+
+    /// <summary>사용량 추이 창(머리줄 버튼 · 행 메뉴). 행에서 열면 그 계정을 보여 준다.</summary>
+    [RelayCommand]
+    private void UsageHistory(ProfileItemViewModel? item) => _dialogs.ShowUsageHistory(item?.Profile);
 
     /// <summary>안내 띠의 [무시]: 이 이메일은 다시 묻지 않는다.</summary>
     [RelayCommand]
@@ -361,7 +404,7 @@ public sealed partial class MainViewModel : ObservableObject
                 return;
             }
 
-            if (!_store.HasCredentials(p))
+            if (!ProfileStore.HasLogin(p))
             {
                 p.LastUsage = null;
                 p.NeedsRelogin = false; // 자격증명 자체가 없음 = "로그인 필요"(재로그인 상태가 아님)
@@ -449,6 +492,7 @@ public sealed partial class MainViewModel : ObservableObject
     private static (AccountStatus Kind, string Text) ResolveStatus(Profile p, bool hasCredentials, bool isActive)
     {
         if (!hasCredentials) return (AccountStatus.NeedLogin, L[p.IsApiKey ? "StatusNeedKey" : "StatusNeedLogin"]);
+        if (p.LoginOutOfReach && !p.IsApiKey) return (isActive ? AccountStatus.Active : AccountStatus.SignedIn, L["StatusOutOfReach"]);
         if (p.NeedsRelogin && !p.IsApiKey) return (AccountStatus.Expired, L["StatusExpired"]);
         if (isActive) return (AccountStatus.Active, L["StatusActive"]);
         return (AccountStatus.SignedIn, L[p.IsApiKey ? "StatusKeySaved" : "StatusSignedIn"]);

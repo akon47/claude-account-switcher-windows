@@ -139,6 +139,15 @@ public sealed class TerminalService : IDisposable
         if (e.PropertyName == nameof(TerminalSession.NeedsAttention)) Changed?.Invoke();
     }
 
+    /// <summary>권한 확인을 앱이 대신 답할 수 있게 훅이 기다리고 있다(요청 번호). <see cref="AttentionRequested"/> 다음에 온다.</summary>
+    public event Action<TerminalSession, string>? PermissionRequested;
+
+    /// <summary>탭의 claude 가 새 상태를 알려 왔다(모델·한도).</summary>
+    public event Action<TerminalSession, TerminalStatus>? StatusReported;
+
+    /// <summary>탭이 목록에 들어왔다(새로 열림 · 다시 붙음).</summary>
+    public event Action<TerminalSession>? Tracked;
+
     /// <summary>이 탭의 계정이 한도를 다 썼다(claude 가 알려 준 값으로 안다). 한도가 풀릴 때까지 탭마다 한 번만 알린다.</summary>
     public event Action<TerminalSession>? LimitReached;
 
@@ -171,6 +180,7 @@ public sealed class TerminalService : IDisposable
         session.AttentionRequested += OnAttention;
         session.StartFailed += OnStartFailed;
         Sessions.Add(session);
+        Tracked?.Invoke(session);
         EnsureTimer();
     }
 
@@ -255,8 +265,10 @@ public sealed class TerminalService : IDisposable
             _eventOffsets[session.Id] = seen + System.Text.Encoding.UTF8.GetByteCount(added[..(end + 1)]);
 
             // 가장 최근 것만 뜻이 있다(지나간 물음은 이미 답했다).
-            if (added[..end].Split('\n').Select(AttentionHooks.Parse).LastOrDefault(status => status is not null) is { } waiting)
+            string[] lines = added[..end].Split('\n');
+            if (lines.Select(AttentionHooks.Parse).LastOrDefault(status => status is not null) is { } waiting)
                 session.ReportWaiting(waiting);
+            foreach (string id in lines.Select(AttentionHooks.ParseRequestId).OfType<string>()) PermissionRequested?.Invoke(session, id);
         }
         catch (IOException) { /* 적는 중 — 다음 틱에 다시 */ }
         catch (UnauthorizedAccessException) { /* 위와 같음 */ }
@@ -272,6 +284,7 @@ public sealed class TerminalService : IDisposable
             if (TerminalStatus.Parse(File.ReadAllBytes(file.FullName)) is not { } status) return;
             session.Status = status;
             CheckLimit(session, status);
+            StatusReported?.Invoke(session, status);
         }
         catch (IOException) { /* 바꿔치기하는 순간 — 다음 틱에 다시 */ }
         catch (UnauthorizedAccessException) { /* 위와 같음 */ }

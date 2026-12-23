@@ -62,11 +62,62 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     }
 
     /// <summary>명령을 탭 또는 새 창으로 띄운다.</summary>
-    private void Run(Profile p, ShellCommand command, TerminalKind kind, bool inApp, bool runAsAdmin)
+    private TerminalSession? Run(Profile p, ShellCommand command, TerminalKind kind, bool inApp, bool runAsAdmin)
     {
-        if (inApp) terminals.Open(p, command, kind, AttentionHooks.IsInstalled(p));
-        else Launcher.Start(command, runAsAdmin);
+        if (inApp) return terminals.Open(p, command, kind, AttentionHooks.IsInstalled(p));
+        Launcher.Start(command, runAsAdmin);
+        return null;
     }
+
+    /// <summary>
+    /// ~/.claude 의 지침·스킬·에이전트·MCP 를 모든 계정에서 쓸지 정한다(<see cref="SharedConfig"/>). 곧바로 모든 계정 폴더에 넣거나 걷어 낸다.
+    /// </summary>
+    public Task SetShareConfigAsync(bool value)
+    {
+        store.Data.ShareConfig = value;
+        store.Save();
+        var profiles = store.Data.Profiles.ToList();
+        return Task.Run(() => SharedConfig.ApplyAll(profiles, value));
+    }
+
+    /// <summary>
+    /// 이 폴더를 열 계정을 고른다: 폴더에 정해 둔 계정이 있으면 그 계정, 없으면 지금 한도가 가장 여유 있는 계정, 그것도 모르면 기본 계정.
+    /// 쓸 수 있는 계정이 없으면 null.
+    /// </summary>
+    public Profile? Suggest(string folder)
+    {
+        if (FolderAccounts.Find(store.Data, folder) is { } bound && store.HasCredentials(bound)) return bound;
+        return AccountAdvisor.Best(store.Data.Profiles.Where(store.HasCredentials), DateTimeOffset.Now)
+            ?? (store.Active is { } active && store.HasCredentials(active) ? active : store.Data.Profiles.FirstOrDefault(store.HasCredentials));
+    }
+
+    /// <summary>이 폴더에 다른 계정을 정해 뒀으면 어느 계정으로 열지 묻는다.</summary>
+    private Profile ConfirmFolderAccount(Profile chosen, string folder)
+    {
+        if (FolderAccounts.Find(store.Data, folder) is not { } bound || bound.Id == chosen.Id || !store.HasCredentials(bound)) return chosen;
+        return dialogs.Confirm(L["FolderAccountTitle"], L.Tr("FolderAccountAsk", bound.Name, folder), L.Tr("FolderAccountUse", bound.Name), L.Tr("FolderAccountKeep", chosen.Name))
+            ? bound : chosen;
+    }
+
+    /// <summary>
+    /// Claude 가 적어 준 명령을 이 탭의 계정·폴더로 돌린다. 앞서 쓰던 명령 탭이 쉬고 있으면 거기서 이어 돌리고(변수와 cd 가 남아 있다),
+    /// 아니면 새로 연다. 이어 돌렸으면 그 탭, 새로 열었으면 null.
+    /// </summary>
+    public TerminalSession? RunCommand(TerminalSession source, CommandBlock block)
+    {
+        var (shell, line) = CommandBlocks.Prepare(block);
+        if (shell == ShellKind.PowerShell && FindIdleShell(source) is { } idle)
+        {
+            idle.Connection.SendInput(Launcher.ClearTypedKeys + line + "\r");
+            return idle;
+        }
+        terminals.Open(source.Profile, Launcher.PrepareShell(source.Profile, source.WorkingDirectory, shell, line), TerminalKind.Shell);
+        return null;
+    }
+
+    private TerminalSession? FindIdleShell(TerminalSession source) => terminals.Sessions.FirstOrDefault(s =>
+        s is { Kind: TerminalKind.Shell, IsExited: false } && s.Profile.Id == source.Profile.Id && s.WorkingDirectory == source.WorkingDirectory
+        && s.Command.FileName == "powershell.exe" && s.ProgramTitle is { } title && title != Launcher.CommandRunningTitle);
 
     /// <summary>스킵 권한 값을 결정한다. 기억값이 있으면 그대로, 없으면 다이얼로그로 묻는다. 취소 시 null.</summary>
     public bool? ResolveSkipPermissions(string profileName)
@@ -126,17 +177,21 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     }
 
     /// <summary>지정 폴더에서 이 계정으로 새 창(또는 탭)을 띄운다. claude 설치나 스킵권한을 묻는 단계에서 취소하면 false.</summary>
-    public async Task<bool> LaunchNewWindowAsync(Profile p, string workingDir, bool? inApp = null)
+    /// <param name="askFolderAccount">폴더에 다른 계정을 정해 뒀으면 물을지. 이미 그 계정으로 쓰고 있는 탭을 하나 더 열 때는 묻지 않는다.</param>
+    /// <param name="worktree">git worktree 에서 시작할지(<see cref="Launcher.PrepareInProfile"/>).</param>
+    public async Task<bool> LaunchNewWindowAsync(Profile p, string workingDir, bool? inApp = null, bool askFolderAccount = true, bool worktree = false)
     {
         if (!await cli.EnsureInstalledAsync()) return false;
+        if (askFolderAccount) p = ConfirmFolderAccount(p, workingDir);
         if (ResolveSkipPermissions(p.Name) is not { } skip) return false;
 
         await cli.UpdateBeforeLaunchAsync(); // 새 버전이 있으면 먼저(새 창이 최신으로 열리게)
         PrepareConfig(p);
         bool tab = OpensInApp(inApp);
         bool admin = !tab && store.Data.RunAsAdmin;
-        Run(p, Launcher.PrepareInProfile(p, workingDir, store.Data.Shell, skip, store.Data.StatusLine, statusBridge: tab || store.Data.OpenInApp == true, runAsAdmin: admin),
+        var session = Run(p, Launcher.PrepareInProfile(p, workingDir, store.Data.Shell, skip, store.Data.StatusLine, statusBridge: tab || store.Data.OpenInApp == true, runAsAdmin: admin, worktree: worktree),
             TerminalKind.Chat, tab, admin);
+        if (worktree && session is not null) session.CustomName = L.Tr("TermWorktreeName", session.FolderName);
         store.Data.LastWorkingDir = workingDir;
         RememberFolder(workingDir);
         p.LastUsed = DateTime.Now;
@@ -233,7 +288,9 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
 
     private void PrepareConfig(Profile p)
     {
+        store.RefreshLoginFromHome(p);
         SessionRetention.Ensure(p.ConfigDir, store.Data.SessionRetentionDays);
+        if (store.Data.ShareConfig is { } share) SharedConfig.Apply(p, share);
 
         // 앱 안 탭: claude 가 권한 확인·질문의 답을 기다릴 때 탭이 알 수 있게 훅을 걸어 둔다(탭이 아니면 훅은 아무 일도 하지 않는다).
         EnsureAttentionHooks(p);

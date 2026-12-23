@@ -94,7 +94,7 @@ public static partial class ClaudeCli
     /// 입력은 바로 닫아 프롬프트를 기다리며 멈추지 않게 하고, 격리 폴더 지정(CLAUDE_CONFIG_DIR)은 물려주지 않는다.
     /// 시간을 넘기면 프로세스 트리를 끝내고 <see cref="TimeoutException"/>.
     /// </summary>
-    public static async Task<(int ExitCode, string Output)> RunAsync(string path, string arguments, TimeSpan timeout, CancellationToken ct = default)
+    public static async Task<(int ExitCode, string Output)> RunAsync(string path, string arguments, TimeSpan timeout, CancellationToken ct = default, string? configDir = null)
     {
         var psi = StartInfo(path, arguments);
         psi.RedirectStandardInput = true;
@@ -102,7 +102,8 @@ public static partial class ClaudeCli
         psi.RedirectStandardError = true;
         psi.StandardOutputEncoding = Encoding.UTF8;
         psi.StandardErrorEncoding = Encoding.UTF8;
-        psi.Environment.Remove("CLAUDE_CONFIG_DIR");
+        if (configDir is null) psi.Environment.Remove("CLAUDE_CONFIG_DIR");
+        else psi.Environment["CLAUDE_CONFIG_DIR"] = configDir;
         psi.Environment["NO_COLOR"] = "1";
 
         using var process = Process.Start(psi) ?? throw new InvalidOperationException(path);

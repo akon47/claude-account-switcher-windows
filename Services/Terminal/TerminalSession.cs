@@ -15,6 +15,9 @@ public enum TerminalKind
 
     /// <summary>계정 로그인(<c>claude auth login</c>).</summary>
     Login,
+
+    /// <summary>Claude 가 적어 준 명령을 돌리는 평범한 셸.</summary>
+    Shell,
 }
 
 /// <summary>
@@ -101,7 +104,7 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     /// (같은 폴더로 연 탭 여럿을 구분한다). 로그인 탭은 "로그인".
     /// </summary>
     public string TabDetail => Kind == TerminalKind.Login ? LocalizationManager.Instance["TermLoginTab"]
-        : CustomName ?? AutoDetail;
+        : CustomName ?? (Kind == TerminalKind.Shell ? $"{LocalizationManager.Instance["TermShellTab"]} · {FolderName}" : AutoDetail);
 
     /// <summary>이름을 붙이지 않았을 때 보이는 글(폴더 · 주제).</summary>
     public string AutoDetail => Topic is { } topic ? $"{FolderName} · {topic}" : FolderName;
@@ -581,7 +584,7 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         try
         {
             File.Delete(StatusFile);
-            File.Delete(AttentionHooks.EventsFile(StatusFile));
+            foreach (string file in Directory.EnumerateFiles(AppPaths.TerminalStatusDir, Id + ".json.*")) File.Delete(file); // 사건 · 권한 요청과 답
         }
         catch { /* 남아도 다음 시작 때 정리된다 */ }
         TerminalRecord.Delete(Id);

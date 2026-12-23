@@ -80,6 +80,13 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
     public void ShowSessionBrowser() =>
         Show(new SessionBrowserWindow { DataContext = services.GetRequiredService<SessionBrowserViewModel>() });
 
+    public void ShowUsageHistory(Profile? profile = null)
+    {
+        var vm = services.GetRequiredService<UsageHistoryViewModel>();
+        if (profile is not null) vm.Select(profile);
+        Show(new UsageHistoryWindow { DataContext = vm });
+    }
+
     public string? ShowSaveFile(string title, string filter, string defaultFileName)
     {
         Microsoft.Win32.SaveFileDialog dlg = new()

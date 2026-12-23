@@ -1,0 +1,95 @@
+using System.Windows.Threading;
+using ClaudeAccountSwitcher.Models;
+
+namespace ClaudeAccountSwitcher.Services;
+
+/// <summary>한도가 얼마 남지 않았다. Weekly 면 주간 한도, 아니면 5시간 한도. Better 는 대신 쓸 만한 계정(없으면 null).</summary>
+public sealed record LowUsageAlert(Profile Profile, bool Weekly, UsageWindow Window, Profile? Better);
+
+/// <summary>
+/// 관리 창을 열지 않아도 모든 구독 계정의 남은 한도를 10분마다 살핀다: 추이를 적고(<see cref="UsageHistory"/>), 한도가 10% 아래로
+/// 떨어지는 순간 알린다. 탭의 claude 가 실시간으로 알려 준 값도 여기로 온다(<see cref="Observe"/>).
+/// </summary>
+public sealed class UsageMonitor
+{
+    /// <summary>남은 양이 이 아래로 떨어지면 알린다(%).</summary>
+    public const double LowPercent = 10;
+
+    private const double RecoveredPercent = 40;
+
+    private static readonly TimeSpan Interval = TimeSpan.FromMinutes(10);
+
+    private readonly ProfileStore _store;
+    private readonly UsageService _usage;
+    private readonly DispatcherTimer _timer;
+    private readonly Dictionary<(string Id, bool Weekly), double> _seen = [];
+    private readonly HashSet<(string Id, bool Weekly)> _alerted = [];
+    private bool _busy;
+
+    public UsageMonitor(ProfileStore store, UsageService usage, UsageHistory history, Terminal.TerminalService terminals)
+    {
+        _store = store;
+        _usage = usage;
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        usage.Fetched += (id, value) => dispatcher.BeginInvoke(() =>
+        {
+            history.Add(id, value, DateTimeOffset.Now);
+            if (_store.Data.Profiles.FirstOrDefault(p => p.Id == id) is { } p) Observe(p, value);
+        });
+        terminals.StatusReported += (session, status) =>
+        {
+            if (!session.Profile.IsApiKey) Observe(session.Profile, new SessionUsage(status.Session, status.Weekly, []));
+        };
+        _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = Interval };
+        _timer.Tick += async (_, _) => await PollAsync();
+    }
+
+    /// <summary>한도가 10% 아래로 막 떨어졌다. 같은 한도는 다시 넉넉해질 때까지 한 번만 온다.</summary>
+    public event Action<LowUsageAlert>? RunningLow;
+
+    public void Start()
+    {
+        _timer.Start();
+        _ = PollAsync();
+    }
+
+    /// <summary>모든 구독 계정을 조회한다(5분 안에 조회한 값이 있으면 그것). 값은 <see cref="Profile.LastUsage"/> 에 들어간다.</summary>
+    public async Task PollAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            foreach (var p in _store.Data.Profiles.Where(p => !p.IsApiKey && ProfileStore.HasLogin(p)).ToList())
+            {
+                var result = await _usage.GetSessionUsageAsync(_store.CredentialSources(p), p.Id);
+                if (result.State != UsageState.Unavailable) p.NeedsRelogin = result.NeedsRelogin;
+                if (result.Usage is { } usage) p.LastUsage = usage;
+            }
+        }
+        catch { /* 다음 번에 다시 */ }
+        finally { _busy = false; }
+    }
+
+    /// <summary>
+    /// 새 값을 본다. 직전에 본 값이 10% 위였는데 아래로 내려왔을 때만 알린다 — 앱을 켤 때 이미 낮은 계정까지 한꺼번에 알리지 않는다.
+    /// 다 쓴 것(0%)은 탭의 "한도를 다 썼어요" 알림이 맡는다.
+    /// </summary>
+    public void Observe(Profile p, SessionUsage usage)
+    {
+        bool weekly = Crossed(p.Id, true, usage.Weekly), session = Crossed(p.Id, false, usage.Session);
+        if (!weekly && !session) return;
+        var window = weekly ? usage.Weekly! : usage.Session!; // 둘 다면 더 오래 막히는 주간을 말한다
+        RunningLow?.Invoke(new LowUsageAlert(p, weekly, window, AccountAdvisor.Best(_store.Data.Profiles, DateTimeOffset.Now, p.Id)));
+    }
+
+    private bool Crossed(string id, bool weekly, UsageWindow? window)
+    {
+        if (window is null) return false;
+        bool known = _seen.TryGetValue((id, weekly), out double before);
+        _seen[(id, weekly)] = window.RemainingPercent;
+        if (window.RemainingPercent > RecoveredPercent) _alerted.Remove((id, weekly)); // 한도가 다시 찼다 — 다음에 또 알린다
+        // 조회한 값과 탭이 알려 준 값은 조금씩 어긋나 10% 언저리를 오갈 수 있다. 그래서 다시 찰 때까지는 한 번만.
+        return known && before > LowPercent && window.RemainingPercent is > 0 and <= LowPercent && _alerted.Add((id, weekly));
+    }
+}

@@ -23,6 +23,7 @@ public static class Diagnostics
         text.AppendLine($"Tabs in app: {(data.OpenInApp is { } tabs ? OnOff(tabs) : "not chosen")} (open: {openTabs}, host: {OnOff(hostAvailable, "available", "missing")})");
         text.AppendLine($"Shell: {data.Shell} · Run as admin: {OnOff(data.RunAsAdmin)} · Skip permissions: {(data.SkipPermissions is { } skip ? OnOff(skip) : "ask")}");
         text.AppendLine($"Status line: {OnOff(data.StatusLine)} · Explorer menu: {OnOff(data.ExplorerMenu == true)} · New context menu: {OnOff(data.ModernExplorerMenu)}");
+        text.AppendLine($"Shared setup: {(data.ShareConfig is { } share ? OnOff(share) : "not chosen")} · Folder accounts: {data.FolderAccounts.Count} · Low usage alerts: {OnOff(data.LowUsageAlerts)} · Answer from popup: {OnOff(data.ApproveFromPopup)}");
         text.AppendLine($"Notifications: {OnOff(data.TerminalNotifications)} · Keep awake: {OnOff(data.KeepAwakeWhileWorking)}");
         text.Append($"Update check: {OnOff(data.AutoUpdateCheck)} · Update Claude Code before launch: {OnOff(data.AutoUpdateCli)} · History: {(data.SessionRetentionDays is { } days ? days + " days" : "default")}");
         return text.ToString();

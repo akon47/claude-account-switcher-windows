@@ -65,7 +65,9 @@ public enum UsageState
 public sealed record PlanInfo(string? OrganizationType, string? RateLimitTier, string? DisplayName);
 
 /// <summary>사용량 조회 결과. Usage 는 State == Ok 일 때만 채워진다. Plan 은 함께 받은 지금의 플랜(못 받았으면 null).</summary>
-public sealed record UsageResult(SessionUsage? Usage, UsageState State, PlanInfo? Plan = null)
+/// <param name="IsStale">이번 조회는 실패했고 직전 정상값을 대신 준 것이다. 화면에는 써도 되지만, 이 값의 초기화 시각이 지났다고
+/// "한도가 풀렸다"고 판단하면 안 된다(세션 자동 시작·알림).</param>
+public sealed record UsageResult(SessionUsage? Usage, UsageState State, PlanInfo? Plan = null, bool IsStale = false)
 {
     public static readonly UsageResult Unauthorized = new(null, UsageState.Unauthorized);
     public static readonly UsageResult Unavailable = new(null, UsageState.Unavailable);
@@ -106,6 +108,9 @@ public sealed class UsageService
     /// </summary>
     public Func<string, UsageResult?>? SampleSource { get; set; }
 
+    /// <summary>서버에서 새 값을 받았다(계정 Id, 사용량). 캐시나 직전 값을 돌려줄 때는 오지 않는다.</summary>
+    public event Action<string, SessionUsage>? Fetched;
+
     /// <summary>
     /// 캐시를 적용해 사용량을 조회한다. cacheKey 는 보통 프로필 Id.
     /// credentialsPaths 는 이 계정의 자격증명 후보(우선순위 순) — 활성 프로필이면 ~/.claude 의 라이브
@@ -139,12 +144,14 @@ public sealed class UsageService
                 && _cache.TryGetValue(cacheKey, out var prev) && prev.Result.State is UsageState.Ok)
             {
                 // 일시적 실패: 마지막 정상값을 유지하되 At 을 갱신해 잠시 재시도하지 않는다(백오프).
-                _cache[cacheKey] = (prev.Result, DateTime.UtcNow, after);
-                return prev.Result;
+                var stale = prev.Result with { IsStale = true };
+                _cache[cacheKey] = (stale, DateTime.UtcNow, after);
+                return stale;
             }
 
             _cache[cacheKey] = (result, DateTime.UtcNow, after);
         }
+        if (result is { State: UsageState.Ok, Usage: { } fresh }) Fetched?.Invoke(cacheKey, fresh);
         return result;
     }
 

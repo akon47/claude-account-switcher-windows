@@ -52,11 +52,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _retentionStatus = "";
 
     private readonly Services.Terminal.TerminalService _terminals;
+    private readonly ApprovalService _approvals;
 
     public SettingsViewModel(ProfileStore store, UpdateCoordinator updates, IDialogService dialogs, ClaudeCliService cli, LaunchService launch,
-        Services.Terminal.TerminalService terminals)
+        Services.Terminal.TerminalService terminals, ApprovalService approvals)
     {
         _store = store;
+        _approvals = approvals;
         _terminals = terminals;
         _launch = launch;
         _updates = updates;
@@ -70,6 +72,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _selectedLanguage = Languages.FirstOrDefault(l => l.Culture == L.Culture) ?? Languages[0];
 
         BuildRetentionOptions();
+        LoadFolderRows();
         _ = MeasureHistoryAsync();
     }
 
@@ -105,6 +108,87 @@ public sealed partial class SettingsViewModel : ObservableObject
         _ = Task.Run(() => SessionRetention.Apply(profiles, value.Days, previous))
             .ContinueWith(_ => RetentionStatus = L[value.Days is null ? "RetentionAppliedDefault" : "RetentionApplied"],
                 TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    // ---------------- 모든 계정에 같은 설정 · 폴더별 계정 ----------------
+
+    /// <summary>~/.claude 의 지침·스킬·에이전트·MCP 를 모든 계정에서 쓸지(<see cref="SharedConfig"/>).</summary>
+    public bool ShareConfig
+    {
+        get => _store.Data.ShareConfig == true;
+        set => _ = ApplyShareAsync(value);
+    }
+
+    /// <summary>바꾼 결과 한 줄. 비어 있으면 화면에 나오지 않는다.</summary>
+    [ObservableProperty] private string _shareStatus = "";
+
+    private async Task ApplyShareAsync(bool value)
+    {
+        ShareStatus = L["SetApplying"];
+        await _launch.SetShareConfigAsync(value);
+        ShareStatus = L[value ? "RetentionApplied" : "SetShareRemoved"];
+        OnPropertyChanged(nameof(ShareConfig));
+    }
+
+    /// <summary>폴더별 계정 한 줄. 계정을 바꾸면 바로 저장한다.</summary>
+    public sealed partial class FolderAccountRow(ProfileStore store, FolderAccount rule) : ObservableObject
+    {
+        public FolderAccount Rule { get; } = rule;
+        public string Folder { get; } = rule.Path;
+        public IReadOnlyList<Profile> Accounts => store.Data.Profiles;
+
+        public Profile? Account
+        {
+            get => store.Data.Profiles.FirstOrDefault(p => p.Id == Rule.ProfileId);
+            set
+            {
+                if (value is null) return;
+                Rule.ProfileId = value.Id;
+                store.Save();
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public System.Collections.ObjectModel.ObservableCollection<FolderAccountRow> FolderRows { get; } = [];
+
+    // 지워진 계정의 것은 보이지 않되 남겨 둔다(삭제를 되돌리면 다시 쓰인다).
+    private void LoadFolderRows()
+    {
+        FolderRows.Clear();
+        foreach (var rule in _store.Data.FolderAccounts.Where(r => _store.Data.Profiles.Any(p => p.Id == r.ProfileId)))
+            FolderRows.Add(new FolderAccountRow(_store, rule));
+    }
+
+    /// <summary>폴더를 골라 더한다. 계정은 일단 기본 계정으로 두고 줄에서 바꾸게 한다.</summary>
+    [RelayCommand]
+    private void AddFolderAccount()
+    {
+        if ((_store.Active ?? _store.Data.Profiles.FirstOrDefault()) is not { } account) return;
+        if (_dialogs.PickFolder(L["SetFoldersPick"], _store.Data.LastWorkingDir) is not { } folder) return;
+        if (FolderAccounts.Exact(_store.Data, folder) is null) FolderAccounts.Set(_store.Data, folder, account.Id);
+        _store.Save();
+        LoadFolderRows();
+    }
+
+    [RelayCommand]
+    private void RemoveFolderAccount(FolderAccountRow row)
+    {
+        _store.Data.FolderAccounts.Remove(row.Rule);
+        _store.Save();
+        FolderRows.Remove(row);
+    }
+
+    public bool LowUsageAlerts
+    {
+        get => _store.Data.LowUsageAlerts;
+        set { _store.Data.LowUsageAlerts = value; _store.Save(); OnPropertyChanged(); }
+    }
+
+    public bool ApproveFromPopup
+    {
+        get => _store.Data.ApproveFromPopup;
+        set { _store.Data.ApproveFromPopup = value; _store.Save(); _approvals.Enabled = value; OnPropertyChanged(); }
     }
 
     /// <summary>모든 계정의 대화 기록 양을 백그라운드에서 센다.</summary>

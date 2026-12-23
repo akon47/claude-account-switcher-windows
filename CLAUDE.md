@@ -79,7 +79,7 @@
   **인스톨러·언인스톨러에서 앱을 끝낼 때 `taskkill /T` 금지(0.15.1 수정)**: 앱이 띄운 새 창(PowerShell·cmd → claude)은 앱의 자식
   프로세스라, 트리째 끝내면 업데이트·제거할 때마다 사용자가 열어 둔 claude 대화가 전부 꺼졌다(0.15.0 까지 실제로 그랬고,
   0.15.1 시험 중에도 이 세션이 그렇게 꺼졌다). `taskkill /F /IM <exe>` 로 앱만 끝낸다 — 자식 창은 부모가 죽어도 살아 있다.
-- **버전**: csproj `<Version>`(현재 0.21.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.22.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -533,6 +533,26 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   **사람 손으로 안 해 본 것**: 단축키로 크게 보기를 오가는 것(화면이 칸을 옮겨 다닌다 — 그리기는 찍어서 확인) · 탭 목록 메뉴에서 고르기 ·
   한도 풀림 알림(시각이 지나야 뜬다) · 대화가 아주 많을 때 내용 검색의 속도.
 - **0.21.1**(2026-12-22): 떼어 낸 창을 X 로 닫으면 "예상하지 못한 오류" 창이 뜨고 빈 창이 남던 것(아래 함정).
+- **0.22.0**(2026-12-23): 버그 둘 + 기능 여덟. 아래 "0.22.0 함정"도 볼 것.
+  ① **로그인 되돌려 저장 보호**: 전환할 때 `~/.claude` 의 로그인을 떠나는 계정 폴더에 무조건 덮어썼다 — 새 창(계정 폴더)에서 이미 갱신한
+  토큰을 옛것으로 되돌려 로그인이 풀릴 수 있었다. 이제 더 새것일 때만(`CredentialsReader.IsNewer` = expiresAt, 같으면 파일 시각) 옮기고
+  백업한다(`ProfileStore.PullHomeLogin`). 반대로 기본 계정의 새 창을 띄우기 직전에는 `~/.claude` 의 더 새 토큰을 계정 폴더로 가져온다.
+  ② **자동 시작 되풀이**: 사용량 조회가 실패해 옛 값을 다시 쓰는 동안(`UsageResult.IsStale`) "창이 끝났다"로 읽고 5분마다 "hi" 를 보낼 수 있었다.
+  ③ **모든 계정에 같은 설정**(`Services/SharedConfig.cs`, `AppData.ShareConfig` null=아직 안 물음): 스킬 등 폴더는 정션, 낱개 파일은 복사, CLAUDE.md 는
+  `@~/.claude/CLAUDE.md` 한 줄, MCP 는 항목만. 넣은 것은 계정 폴더 `.cas-shared.json` 에 적고 그것만 바꾸고 지운다(settings.json 은 나누지 않는다).
+  쓰던 사용자는 관리 창 안내 띠로 한 번 묻는다. 실행 직전마다 맞춘다(`LaunchService.PrepareConfig`).
+  ④ **폴더별 계정**(`FolderAccounts`, 설정 카드 · 탭 메뉴) + **계정 알아서 고르기**(트레이 · [+] 메뉴, `LaunchService.Suggest` → `AccountAdvisor`).
+  ⑤ **한도 알림**(`UsageMonitor`, 10분마다 + 탭의 상태): 10% 아래로 떨어지는 순간 한 번, 40% 위로 차야 다시. ⑥ **Windows 자격 증명 관리자 감지**
+  (`CredentialStoreCheck`): 파일이 없는데 `claude auth status` 는 로그인됨이면 "앱이 읽을 수 없음"으로 보이고 까닭을 띠로 말한다(다시 로그인하라고 하지 않는다).
+  ⑦ **권한 확인에 바로 답하기**(`ApprovalService` · `Views/ApprovalWindow`): PermissionRequest 훅이 요청을 `<상태>.ask-<번호>` 로 넘기고
+  `<상태>.answer-<번호>` 를 기다렸다가 결정을 출력한다. 앱이 살아 있을 때만(`.owner` 의 프로세스 번호) 기다린다. claude 는 그동안에도 터미널에
+  확인 창을 띄우므로 어느 쪽에서 답해도 된다. 질문·계획 승인은 넘기지 않는다. ⑧ **사용량 추이**(`UsageHistory` → `usage-history.jsonl`,
+  `Controls/UsageChart`). ⑨ **worktree 로 새 탭**(`claude --worktree`, git 저장소일 때만 메뉴에). ⑩ **적어 준 명령 바로 실행**(사용자 요청,
+  `CommandBlocks`): 상태 JSON 의 `transcript_path` 에서 마지막 답의 셸 코드 블록을 원문으로 읽어 상태 막대 [명령 실행 ▾] 에 보인다. 고르면 전체를
+  보여 주고 확인받은 뒤 옆 칸의 셸 탭(`TerminalKind.Shell`)에서 돌린다. 셸이 쉬고 있으면 이어서 쓴다(변수·cd 유지).
+  시험 99개. 진짜 claude(2.1.356)+가짜 서버로 허용·거절·명령 실행·스킬/에이전트/CLAUDE.md 불러오기·worktree 를 확인했다.
+  **사람 손으로 안 해 본 것**: 구석 창의 실제 클릭(누른 뒤의 길만 확인) · 터미널에서 먼저 답했을 때 구석 창이 사라지는 것 · 한도 알림 풍선 ·
+  폴더 계정 확인 창 · Git Bash 로 도는 명령 · 자격 증명 관리자로 옮겨 간 실제 PC(claude 가 아직 켜지 않아 만들 수 없다).
 
 ## 남은 일 / 다음 후보
 
@@ -704,6 +724,12 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
     내려간다. 시험 스크립트는 `env -u` 로 `CLAUDE*`·`ANTHROPIC*` 를 지우고 띄운다. 진짜 계정의 자격증명을 시험 폴더로 **복사하지 말 것**
     (같은 리프레시 토큰을 두 곳에서 갱신하면 한쪽이 무효가 된다) — 가짜 API 키 계정(주소 `http://127.0.0.1:9`, 온보딩 완료, 키 승인)으로
     claude 본 화면까지 띄울 수 있다(메시지를 보내지 않으면 네트워크가 필요 없다).
+- **0.22.0 함정**: ① .NET 의 재귀 삭제는 정션을 만나면 원본은 건드리지 않지만 **예외를 내고 폴더를 남긴다** → 계정 폴더는 `Junction.DeleteTree` 로
+  지운다. ② 셸에 Esc 를 날것(0x1B)으로 보내면 뒤 글자와 묶여 Alt+글자가 된다(`.` 이면 "지난 명령의 마지막 값") → win32 방식 키로 보낸다
+  (`Launcher.ClearTypedKeys`). ③ claude 는 **세션 임시 폴더(scratchpad) 안의 CLAUDE.md 를 일부러 읽지 않는다** — 불러오기 시험은 다른 곳에서(`--debug-file`
+  에 이유가 나온다). ④ 계정 폴더의 `skills\synced` 는 claude.ai 에서 받아 온 것이라 나누지 않는다. ⑤ 관리 창 목록은 창이 앞으로 올 때 채워진다 —
+  포커스를 안 가져가는 `--screenshot` 은 따로 채운다. ⑥ 이 앱에는 `--version` 이 없다 — 모르는 인자로 실행하면 평소처럼 켜진다.
+  화면 확인: `--page usage [--month]` · `--page approval` · `--page terminal --answer allow|deny` · `--runcommand` · `--tabmenu`(`<png>.menu.png`).
 - **UI 검증은 `--screenshot`**: `Claude-Account-Switcher.exe --screenshot out.png --page main|settings|sessions|rowmenu|keepalive|skip|confirm|input|apikey|terminal` 이 창을
   렌더링해 PNG 로 저장하고 종료한다(사람이 보지 않아도 에이전트가 확인 가능). 실행 중인 설치본과 무관하게 동작.
   `--no-cli` 를 붙이면 claude 가 없는 PC 의 화면(안내 띠·설정 카드)을 그린다.

@@ -99,6 +99,15 @@ public partial class App : Application
         {
             if (_store.Data.TerminalNotifications) Notify($"{session.Profile.Name} · {session.TabDetail}", L["TermNotifyLimitReset"], () => OpenTab(session));
         };
+        // 권한 확인을 화면 구석의 창에서 답하기. 탭에 다시 붙기 전에 켜 둬야 그 탭들도 받는다.
+        var approvals = _services.GetRequiredService<ApprovalService>();
+        approvals.ShouldShow = session => _store.Data.TerminalNotifications && !IsWatching(session) && CanShowPopup();
+        approvals.Requests.CollectionChanged += (_, _) => ShowApprovals(approvals);
+        _services.GetRequiredService<ApprovalViewModel>().OpenTabRequested += OpenTab;
+        approvals.Enabled = _store.Data.ApproveFromPopup;
+        // 남은 한도 살피기: 조회와 탭이 알려 준 값을 함께 본다.
+        var monitor = _services.GetRequiredService<UsageMonitor>();
+        monitor.RunningLow += OnRunningLow;
         // 탭으로 열지 못하면(가상 콘솔·터미널 컨트롤이 이 PC 에서 안 될 때) 예전처럼 새 창으로 연다.
         _terminals.StartFailed += (session, _) => _services.GetRequiredService<LaunchService>().FallBackToWindow(session);
         TerminalAppearance.FontSize = _store.Data.TerminalFontSize ?? TerminalAppearance.DefaultFontSize;
@@ -167,6 +176,9 @@ public partial class App : Application
         // 세션 자동 유지 감시 시작(KeepSessionAlive 켜진 프로필의 5시간 창을 리셋 즉시 재시작).
         _services.GetRequiredService<SessionKeepAliveService>().Start();
 
+        // 모든 계정의 남은 한도: 추이를 적고, 바닥나기 전에 알린다.
+        monitor.Start();
+
         // 업데이트: 켜자마자 1회 + 6시간마다 조용히 확인. 새 버전이 있을 때만 안내.
         var updates = _services.GetRequiredService<UpdateCoordinator>();
         updates.RestartRequested += Shutdown;
@@ -186,6 +198,11 @@ public partial class App : Application
         .AddSingleton<ClaudeCliService>()
         .AddSingleton<SessionStore>()
         .AddSingleton<UsageService>()
+        .AddSingleton<UsageHistory>()
+        .AddSingleton<UsageMonitor>()
+        .AddSingleton<ApprovalService>()
+        .AddSingleton<ApprovalViewModel>()
+        .AddTransient<UsageHistoryViewModel>()
         .AddSingleton<SessionKeepAliveService>()
         .AddSingleton<TerminalService>()
         .AddSingleton<LaunchService>()
@@ -403,6 +420,21 @@ public partial class App : Application
         // 새 창 ▸ 계정 ▸ (최근 폴더 / 다른 폴더 선택…) — 폴더 선택 창 없이 자주 쓰는 폴더에서 바로 띄운다.
         bool tabs = _services.GetRequiredService<LaunchService>().OpensTabs;
         MenuItem launch = new() { Header = L[tabs ? "TrayLaunchTab" : "TrayLaunch"], IsEnabled = signedIn.Count > 0 };
+        if (signedIn.Count > 1 && _services.GetRequiredService<LaunchService>().RecentFolders() is { Count: > 0 } folders)
+        {
+            // 폴더만 고르면 계정은 앱이 고른다(정해 둔 계정 → 가장 여유 있는 계정). 오른쪽에 어느 계정인지 미리 보인다.
+            MenuItem suggested = new() { Header = L["LaunchSuggested"], ToolTip = L["LaunchSuggestedTip"] };
+            foreach (string dir in folders)
+            {
+                if (_services.GetRequiredService<LaunchService>().Suggest(dir) is not { } best) continue;
+                var row = SessionMenuEntry.ForFolder(dir, new RelayCommand(() => { }));
+                MenuItem mi = new() { Header = row.Header, InputGestureText = "→ " + best.Name, ToolTip = row.Tip };
+                mi.Click += (_, _) => _ = _mainVm.LaunchInFolderAsync(best, dir);
+                suggested.Items.Add(mi);
+            }
+            launch.Items.Add(suggested);
+            launch.Items.Add(new Separator());
+        }
         foreach (var p in signedIn)
         {
             MenuItem li = new() { Header = Label(p) };
@@ -653,6 +685,18 @@ public partial class App : Application
     /// </summary>
     private void OnTerminalAttention(TerminalSession session, ProgramStatus? status)
     {
+        // 권한 확인은 답할 수 있는 창(ShowApprovals)이 곧 뜬다 — 뜨지 않았을 때만 여기서 알린다.
+        if (status is { State: ProgramState.Blocked, Kind: ProgramStatus.Permission } && _store.Data.ApproveFromPopup && !_approvalChecked.Remove(session.Id))
+        {
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+            {
+                if (_services.GetRequiredService<ApprovalService>().Requests.Any(r => r.Session == session)) { FlashTaskbar(session); return; }
+                _approvalChecked.Add(session.Id);
+                OnTerminalAttention(session, status);
+            });
+            return;
+        }
+
         if (!_store.Data.TerminalNotifications || IsWatching(session)) return;
         // 같은 탭의 알림이 잇달아 뜨지 않게 한다. 다만 "답을 기다려요"는 방금 뜬 "끝났어요" 때문에 묻히면 안 된다.
         bool blocked = status is { State: ProgramState.Blocked };
@@ -671,6 +715,39 @@ public partial class App : Application
         };
         FlashTaskbar(session);
         Notify($"{session.Profile.Name} · {session.TabDetail}", body, () => OpenTab(session));
+    }
+
+    private readonly HashSet<string> _approvalChecked = [];
+    private ApprovalWindow? _approvalWindow;
+
+    /// <summary>기다리는 권한 확인이 있으면 화면 구석의 창을 띄우고, 다 없어지면 닫는다. 쓰던 창의 포커스는 가져가지 않는다.</summary>
+    private void ShowApprovals(ApprovalService approvals)
+    {
+        if (approvals.Requests.Count == 0)
+        {
+            _approvalWindow?.Close();
+            _approvalWindow = null;
+        }
+        else if (_approvalWindow is null)
+        {
+            _approvalWindow = new ApprovalWindow { DataContext = _services.GetRequiredService<ApprovalViewModel>() };
+            _approvalWindow.Show();
+        }
+    }
+
+    // 전체 화면·발표·방해 금지 중에는 창을 띄우지 않는다(트레이 알림은 Windows 가 알아서 미룬다).
+    private static bool CanShowPopup() =>
+        Controls.NativeMethods.SHQueryUserNotificationState(out int state) != 0 || state == Controls.NativeMethods.QunsAcceptsNotifications;
+
+    /// <summary>한도가 10% 아래로 떨어졌다: 언제 다시 차는지, 대신 쓸 만한 계정이 무엇인지까지 알린다.</summary>
+    private void OnRunningLow(LowUsageAlert alert)
+    {
+        if (!_store.Data.LowUsageAlerts) return;
+        List<string> body = [L.Tr("LowUsageLeft", alert.Window.RemainingPercent.ToString("0"))];
+        if (alert.Window.ResetsAt is { } at && at > DateTimeOffset.Now) body.Add(L.Tr("LowUsageReset", UsageFormatter.Remaining(at - DateTimeOffset.Now)));
+        if (alert.Better is { LastUsage: { } usage } better)
+            body.Add(L.Tr("LowUsageBetter", better.Name, AccountAdvisor.Headroom(usage, DateTimeOffset.Now).ToString("0")));
+        Notify($"{alert.Profile.Name} · {L[alert.Weekly ? "UsageHistoryWeekly" : "UsageHistorySession"]}", string.Join(' ', body));
     }
 
     /// <summary>사용자가 지금 그 탭을 보고 있는지(그 탭이 보이는 칸에 있고 그 창이 앞에 있다) — 보고 있으면 알리지 않는다.</summary>
@@ -905,6 +982,8 @@ public partial class App : Application
             },
             "update" => new UpdateWindow(_services.GetRequiredService<UpdateWindowViewModel>()),
             "input" => new InputDialog { DataContext = new InputDialogViewModel { Title = L["CtxRename"], Message = L["ColName"], Hint = L["TipRename"] } },
+            "usage" => new UsageHistoryWindow { DataContext = SampleUsageHistory(args.Contains("--month")) },
+            "approval" => new ApprovalWindow { DataContext = SampleApproval() },
             "apikey" => new ApiKeyDialog { DataContext = SampleApiKey(args.Contains("--edit")) },
             "terminal" => OpenSampleTerminal(Option("--run"), Option("--dir"), int.TryParse(Option("--row"), out int tabRow) ? tabRow : 0,
                 int.TryParse(Option("--tabs"), out int tabs) ? tabs : 1, Option("--split")),
@@ -921,6 +1000,7 @@ public partial class App : Application
 
         _ = Dispatcher.InvokeAsync(async () =>
         {
+            _mainVm.ReloadFromStore(); // 목록은 창이 앞으로 올 때 채워지는데, 이 창은 포커스를 가져가지 않는다
             await Task.Delay(3000); // 사용량 조회·애니메이션이 안정될 때까지
             try
             {
@@ -929,7 +1009,7 @@ public partial class App : Application
                     ShowSampleStage(update, stage);
                     await Task.Delay(600);
                 }
-                if (page == "terminal") await RenderTerminalAsync(window, output, int.TryParse(Option("--wait"), out int wait) ? wait : 3000, Option("--type"), Option("--drop"), Option("--dropfiles"));
+                if (page == "terminal") await RenderTerminalAsync(window, output, int.TryParse(Option("--wait"), out int wait) ? wait : 3000, Option("--type"), Option("--drop"), Option("--dropfiles"), Option("--answer"), args.Contains("--runcommand"), args.Contains("--tabmenu"));
                 else if (page == "rowmenu") await RenderRowMenuAsync(window, output, int.TryParse(Option("--row"), out int row) ? row : 0);
                 else if (page == "tray") await RenderTrayMenuAsync(window, output);
                 else RenderToPng(window, output);
@@ -953,6 +1033,22 @@ public partial class App : Application
         return vm;
     }
 
+    private UsageHistoryViewModel SampleUsageHistory(bool month)
+    {
+        var vm = _services.GetRequiredService<UsageHistoryViewModel>();
+        if (month) vm.Days = 30;
+        return vm;
+    }
+
+    private ApprovalViewModel SampleApproval()
+    {
+        var p = _store.Data.Profiles.FirstOrDefault() ?? new Profile { Name = "Claude" };
+        TerminalSession session = new(p, new ShellCommand("cmd.exe", "", AppPaths.UserHome, null), TerminalKind.Chat);
+        _services.GetRequiredService<ApprovalService>().Requests.Add(new ApprovalRequest(session, "0", "Bash", "Run the unit tests",
+            "dotnet test tests/App.Tests --configuration Release --logger \"console;verbosity=minimal\"", DateTime.Now) { CanAnswer = true });
+        return _services.GetRequiredService<ApprovalViewModel>();
+    }
+
     private Window OpenSampleTerminal(string? run, string? dir, int row, int tabs, string? split)
     {
         _store.RefreshAll(); // 이메일·플랜을 파일에서 읽어 온다(평소에는 트레이 메뉴를 만들 때 한다)
@@ -960,6 +1056,9 @@ public partial class App : Application
         _workspace = _services.GetRequiredService<TerminalWorkspace>();
         _terminals.KeepAwakeWhileWorking = _store.Data.KeepAwakeWhileWorking; // 평소 시작과 같게(<png>.state.txt 의 awake)
         TerminalAppearance.FontFamily = _store.Data.TerminalFontFamily;
+        var approvals = _services.GetRequiredService<ApprovalService>();
+        approvals.ShouldShow = _ => true;
+        approvals.Enabled = true;
         TerminalWindow window = new(_workspace.Main);
 
         // --tabs n: 다음 계정들로 탭을 더 연다. --split right|down|grid 는 그 탭들을 칸으로 나눠 놓는다(배치 확인용).
@@ -1034,7 +1133,7 @@ public partial class App : Application
     /// 탭을 끌어다 놓은 것처럼 해 본다: <c>탭번호:x,y</c>(창 안의 자리, DIP)를 <c>;</c> 로 이어 적는다. <c>탭번호:out</c> 은 창 밖(떼어 내기).
     /// 마우스를 움직이지 않고, 놓았을 때 일어나는 일(어느 칸의 어디인지 찾기 → 옮기기·나누기·떼기)만 실제 창을 상대로 돌린다.
     /// </param>
-    private async Task RenderTerminalAsync(Window window, string output, int waitMs, string? type, string? drop, string? dropFiles)
+    private async Task RenderTerminalAsync(Window window, string output, int waitMs, string? type, string? drop, string? dropFiles, string? answer, bool runCommand, bool tabMenu)
     {
         await Task.Delay(waitMs);
         if (dropFiles is not null && FindDescendant<System.Windows.Interop.HwndHost>(window) is { Handle: not 0 } dropTarget)
@@ -1078,6 +1177,40 @@ public partial class App : Application
                 session.Connection.SendInput(step.Replace("\\r", "\r").Replace("\\e", "\u001b"));
                 await Task.Delay(1500);
             }
+        }
+
+        // --answer allow|deny: 화면 구석의 창에서 답한 것처럼(훅 → 요청 → 답 → claude 까지 진짜로 돈다). --runcommand: 답에 적힌 첫 명령 돌리기.
+        if (answer is not null)
+        {
+            var approvals = _services.GetRequiredService<ApprovalService>();
+            for (int i = 0; i < 100 && !approvals.Requests.Any(r => r.CanAnswer); i++) await Task.Delay(200);
+            await File.WriteAllLinesAsync(output + ".approval.txt", approvals.Requests.Select(r => $"{r.Tool} | {r.Summary} | {r.Detail}"));
+            if (approvals.Requests.FirstOrDefault() is { } request) approvals.Answer(request, allow: answer == "allow");
+            await Task.Delay(4000);
+        }
+        if (runCommand && _terminals.Sessions.FirstOrDefault() is { } chat)
+        {
+            string? text = _workspace.Main.CommandsText;
+            var blocks = chat.Status?.TranscriptPath is { } transcript ? CommandBlocks.FromTranscript(transcript) : [];
+            var launch = _services.GetRequiredService<LaunchService>();
+            foreach (var block in blocks)
+            {
+                _workspace.PlaceNextIn(() => _workspace.AddGroupBeside(_workspace.Find(chat)!, SplitSide.Bottom));
+                bool reused = launch.RunCommand(chat, block) is not null;
+                _workspace.ClearNextPlacement();
+                await Task.Delay(5000);
+                await File.AppendAllTextAsync(output + ".commands.txt", $"button={text} shell={block.Shell} reused={reused} text={block.Text.ReplaceLineEndings("⏎")}\n");
+            }
+        }
+
+        // --tabmenu: 첫 탭의 우클릭 메뉴를 열어 <png>.menu.png 로 찍는다.
+        if (tabMenu && FindTab(window) is { ContextMenu: { } menu } tabHeader)
+        {
+            menu.PlacementTarget = tabHeader;
+            menu.IsOpen = true;
+            await Task.Delay(700);
+            RenderToPng(menu, output + ".menu.png");
+            menu.IsOpen = false;
         }
 
         // 탭의 상태(일하는 중 · 확인 필요 · 무엇을 기다리는지)도 남긴다.
@@ -1202,6 +1335,16 @@ public partial class App : Application
                 RenderToPng(sub, Path.ChangeExtension(output, ".submenu.png"));
         }
         menu.IsOpen = false;
+    }
+
+    private static FrameworkElement? FindTab(DependencyObject root)
+    {
+        if (root is FrameworkElement { DataContext: TerminalSession, ContextMenu: not null } found) return found;
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            if (FindTab(System.Windows.Media.VisualTreeHelper.GetChild(root, i)) is { } inner) return inner;
+        }
+        return null;
     }
 
     private static void RenderToPng(FrameworkElement element, string output)

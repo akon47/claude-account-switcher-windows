@@ -1,0 +1,83 @@
+<ctrl:ThemedWindow x:Class="ClaudeAccountSwitcher.Views.UsageHistoryWindow"
+                   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                   xmlns:ctrl="clr-namespace:ClaudeAccountSwitcher.Controls"
+                   xmlns:loc="clr-namespace:ClaudeAccountSwitcher.Localization"
+                   Title="{loc:Loc UsageHistoryTitle}"
+                   Width="780" Height="560" MinWidth="520" MinHeight="420"
+                   ShowInTaskbar="False"
+                   WindowStartupLocation="CenterOwner"
+                   Style="{DynamicResource ThemedWindowStyle}">
+    <ctrl:ThemedWindow.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+    </ctrl:ThemedWindow.Resources>
+    <Grid Margin="20 16 20 16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <!-- 고르는 줄: 계정 · 기간 -->
+        <DockPanel Margin="0 0 0 14" LastChildFill="False">
+            <ComboBox
+                Width="220"
+                AutomationProperties.Name="{loc:Loc ColName}"
+                ItemsSource="{Binding Accounts}"
+                DisplayMemberPath="Name"
+                SelectedItem="{Binding Account, Mode=TwoWay}"
+                />
+            <Border DockPanel.Dock="Right" Style="{DynamicResource SegmentedPanelStyle}">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton GroupName="Range" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc UsageHistory7}" IsChecked="{Binding IsWeek, Mode=TwoWay}" />
+                    <RadioButton GroupName="Range" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc UsageHistory30}" IsChecked="{Binding IsMonth, Mode=TwoWay}" />
+                </StackPanel>
+            </Border>
+        </DockPanel>
+        <!-- 그래프: 5시간 한도(위) · 주간 한도(아래). 서로 다른 한도라 한 그래프에 겹치지 않는다 -->
+        <ItemsControl Grid.Row="1" ItemsSource="{Binding Charts}" Focusable="False">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <UniformGrid Columns="1" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border
+                        Margin="0 0 0 10"
+                        Padding="14 10 6 8"
+                        CornerRadius="8"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource CharcoalAshBrush}"
+                        Background="{DynamicResource ControlBackgroundBrush}"
+                        >
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0 0 0 4">
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{DynamicResource WhiteBrush}" />
+                                <TextBlock Text="{Binding Note}" Margin="10 0 0 0" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource SageMistBrush}" />
+                            </StackPanel>
+                            <ctrl:UsageChart Model="{Binding}" />
+                        </DockPanel>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock
+            Grid.Row="1"
+            MaxWidth="380"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            TextAlignment="Center"
+            TextWrapping="Wrap"
+            Foreground="{DynamicResource SageMistBrush}"
+            Text="{loc:Loc UsageHistoryEmpty}"
+            Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}"
+            />
+        <TextBlock
+            Grid.Row="2"
+            FontSize="11"
+            TextWrapping="Wrap"
+            Foreground="{DynamicResource SageMistBrush}"
+            Text="{loc:Loc UsageHistoryNote}"
+            />
+    </Grid>
+</ctrl:ThemedWindow>

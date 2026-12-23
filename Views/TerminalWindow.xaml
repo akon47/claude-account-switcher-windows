@@ -75,6 +75,13 @@
             b:MenuBehaviors.OpenedCommand="{Binding LoadContinueMenuCommand}"
             />
 
+        <!-- 상태 막대의 [명령 실행 ▾]: Claude 의 마지막 답에 적힌 명령들 -->
+        <ContextMenu
+            x:Key="CommandMenu"
+            ItemsSource="{Binding CommandMenu}"
+            ItemContainerStyle="{StaticResource MenuEntryStyle}"
+            />
+
         <!-- 탭 목록(탭이 넘칠 때): 보이는 탭은 강조색 -->
         <ContextMenu
             x:Key="TabListMenu"
@@ -234,7 +241,10 @@
                         />
                 </Border.InputBindings>
                 <Border.ContextMenu>
-                    <ContextMenu>
+                    <ContextMenu
+                        b:MenuBehaviors.OpenedCommandParameter="{Binding}"
+                        b:MenuBehaviors.OpenedCommand="{Binding PlacementTarget.Tag.TabMenuOpenedCommand, RelativeSource={RelativeSource Self}}"
+                        >
                         <MenuItem
                             Header="{loc:Loc TermDuplicate}"
                             InputGestureText="Ctrl+Shift+T"
@@ -251,6 +261,14 @@
                             Header="{loc:Loc TermSplitDown}"
                             InputGestureText="Alt+Shift+D"
                             Command="{Binding PlacementTarget.Tag.SplitDownCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            CommandParameter="{Binding}"
+                            />
+                        <!-- 같은 저장소의 따로 떨어진 작업 폴더에서(git 저장소일 때만) -->
+                        <MenuItem
+                            Header="{loc:Loc TermWorktree}"
+                            ToolTip="{loc:Loc TermWorktreeTip}"
+                            Visibility="{Binding PlacementTarget.Tag.CanOpenWorktree, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                            Command="{Binding PlacementTarget.Tag.OpenWorktreeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                             CommandParameter="{Binding}"
                             />
                         <Separator />
@@ -291,6 +309,12 @@
                             Header="{loc:Loc CtxRename}"
                             InputGestureText="F2"
                             Command="{Binding PlacementTarget.Tag.RenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            CommandParameter="{Binding}"
+                            />
+                        <MenuItem
+                            Header="{Binding PlacementTarget.Tag.FolderAccountText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            IsChecked="{Binding PlacementTarget.Tag.IsFolderAccountSet, RelativeSource={RelativeSource AncestorType=ContextMenu}, Mode=OneWay}"
+                            Command="{Binding PlacementTarget.Tag.ToggleFolderAccountCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                             CommandParameter="{Binding}"
                             />
                         <MenuItem
@@ -618,6 +642,25 @@
                     <ContentControl Content="{Binding PrimaryUsage}" Focusable="False" />
                     <ContentControl Content="{Binding SecondaryUsage}" Focusable="False" />
                     <!-- 한도를 다 썼으면: 이 대화를 다른 계정으로 넘겨 이어한다 -->
+                    <!-- Claude 가 답에 적어 준 명령: 복사해 붙이지 않고 여기서 골라 돌린다 -->
+                    <Button
+                        Content="{Binding CommandsText}"
+                        ToolTip="{loc:Loc TermRunCommandsTip}"
+                        Foreground="{DynamicResource AzureMistBrush}"
+                        FontWeight="SemiBold"
+                        ContextMenu="{StaticResource CommandMenu}"
+                        b:MenuBehaviors.IsDropDown="True"
+                        >
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource FooterButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding CommandsText}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                     <Button
                         Margin="8 0 0 0"
                         Content="{loc:Loc TermContinue}"

@@ -56,6 +56,9 @@ public interface IDialogService
     /// <summary>계정별 세션 훑어보기 + 다른 계정으로 이어하기(resume) 창을 모달로 연다.</summary>
     void ShowSessionBrowser();
 
+    /// <summary>계정별 남은 한도의 추이 창을 연다. <paramref name="profile"/> 을 주면 그 계정부터 보여 준다.</summary>
+    void ShowUsageHistory(Profile? profile = null);
+
     /// <summary>저장 위치를 고른다(내보내기). 취소하면 null.</summary>
     string? ShowSaveFile(string title, string filter, string defaultFileName);
 

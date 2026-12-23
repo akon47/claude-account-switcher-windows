@@ -1,0 +1,93 @@
+<Window x:Class="ClaudeAccountSwitcher.Views.ApprovalWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:b="clr-namespace:ClaudeAccountSwitcher.Behaviors"
+        xmlns:loc="clr-namespace:ClaudeAccountSwitcher.Localization"
+        Title="{loc:Loc ApproveTitle}"
+        Width="420" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False" Topmost="True"
+        FontFamily="Segoe UI" FontSize="13"
+        TextOptions.TextFormattingMode="Display"
+        b:CornerPopupBehavior.IsEnabled="True">
+    <ItemsControl ItemsSource="{Binding Requests}" Focusable="False">
+        <ItemsControl.ItemTemplate>
+            <DataTemplate>
+                <Border
+                    Margin="0 8 0 0"
+                    Padding="16 12 16 14"
+                    CornerRadius="8"
+                    BorderThickness="1"
+                    BorderBrush="{DynamicResource AmberBrushOpacity30}"
+                    Background="{DynamicResource WindowBackgroundBrush}"
+                    >
+                    <StackPanel>
+                        <DockPanel>
+                            <Button
+                                DockPanel.Dock="Right"
+                                Style="{DynamicResource RowIconButtonStyle}"
+                                Content="&#xE711;"
+                                ToolTip="{loc:Loc ApproveLater}"
+                                AutomationProperties.Name="{loc:Loc ApproveLater}"
+                                Command="{Binding DataContext.DismissCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="{Binding}"
+                                />
+                            <Ellipse Width="8" Height="8" Margin="0 0 8 0" VerticalAlignment="Center" Fill="{DynamicResource AmberBrush}" />
+                            <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource WhiteBrush}" Text="{loc:Loc ApproveTitle}" />
+                            <TextBlock
+                                Margin="8 0 6 0"
+                                VerticalAlignment="Center"
+                                FontSize="11"
+                                TextTrimming="CharacterEllipsis"
+                                Foreground="{DynamicResource SageMistBrush}"
+                                >
+                                <Run Text="{Binding AccountName, Mode=OneTime}" /><Run Text=" · " /><Run Text="{Binding TabName, Mode=OneTime}" />
+                            </TextBlock>
+                        </DockPanel>
+                        <TextBlock Margin="0 8 0 0" TextWrapping="Wrap" Foreground="{DynamicResource SoftAshBrush}">
+                            <Run FontWeight="SemiBold" Text="{Binding Tool, Mode=OneTime}" /><Run Text="  " /><Run Text="{Binding Summary, Mode=OneTime}" />
+                        </TextBlock>
+                        <!-- 실제로 실행될 내용 전부(길면 스크롤). 줄여 보이지 않는다 -->
+                        <Border Margin="0 8 0 0" CornerRadius="6" Background="{DynamicResource ControlBackgroundBrush}">
+                            <ScrollViewer MaxHeight="150" Padding="10 8" VerticalScrollBarVisibility="Auto">
+                                <TextBlock
+                                    FontFamily="Cascadia Mono, Consolas, Malgun Gothic"
+                                    FontSize="12"
+                                    TextWrapping="Wrap"
+                                    Foreground="{DynamicResource WhiteBrush}"
+                                    Text="{Binding Detail, Mode=OneTime}"
+                                    />
+                            </ScrollViewer>
+                        </Border>
+                        <DockPanel Margin="0 12 0 0" LastChildFill="False">
+                            <Button
+                                Style="{DynamicResource LinkButtonStyle}"
+                                Content="{loc:Loc ApproveOpenTab}"
+                                Command="{Binding DataContext.OpenTabCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="{Binding}"
+                                />
+                            <Button
+                                DockPanel.Dock="Right"
+                                MinWidth="84"
+                                Margin="6 0 0 0"
+                                Style="{DynamicResource AccentButtonStyle}"
+                                Content="{loc:Loc ApproveAllow}"
+                                IsEnabled="{Binding CanAnswer}"
+                                Command="{Binding DataContext.AllowCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="{Binding}"
+                                />
+                            <Button
+                                DockPanel.Dock="Right"
+                                MinWidth="84"
+                                Content="{loc:Loc ApproveDeny}"
+                                IsEnabled="{Binding CanAnswer}"
+                                Command="{Binding DataContext.DenyCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="{Binding}"
+                                />
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+            </DataTemplate>
+        </ItemsControl.ItemTemplate>
+    </ItemsControl>
+</Window>

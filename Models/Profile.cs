@@ -114,4 +114,11 @@ public sealed class Profile
     /// </summary>
     [JsonIgnore]
     public bool NeedsRelogin { get; set; }
+
+    /// <summary>
+    /// 로그인돼 있지만 앱이 읽을 수 있는 파일이 아닌 곳(Windows 자격 증명 관리자)에 있다. 새 창·탭은 되지만 전환과 사용량 조회는 할 수 없다.
+    /// <see cref="CredentialStoreCheck"/> 가 claude 에 물어 채우는 메모리 값(영속 안 함).
+    /// </summary>
+    [JsonIgnore]
+    public bool LoginOutOfReach { get; set; }
 }

@@ -130,6 +130,12 @@
                             IsChecked="{Binding StatusLineEnabled, Mode=TwoWay}"
                             />
                         <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetStatusLineDesc}" />
+                        <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Content="{loc:Loc SetLowUsage}"
+                            IsChecked="{Binding LowUsageAlerts, Mode=TwoWay}"
+                            />
+                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetLowUsageDesc}" />
                         <Grid Margin="0 14 0 0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -180,6 +186,13 @@
                             IsEnabled="{Binding OpenInApp}"
                             />
                         <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetTermNotifyDesc}" />
+                        <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Content="{loc:Loc SetApprove}"
+                            IsChecked="{Binding ApproveFromPopup, Mode=TwoWay}"
+                            IsEnabled="{Binding OpenInApp}"
+                            />
+                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetApproveDesc}" />
                         <Grid Margin="0 12 0 0" IsEnabled="{Binding OpenInApp}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -244,6 +257,75 @@
                                 <TextBlock Style="{StaticResource Hint}" Margin="0 8 0 0" Text="{Binding PermDescription}" />
                             </StackPanel>
                         </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- 모든 계정에 같은 설정 -->
+                <Border Style="{StaticResource SectionCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetShareHeader}" />
+                        <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Content="{loc:Loc SetShare}"
+                            IsChecked="{Binding ShareConfig, Mode=TwoWay}"
+                            />
+                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetShareDesc}" />
+                        <TextBlock Margin="0 6 0 0" TextWrapping="Wrap" Foreground="{DynamicResource AzureMistBrush}" Text="{Binding ShareStatus}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ShareStatus}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+
+                <!-- 폴더별 계정: 폴더 · 계정 고르기 · 빼기 -->
+                <Border Style="{StaticResource SectionCard}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetFoldersHeader}" />
+                        <TextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetFoldersDesc}" />
+                        <ItemsControl ItemsSource="{Binding FolderRows}" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0 0 0 8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="170" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            TextTrimming="CharacterEllipsis"
+                                            Foreground="{DynamicResource WhiteBrush}"
+                                            Text="{Binding Folder}"
+                                            ToolTip="{Binding Folder}"
+                                            />
+                                        <ComboBox
+                                            Grid.Column="1"
+                                            Margin="12 0 6 0"
+                                            ItemsSource="{Binding Accounts, Mode=OneTime}"
+                                            DisplayMemberPath="Name"
+                                            SelectedItem="{Binding Account, Mode=TwoWay}"
+                                            />
+                                        <Button
+                                            Grid.Column="2"
+                                            Style="{DynamicResource RowIconButtonStyle}"
+                                            Content="&#xE711;"
+                                            ToolTip="{loc:Loc SetFoldersRemove}"
+                                            AutomationProperties.Name="{loc:Loc SetFoldersRemove}"
+                                            Command="{Binding DataContext.RemoveFolderAccountCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            CommandParameter="{Binding}"
+                                            />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button HorizontalAlignment="Left" Content="{loc:Loc SetFoldersAdd}" Command="{Binding AddFolderAccountCommand}" />
                     </StackPanel>
                 </Border>
 

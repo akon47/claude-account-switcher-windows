@@ -110,6 +110,21 @@ public sealed class AppData
     /// </summary>
     public int? SessionRetentionDays { get; set; }
 
+    /// <summary>
+    /// ~/.claude 의 지침·스킬·에이전트·명령·규칙·MCP 서버를 모든 계정에서 쓰게 할지(<c>SharedConfig</c>). null = 아직 고른 적 없음(꺼진 것으로
+    /// 다루고 관리 창에 한 번 알린다). 처음 설치한 사용자는 켜진 채로 시작한다.
+    /// </summary>
+    public bool? ShareConfig { get; set; }
+
+    /// <summary>폴더마다 정해 둔 계정. 하위 폴더도 따른다(가장 가까운 상위 폴더의 것).</summary>
+    public List<FolderAccount> FolderAccounts { get; set; } = [];
+
+    /// <summary>한도가 얼마 남지 않았을 때 미리 알릴지. 기본 켜짐.</summary>
+    public bool LowUsageAlerts { get; set; } = true;
+
+    /// <summary>보고 있지 않은 탭의 권한 확인을 화면 구석의 창에서 바로 답할 수 있게 할지. 기본 켜짐.</summary>
+    public bool ApproveFromPopup { get; set; } = true;
+
     /// <summary>"이 버전 건너뛰기"로 고른 앱 버전(자동 확인에서 이 버전은 다시 알리지 않는다).</summary>
     public string? SkippedUpdateVersion { get; set; }
 

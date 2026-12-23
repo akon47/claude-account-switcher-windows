@@ -178,12 +178,19 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         OpenFolderCommand.NotifyCanExecuteChanged();
         _usageTimer.IsEnabled = _watched is not null;
         RefreshFooter();
+        _ = RefreshCommandsAsync();
         _ = PollUsageAsync();
     }
 
     private void OnSelectedPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(TerminalSession.Status) or nameof(TerminalSession.IsExited)) RefreshFooter();
+        if (e.PropertyName is nameof(TerminalSession.Status) or nameof(TerminalSession.IsExited))
+        {
+            RefreshFooter();
+            _ = RefreshCommandsAsync();
+        }
+        // 일이 끝난 순간: 마지막 답이 다 적혔다.
+        else if (e.PropertyName == nameof(TerminalSession.IsBusy) && _watched is { IsBusy: false }) _ = RefreshCommandsAsync();
     }
 
     // ---------------------------------------------------------------- 탭 동작
@@ -232,7 +239,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
             var entry = await Task.Run(() => Workspace.Sessions.ListForProfile(closed.Profile, isActive).FirstOrDefault(e => e.SessionId == closed.SessionId));
             opened = entry is not null
                 ? await Workspace.Launch.ResumeAsync(entry, closed.Profile, inApp: true)
-                : await Workspace.Launch.LaunchNewWindowAsync(closed.Profile, closed.WorkingDirectory, inApp: true);
+                : await Workspace.Launch.LaunchNewWindowAsync(closed.Profile, closed.WorkingDirectory, inApp: true, askFolderAccount: false);
         }
         catch (Exception ex) { Workspace.Dialogs.ShowError(ex.Message); }
         finally
@@ -284,7 +291,44 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     /// <summary>같은 계정·같은 폴더로 같은 칸에 탭을 하나 더 연다.</summary>
     [RelayCommand(CanExecute = nameof(HasSelection))]
     private Task Duplicate(TerminalSession? session) =>
-        Target(session) is { } s && Workspace.Find(s) is { } group ? OpenAsync(s.Profile, s.WorkingDirectory, () => group) : Task.CompletedTask;
+        Target(session) is { } s && Workspace.Find(s) is { } group ? OpenAsync(s.Profile, s.WorkingDirectory, () => group, sameAsTab: true) : Task.CompletedTask;
+
+    /// <summary>같은 저장소의 따로 떨어진 작업 폴더(git worktree)에서 새 탭을 연다 — 이 탭과 서로 파일을 덮지 않고 나란히 일하게.</summary>
+    [RelayCommand]
+    private Task OpenWorktree(TerminalSession? session) =>
+        Target(session) is { } s && Workspace.Find(s) is { } group
+            ? OpenAsync(s.Profile, s.WorkingDirectory, () => group, sameAsTab: true, worktree: true) : Task.CompletedTask;
+
+    // ---------------------------------------------------------------- 탭 메뉴를 열 때 정해지는 것
+
+    /// <summary>탭 메뉴의 "이 폴더는 항상 '회사' 계정으로".</summary>
+    [ObservableProperty] private string _folderAccountText = "";
+
+    /// <summary>메뉴를 연 탭의 폴더에 바로 그 계정이 정해져 있는지(✓).</summary>
+    [ObservableProperty] private bool _isFolderAccountSet;
+
+    /// <summary>메뉴를 연 탭의 폴더가 git 저장소인지(worktree 는 저장소에서만 된다).</summary>
+    [ObservableProperty] private bool _canOpenWorktree;
+
+    [RelayCommand]
+    private void TabMenuOpened(TerminalSession? session)
+    {
+        if (Target(session) is not { } s) return;
+        FolderAccountText = L.Tr("TermFolderAccount", s.Profile.Name);
+        IsFolderAccountSet = FolderAccounts.Exact(Workspace.Store.Data, s.WorkingDirectory)?.ProfileId == s.Profile.Id;
+        CanOpenWorktree = s.Kind == TerminalKind.Chat && GitFolder.IsRepository(s.WorkingDirectory);
+    }
+
+    /// <summary>이 탭의 폴더에 이 탭의 계정을 정해 둔다(이미 그렇게 돼 있으면 푼다).</summary>
+    [RelayCommand]
+    private void ToggleFolderAccount(TerminalSession? session)
+    {
+        if (Target(session) is not { Kind: TerminalKind.Chat } s) return;
+        var data = Workspace.Store.Data;
+        if (FolderAccounts.Exact(data, s.WorkingDirectory)?.ProfileId == s.Profile.Id) FolderAccounts.Remove(data, s.WorkingDirectory);
+        else FolderAccounts.Set(data, s.WorkingDirectory, s.Profile.Id);
+        Workspace.Store.Save();
+    }
 
     /// <summary>같은 계정·같은 폴더의 새 탭을 오른쪽 칸에 연다(칸을 나눈다).</summary>
     [RelayCommand]
@@ -297,7 +341,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     // 칸은 탭이 실제로 열리는 순간에 만든다 — 폴더 선택이나 권한 확인에서 취소하면 빈 칸이 남지 않는다.
     private Task SplitNewAsync(TerminalSession? session, SplitSide side) =>
         Target(session) is { } s && Workspace.Find(s) is { } group
-            ? OpenAsync(s.Profile, s.WorkingDirectory, () => Workspace.AddGroupBeside(group, side))
+            ? OpenAsync(s.Profile, s.WorkingDirectory, () => Workspace.AddGroupBeside(group, side), sameAsTab: true)
             : Task.CompletedTask;
 
     /// <summary>이 탭을 오른쪽에 새 칸을 만들어 옮긴다.</summary>
@@ -355,7 +399,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
             {
                 Header = L.Tr("TermNewSame", current.Profile.Name, current.FolderName),
                 Tip = current.WorkingDirectory,
-                Command = new AsyncRelayCommand(() => OpenAsync(current.Profile, current.WorkingDirectory, () => group)),
+                Command = new AsyncRelayCommand(() => OpenAsync(current.Profile, current.WorkingDirectory, () => group, sameAsTab: true)),
             });
         }
 
@@ -371,6 +415,18 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         }
 
         var folders = Workspace.Launch.RecentFolders();
+        if (folders.Count > 0 && Workspace.Store.Data.Profiles.Count(Workspace.Store.HasCredentials) > 1)
+        {
+            // 폴더만 고르면 계정은 앱이 고른다(정해 둔 계정 → 가장 여유 있는 계정). 어느 계정으로 열릴지는 오른쪽에 미리 보인다.
+            List<TerminalMenuEntry> suggested = [];
+            foreach (string dir in folders)
+            {
+                if (Workspace.Launch.Suggest(dir) is not { } best) continue;
+                var row = SessionMenuEntry.ForFolder(dir, new AsyncRelayCommand(() => OpenAsync(best, dir, () => group)));
+                suggested.Add(new TerminalMenuEntry { Header = row.Header, Gesture = "→ " + best.Name, Tip = row.Tip, Command = row.Command });
+            }
+            menu.Add(new TerminalMenuEntry { Header = L["LaunchSuggested"], Tip = L["LaunchSuggestedTip"], Children = suggested });
+        }
         foreach (var p in Workspace.Store.Data.Profiles.Where(Workspace.Store.HasCredentials))
         {
             List<TerminalMenuEntry> children = [];
@@ -387,13 +443,14 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     }
 
     /// <summary>이 계정으로 탭을 열어 <paramref name="placement"/> 가 가리키는 칸에 놓는다. 폴더가 null 이면 묻는다.</summary>
-    private async Task OpenAsync(Profile p, string? folder, Func<PaneGroup?> placement)
+    /// <param name="sameAsTab">열려 있는 탭과 같은 계정·폴더다(폴더에 정해 둔 계정을 다시 묻지 않는다).</param>
+    private async Task OpenAsync(Profile p, string? folder, Func<PaneGroup?> placement, bool sameAsTab = false, bool worktree = false)
     {
         Workspace.PlaceNextIn(placement);
         try
         {
             if (folder is null) await Workspace.Launch.LaunchNewWindowAsync(p, inApp: true);
-            else await Workspace.Launch.LaunchNewWindowAsync(p, folder, inApp: true);
+            else await Workspace.Launch.LaunchNewWindowAsync(p, folder, inApp: true, askFolderAccount: !sameAsTab, worktree: worktree);
         }
         catch (Exception ex) { Workspace.Dialogs.ShowError(ex.Message); }
         finally { Workspace.ClearNextPlacement(); }
@@ -449,6 +506,66 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         Workspace.PlaceNextIn(() => group is { Tabs.Count: > 0 } ? group : null);
         try { await Workspace.Launch.ResumeAsync(entry, dest, inApp: true); }
         catch (Exception ex) { dialogs.ShowError(ex.Message); }
+        finally { Workspace.ClearNextPlacement(); }
+    }
+
+    // ---------------------------------------------------------------- Claude 가 적어 준 명령
+
+    /// <summary>보고 있는 탭의 마지막 답에 적힌 명령들(<see cref="CommandBlocks"/>). 고르면 내용을 보여 주고 옆 칸의 셸에서 돌린다.</summary>
+    public ObservableCollection<TerminalMenuEntry> CommandMenu { get; } = [];
+
+    /// <summary>상태 막대의 [명령 실행 ▾] 글자. 명령이 없으면 null — 버튼도 보이지 않는다.</summary>
+    [ObservableProperty] private string? _commandsText;
+
+    private int _commandsGen;
+
+    private async Task RefreshCommandsAsync()
+    {
+        int gen = ++_commandsGen;
+        // 명령 탭을 보고 있을 때는 그 명령을 적어 준 대화의 것 — 다음 명령도 거기서 바로 고르게.
+        var session = Selected switch
+        {
+            { Kind: TerminalKind.Chat, IsExited: false } chat => chat,
+            { Kind: TerminalKind.Shell } shell => Root.Groups.SelectMany(g => g.Tabs).FirstOrDefault(t => t is { Kind: TerminalKind.Chat, IsExited: false }
+                && t.Profile.Id == shell.Profile.Id && t.WorkingDirectory == shell.WorkingDirectory),
+            _ => null,
+        };
+        string? transcript = session?.Status?.TranscriptPath;
+        IReadOnlyList<CommandBlock> blocks = [];
+        if (transcript is not null)
+        {
+            await Task.Delay(400); // claude 는 상태를 알린 뒤에 기록을 적을 수 있다
+            if (gen != _commandsGen) return;
+            blocks = await Task.Run(() => CommandBlocks.FromTranscript(transcript));
+        }
+        if (gen != _commandsGen) return;
+
+        CommandMenu.Clear();
+        foreach (var block in blocks)
+        {
+            CommandMenu.Add(new TerminalMenuEntry
+            {
+                Header = block.FirstLine.Length > 70 ? block.FirstLine[..70] + "…" : block.FirstLine,
+                Gesture = block.LineCount > 1 ? L.Tr("TermRunLines", block.LineCount) : null,
+                Tip = block.Text,
+                Command = new RelayCommand(() => RunCommandBlock(session!, block)),
+            });
+        }
+        CommandsText = blocks.Count > 0 ? L.Tr("TermRunCommands", blocks.Count) : null;
+    }
+
+    // 메뉴에는 첫 줄만 보이므로, 돌리기 전에 전체를 보여 주고 확인받는다.
+    private void RunCommandBlock(TerminalSession session, CommandBlock block)
+    {
+        if (!Workspace.Dialogs.Confirm(L["TermRunTitle"], L.Tr("TermRunAsk", block.Text, session.WorkingDirectory), L["TermRunOk"])) return;
+        if (Workspace.Find(session) is not { } group) return;
+        // 명령 탭이 이미 어느 칸에 있으면 그 칸에, 없으면 아래에 칸을 나눠 대화와 결과를 함께 본다.
+        Workspace.PlaceNextIn(() => Root.Groups.FirstOrDefault(g => g.Tabs.Any(t => t.Kind == TerminalKind.Shell)) ?? Workspace.AddGroupBeside(group, SplitSide.Bottom));
+        try
+        {
+            if (Workspace.Launch.RunCommand(session, block) is { } reused) Select(reused);
+        }
+        catch (Exception ex) { Workspace.Dialogs.ShowError(ex.Message); }
         finally { Workspace.ClearNextPlacement(); }
     }
 
@@ -556,7 +673,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     private async Task PollUsageAsync()
     {
         var store = Workspace.Store;
-        if (Selected?.Profile is not { IsApiKey: false } p || !store.HasCredentials(p)) { RefreshFooter(); return; }
+        if (Selected?.Profile is not { IsApiKey: false } p || !ProfileStore.HasLogin(p)) { RefreshFooter(); return; }
         try
         {
             var result = await Workspace.Usage.GetSessionUsageAsync(store.CredentialSources(p), p.Id);

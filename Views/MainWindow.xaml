@@ -83,6 +83,12 @@
                 Command="{Binding Owner.KeepAliveSettingsCommand}"
                 CommandParameter="{Binding}"
                 />
+            <MenuItem
+                Header="{loc:Loc CtxUsageHistory}"
+                Visibility="{Binding IsSubscription, Converter={StaticResource BoolToVisibility}}"
+                Command="{Binding Owner.UsageHistoryCommand}"
+                CommandParameter="{Binding}"
+                />
             <Separator />
             <MenuItem
                 Header="{loc:Loc CtxCopyEmail}"
@@ -212,6 +218,20 @@
                         <TextBlock Text="{loc:Loc BtnHistory}" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
+                <!-- 사용량 추이 -->
+                <Button
+                    Style="{DynamicResource SubtleButtonStyle}"
+                    Height="32"
+                    Margin="0 0 4 0"
+                    ToolTip="{loc:Loc TipUsageHistory}"
+                    AutomationProperties.Name="{loc:Loc BtnUsageHistory}"
+                    Command="{Binding UsageHistoryCommand}"
+                    >
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE9D2;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0 0 7 0" />
+                        <TextBlock Text="{loc:Loc BtnUsageHistory}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
                 <Button
                     Style="{DynamicResource IconButtonStyle}"
                     Content="&#xE72C;"
@@ -295,6 +315,29 @@
                     <Button Content="{loc:Loc TabsIntroTry}" Style="{DynamicResource AccentButtonStyle}" Margin="6 0 0 0" Command="{Binding EnableTabsCommand}" />
                 </StackPanel>
             </ctrl:InfoBar>
+
+            <!-- 꾸며 둔 설정을 모든 계정에서: 쓰던 사용자에게 한 번 알린다 -->
+            <ctrl:InfoBar
+                Margin="0 0 0 12"
+                Severity="Info"
+                Title="{loc:Loc ShareIntroTitle}"
+                Message="{loc:Loc ShareIntroBody}"
+                Visibility="{Binding ShowShareIntro, Converter={StaticResource BoolToVisibility}}"
+                >
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="{loc:Loc TabsIntroLater}" Style="{DynamicResource SubtleButtonStyle}" Command="{Binding DismissShareIntroCommand}" />
+                    <Button Content="{loc:Loc ShareIntroTry}" Style="{DynamicResource AccentButtonStyle}" Margin="6 0 0 0" Command="{Binding EnableShareCommand}" />
+                </StackPanel>
+            </ctrl:InfoBar>
+
+            <!-- 로그인이 Windows 자격 증명 관리자로 옮겨 가 앱이 읽을 수 없다: 다시 로그인하라고 잘못 안내하지 않고 까닭을 말한다 -->
+            <ctrl:InfoBar
+                Margin="0 0 0 12"
+                Severity="Warning"
+                Title="{loc:Loc OutOfReachTitle}"
+                Message="{loc:Loc OutOfReachBody}"
+                Visibility="{Binding HasOutOfReachLogin, Converter={StaticResource BoolToVisibility}}"
+                />
 
             <!-- 이 PC 의 기본 로그인이 목록에 없는 계정이면: [목록에 추가] 한 번으로 등록(캡처라는 개념을 몰라도 되게) -->
             <ctrl:InfoBar

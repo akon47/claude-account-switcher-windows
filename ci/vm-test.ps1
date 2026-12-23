@@ -141,7 +141,7 @@ Step 'screens' {
   if (-not (Test-Path $instExe)) { throw 'not installed' }
   $tmp = Join-Path $Out 'screen-home'
   New-Item -ItemType Directory -Force "$tmp\h", "$tmp\d" | Out-Null
-  $pages = 'main', 'settings', 'sessions', 'rowmenu', 'tray', 'keepalive', 'skip', 'confirm', 'input', 'update', 'apikey'
+  $pages = 'main', 'settings', 'sessions', 'rowmenu', 'tray', 'keepalive', 'skip', 'confirm', 'input', 'update', 'apikey', 'usage', 'approval'
   $langs = (Get-ChildItem "$instDir\locale\*.json" | ForEach-Object BaseName)
   $jobs = @()
   foreach ($pg in $pages) { foreach ($l in 'ko-KR', 'en-US') { $jobs += , @($pg, $l) } }

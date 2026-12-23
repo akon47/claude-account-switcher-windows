@@ -260,6 +260,19 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool ImmNotifyIME(nint context, uint action, uint index, uint value);
 
+    [DllImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share, nint security, uint creation, uint flags, nint template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle device, uint code, byte[] input, int inputSize, nint output, int outputSize, out int returned, nint overlapped);
+
+    /// <summary>지금 화면에 무언가를 띄워도 되는지. <see cref="QunsAcceptsNotifications"/> 가 아니면 전체 화면·발표·방해 금지 중이다.</summary>
+    [DllImport("shell32.dll")]
+    public static extern int SHQueryUserNotificationState(out int state);
+
+    public const int QunsAcceptsNotifications = 5;
+
     /// <summary>환경 변수 변경 알림(WM_SETTINGCHANGE "Environment") 등 브로드캐스트용. 응답 없는 창은 건너뛴다.</summary>
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern nint SendMessageTimeout(nint hWnd, int msg, nint wParam, string lParam, int flags, int timeoutMs, out nint result);
