@@ -66,6 +66,7 @@ public sealed class TerminalService : IDisposable
     public void Close(TerminalSession session)
     {
         if (!Sessions.Remove(session)) return;
+        Forget(session);
         session.PropertyChanged -= OnSessionPropertyChanged;
         _limitNotified.Remove(session.Id);
         session.Exited -= OnExited;
@@ -81,10 +82,19 @@ public sealed class TerminalService : IDisposable
 
     /// <summary>
     /// 앱을 켤 때 한 번: 지난 실행에서 호스트에 맡겨 둔 탭들에 다시 붙는다(계정이 지워졌거나 호스트가 이미 끝난 탭은 기록만 치운다).
-    /// 그런 다음 주인 없는 상태 파일을 비운다. 다시 붙은 탭 수를 돌려준다.
+    /// 그런 다음 PC 가 꺼지면서 사라진 대화 탭을 다시 열고(<paramref name="reopen"/>), 주인 없는 상태 파일을 비운다.
+    /// 돌아온 탭 수(다시 붙은 것 + 다시 연 것)를 돌려준다.
     /// </summary>
-    public int RestoreSessions(IReadOnlyList<Profile> profiles)
+    /// <param name="reopen">
+    /// 사라진 탭을 다시 열 명령을 만들어 준다(그 계정·폴더에서 하던 대화를 잇는 claude). 열 수 없으면 null 을 돌려준다.
+    /// 이 인자를 주지 않으면(설정을 껐다) 사라진 탭은 잊는다.
+    /// </param>
+    public int RestoreSessions(IReadOnlyList<Profile> profiles, Func<Profile, RememberedTab, ShellCommand?>? reopen = null)
     {
+        // 적어 둔 탭을 먼저 읽어 둔다: 아래에서 탭이 목록에 들어올 때 다시 적는데, 그때 대화 ID 를 잃지 않게.
+        var remembered = RememberedTab.LoadAll();
+        foreach (var tab in remembered) _remembered[tab.Id] = tab;
+
         int restored = 0;
         foreach (var record in TerminalRecord.LoadAll())
         {
@@ -94,13 +104,13 @@ public sealed class TerminalService : IDisposable
                 // 계정이 없어졌다 — 그 계정으로 돌던 프로그램을 끝낸다.
                 HostedTerminal.Attach(HostProtocol.PipeName(record.Id), _ => { }, _ => { })?.Close();
                 TerminalRecord.Delete(record.Id);
+                _remembered.Remove(record.Id);
+                RememberedTab.Forget(record.Id);
                 continue;
             }
 
             TerminalSession session = new(profile, record.ToCommand(), record.Kind, record.Id) { HasAttentionHooks = AttentionHooks.IsInstalled(profile), CustomName = record.Name };
-            // 앱이 꺼져 있던 사이의 사건은 이미 지난 일이다 — 지금부터 적히는 것만 본다.
-            try { _eventOffsets[record.Id] = new FileInfo(AttentionHooks.EventsFile(session.StatusFile)) is { Exists: true } events ? events.Length : 0; }
-            catch (IOException) { /* 처음부터 읽는다 */ }
+            SkipPastEvents(session);
             if (!session.Reattach())
             {
                 TerminalRecord.Delete(record.Id);
@@ -112,9 +122,66 @@ public sealed class TerminalService : IDisposable
             restored++;
         }
 
+        // 호스트가 없어진 탭 = PC 가 꺼졌거나(전원이 나갔거나) 앱이 꺼진 사이에 끝난 탭. 사용자가 닫은 탭은 닫을 때 기록을 지웠으므로
+        // 여기 남아 있지 않다. 같은 Id 로 다시 열어 배치(어느 칸의 몇째 탭)가 그대로 맞게 한다.
+        foreach (var tab in remembered)
+        {
+            if (Sessions.Any(s => s.Id == tab.Id)) continue;
+            if (reopen is null || profiles.FirstOrDefault(p => p.Id == tab.ProfileId) is not { } profile || reopen(profile, tab) is not { } command)
+            {
+                _remembered.Remove(tab.Id);
+                RememberedTab.Forget(tab.Id);
+                continue;
+            }
+
+            TerminalSession session = new(profile, command, TerminalKind.Chat, tab.Id) { HasAttentionHooks = AttentionHooks.IsInstalled(profile), CustomName = tab.Name };
+            SkipPastEvents(session);
+            Track(session);
+            Restored?.Invoke(session); // 창을 앞으로 가져오지 않고 조용히 제자리에 놓는다
+            session.Start();
+            restored++;
+            ReopenedCount++;
+        }
+
         PurgeStatusFiles();
         if (restored > 0) Changed?.Invoke();
         return restored;
+    }
+
+    /// <summary>이번에 켜지면서 다시 연 탭 수(PC 가 꺼져 사라졌던 것).</summary>
+    public int ReopenedCount { get; private set; }
+
+    // 앱이 꺼져 있던 사이의 사건(권한 확인·질문)은 이미 지난 일이다 — 지금부터 적히는 것만 본다.
+    private void SkipPastEvents(TerminalSession session)
+    {
+        try { _eventOffsets[session.Id] = new FileInfo(AttentionHooks.EventsFile(session.StatusFile)) is { Exists: true } events ? events.Length : 0; }
+        catch (IOException) { /* 처음부터 읽는다 */ }
+    }
+
+    // ---------------------------------------------------------------- 열어 둔 탭 기억하기(PC 를 껐다 켜도 다시 열리게)
+
+    private readonly Dictionary<string, RememberedTab> _remembered = [];
+
+    /// <summary>
+    /// Windows 가 끝나는 중인지(로그오프·종료·다시 시작). 이때 끝나는 탭은 사용자가 닫은 것이 아니므로 기억에서 지우지 않는다 —
+    /// 다음에 켜질 때 다시 연다.
+    /// </summary>
+    public bool SystemShuttingDown { get; set; }
+
+    // 대화 탭만 적는다(로그인·명령 탭은 다시 열 까닭이 없다). 달라진 것이 없으면 다시 적지 않는다 — claude 는 상태를 몇 초마다 알려 온다.
+    private void Remember(TerminalSession session)
+    {
+        if (session.Kind != TerminalKind.Chat || session.IsExited) return;
+        var tab = RememberedTab.From(session, _remembered.GetValueOrDefault(session.Id));
+        if (_remembered.TryGetValue(session.Id, out var known) && known == tab) return;
+        _remembered[session.Id] = tab;
+        tab.Save();
+    }
+
+    private void Forget(TerminalSession session)
+    {
+        if (SystemShuttingDown || !_remembered.Remove(session.Id)) return;
+        RememberedTab.Forget(session.Id);
     }
 
     /// <summary>열려 있는 탭의 것이 아닌 상태 파일을 지운다(앱이 비정상 종료했을 때 남는다).</summary>
@@ -137,6 +204,7 @@ public sealed class TerminalService : IDisposable
     private void OnSessionPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(TerminalSession.NeedsAttention)) Changed?.Invoke();
+        else if (e.PropertyName == nameof(TerminalSession.CustomName) && sender is TerminalSession renamed && Sessions.Contains(renamed)) Remember(renamed);
     }
 
     /// <summary>권한 확인을 앱이 대신 답할 수 있게 훅이 기다리고 있다(요청 번호). <see cref="AttentionRequested"/> 다음에 온다.</summary>
@@ -180,6 +248,7 @@ public sealed class TerminalService : IDisposable
         session.AttentionRequested += OnAttention;
         session.StartFailed += OnStartFailed;
         Sessions.Add(session);
+        Remember(session);
         Tracked?.Invoke(session);
         EnsureTimer();
     }
@@ -188,6 +257,8 @@ public sealed class TerminalService : IDisposable
     private void OnExited(TerminalSession session, int exitCode)
     {
         if (exitCode == 0) { Close(session); return; }
+
+        Forget(session); // 스스로 끝난 탭은 다시 열지 않는다
 
         session.Connection.Write($"\r\n\u001b[90m{L.Tr("TermExited", exitCode)}\u001b[0m\r\n");
         Changed?.Invoke();
@@ -286,6 +357,7 @@ public sealed class TerminalService : IDisposable
             _statusStamps[session.Id] = file.LastWriteTimeUtc;
             if (TerminalStatus.Parse(File.ReadAllBytes(file.FullName)) is not { } status) return;
             session.Status = status;
+            Remember(session); // 대화가 바뀌었으면(새 대화 · /clear · /resume) 고쳐 적는다
             CheckLimit(session, status);
             StatusReported?.Invoke(session, status);
         }
@@ -297,6 +369,9 @@ public sealed class TerminalService : IDisposable
     public void Dispose()
     {
         _timer?.Stop();
+        // 앱이 직접 쥔 탭은 앱과 함께 끝난다 — 사용자가 앱을 끝내며 그렇게 하기로 한 것이므로 다음에 다시 열지 않는다.
+        // (호스트가 쥔 탭은 계속 돌고, Windows 가 끝나는 중이면 어느 쪽도 지우지 않는다.)
+        foreach (var session in Sessions.Where(s => !s.SurvivesApp)) Forget(session);
         foreach (var session in Sessions) session.Detach();
         Sessions.Clear();
         UpdateKeepAwake();

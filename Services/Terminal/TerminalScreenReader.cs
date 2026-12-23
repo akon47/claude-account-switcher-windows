@@ -6,13 +6,15 @@ namespace ClaudeAccountSwitcher.Services.Terminal;
 
 /// <summary>
 /// 터미널 화면의 글자를 읽는다. 터미널 컨트롤은 화면 글자를 내주는 함수가 없지만(선택한 글만 준다), 화면 읽기 프로그램을 위한
-/// UI 자동화(TextPattern)는 제공한다 — 그 길로 "이 자리의 줄"을 읽어 링크를 찾는다.
+/// UI 자동화(TextPattern)는 제공한다 — 그 길로 "이 자리의 줄"을 읽어 링크와 파일 경로를 찾는다.
 /// <para>자기 창을 UI 스레드에서 자동화로 읽으면 서로 기다리다 멈출 수 있어, 반드시 백그라운드 스레드에서 부른다.</para>
 /// </summary>
 public static class TerminalScreenReader
 {
-    /// <summary>화면 좌표의 줄과, 그 줄에서 그 자리 글자의 위치. 읽지 못하면 null.</summary>
-    public static (string Line, int Index)? LineAt(nint terminalHwnd, Point screenPoint)
+    /// <summary>
+    /// 화면 좌표의 줄 · 그 줄에서 그 자리 글자의 위치 · 바로 윗줄과 아랫줄(없으면 null). 줄을 넘겨 잘린 긴 경로를 이어 붙여 찾을 때 쓴다.
+    /// </summary>
+    public static (string Line, int Index, string? Previous, string? Next)? LinesAt(nint terminalHwnd, Point screenPoint)
     {
         try
         {
@@ -22,11 +24,19 @@ public static class TerminalScreenReader
             line.ExpandToEnclosingUnit(TextUnit.Line);
             var before = line.Clone();
             before.MoveEndpointByRange(TextPatternRangeEndpoint.End, at, TextPatternRangeEndpoint.Start);
-            return (line.GetText(-1), before.GetText(-1).Length);
+            return (line.GetText(-1), before.GetText(-1).Length, Neighbor(line, -1), Neighbor(line, 1));
         }
         catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or ArgumentException or System.Runtime.InteropServices.COMException)
         {
             return null;
+        }
+
+        static string? Neighbor(TextPatternRange line, int step)
+        {
+            var other = line.Clone();
+            if (other.Move(TextUnit.Line, step) != step) return null; // 화면의 첫 줄 · 마지막 줄
+            other.ExpandToEnclosingUnit(TextUnit.Line);
+            return other.GetText(-1);
         }
     }
 

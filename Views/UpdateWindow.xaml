@@ -44,13 +44,13 @@
                           HorizontalAlignment="Right"
                           VerticalAlignment="Bottom"
                           Visibility="{Binding IsDone, Converter={StaticResource BoolToVisibility}}">
-                        <Ellipse Fill="{StaticResource EmeraldBrush}"
-                                 Stroke="{StaticResource WindowBackgroundBrush}"
+                        <Ellipse Fill="{DynamicResource EmeraldBrush}"
+                                 Stroke="{DynamicResource WindowBackgroundBrush}"
                                  StrokeThickness="2" />
                         <Path HorizontalAlignment="Center"
                               VerticalAlignment="Center"
                               Data="M 0,3 L 2.6,5.6 L 7.4,0"
-                              Stroke="{StaticResource WhiteBrush}"
+                              Stroke="{DynamicResource WhiteBrush}"
                               StrokeEndLineCap="Round"
                               StrokeLineJoin="Round"
                               StrokeStartLineCap="Round"
@@ -61,13 +61,13 @@
                           HorizontalAlignment="Right"
                           VerticalAlignment="Bottom"
                           Visibility="{Binding IsError, Converter={StaticResource BoolToVisibility}}">
-                        <Ellipse Fill="{StaticResource VermilionBrush}"
-                                 Stroke="{StaticResource WindowBackgroundBrush}"
+                        <Ellipse Fill="{DynamicResource VermilionBrush}"
+                                 Stroke="{DynamicResource WindowBackgroundBrush}"
                                  StrokeThickness="2" />
                         <Path HorizontalAlignment="Center"
                               VerticalAlignment="Center"
                               Data="M 1,0 V 4.6 M 1,7.9 V 8"
-                              Stroke="{StaticResource WhiteBrush}"
+                              Stroke="{DynamicResource WhiteBrush}"
                               StrokeEndLineCap="Round"
                               StrokeLineJoin="Round"
                               StrokeStartLineCap="Round"
@@ -80,7 +80,7 @@
                                Text="{Binding Headline}"
                                TextWrapping="Wrap" />
                     <TextBlock Margin="0,5,0,0"
-                               Foreground="{StaticResource SageMistBrush}"
+                               Foreground="{DynamicResource SageMistBrush}"
                                Text="{Binding Detail}"
                                TextWrapping="Wrap" />
                 </StackPanel>
@@ -89,7 +89,7 @@
             <!-- 진행률: 막대 아래 왼쪽에 받은 크기·속도·남은 시간, 오른쪽에 퍼센트 -->
             <StackPanel Margin="0,20,0,0" Visibility="{Binding ShowsProgress, Converter={StaticResource BoolToVisibility}}">
                 <ProgressBar Height="8"
-                             Foreground="{StaticResource AzureMistBrush}"
+                             Foreground="{DynamicResource AzureMistBrush}"
                              IsIndeterminate="{Binding IsIndeterminate}"
                              Maximum="1"
                              Minimum="0"
@@ -101,7 +101,7 @@
                                FontWeight="SemiBold"
                                Text="{Binding PercentText}" />
                     <TextBlock VerticalAlignment="Center"
-                               Foreground="{StaticResource SageMistBrush}"
+                               Foreground="{DynamicResource SageMistBrush}"
                                Text="{Binding ProgressDetail, Mode=OneWay}"
                                TextTrimming="CharacterEllipsis" />
                 </DockPanel>
@@ -129,7 +129,7 @@
                           Margin="20,0"
                           VerticalAlignment="Center"
                           Data="M 0,4 H 14 M 10,0 L 14,4 L 10,8"
-                          Stroke="{StaticResource SageMistBrush}"
+                          Stroke="{DynamicResource SageMistBrush}"
                           StrokeEndLineCap="Round"
                           StrokeLineJoin="Round"
                           StrokeStartLineCap="Round"
@@ -139,13 +139,13 @@
                         <TextBlock Margin="0,3,0,0"
                                    FontSize="13"
                                    FontWeight="SemiBold"
-                                   Foreground="{StaticResource AzureMistBrush}"
+                                   Foreground="{DynamicResource AzureMistBrush}"
                                    Text="{Binding NewVersionText}" />
                     </StackPanel>
                     <TextBlock Grid.Column="3"
                                HorizontalAlignment="Right"
                                VerticalAlignment="Center"
-                               Foreground="{StaticResource SageMistBrush}"
+                               Foreground="{DynamicResource SageMistBrush}"
                                Text="{Binding SizeText}" />
                 </Grid>
             </Border>
@@ -160,7 +160,7 @@
                               HorizontalScrollBarVisibility="Disabled"
                               VerticalScrollBarVisibility="Auto">
                     <TextBlock Margin="0,0,10,0"
-                               Foreground="{StaticResource SoftAshBrush}"
+                               Foreground="{DynamicResource SoftAshBrush}"
                                LineHeight="19"
                                Text="{Binding ReleaseNotes, Mode=OneWay}"
                                TextWrapping="Wrap" />

@@ -146,6 +146,19 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         return true;
     }
 
+    /// <summary>
+    /// PC 가 꺼지면서 사라진 탭을 다시 열 명령: 같은 계정·같은 폴더에서, 하던 대화가 기록에 남아 있으면 그 대화를 잇는다(없으면 새 대화).
+    /// 앱이 켜질 때 사람 없이 도는 길이라 아무것도 묻지 않는다 — 권한 확인을 건너뛰는지는 그 탭이 쓰던 그대로 따른다.
+    /// 폴더가 없어졌거나 계정이 로그인돼 있지 않으면 null(그 탭은 잊는다).
+    /// </summary>
+    public ShellCommand? PrepareReopen(Profile p, RememberedTab tab)
+    {
+        if (!Directory.Exists(tab.WorkingDirectory) || !store.HasCredentials(p)) return null;
+        PrepareConfig(p);
+        return Launcher.PrepareInProfile(p, tab.WorkingDirectory, store.Data.Shell, tab.SkipPermissions, store.Data.StatusLine,
+            resumeSessionId: tab.ResumableSession(p), allowAccountSwitch: tab.AllowAccountSwitch, statusBridge: true);
+    }
+
     private const int MaxRecentFolders = 8;
 
     /// <summary><c>--allow-account-switch</c> 를 알아듣는 첫 버전.</summary>

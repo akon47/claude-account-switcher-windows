@@ -136,6 +136,41 @@
                             IsChecked="{Binding LowUsageAlerts, Mode=TwoWay}"
                             />
                         <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetLowUsageDesc}" />
+                        <!-- 테마: Windows 의 설정 따라가기 · 밝게 · 어둡게 -->
+                        <DockPanel Margin="0 14 0 0" LastChildFill="False">
+                            <TextBlock
+                                Text="{loc:Loc SetThemeHeader}"
+                                VerticalAlignment="Center"
+                                Margin="0 0 12 0"
+                                Foreground="{DynamicResource WhiteBrush}"
+                                />
+                            <Border Style="{DynamicResource SegmentedPanelStyle}">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton GroupName="Theme" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetThemeSystem}" IsChecked="{Binding ThemeSystem, Mode=TwoWay}" />
+                                    <RadioButton GroupName="Theme" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetThemeLight}" IsChecked="{Binding ThemeLight, Mode=TwoWay}" />
+                                    <RadioButton GroupName="Theme" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetThemeDark}" IsChecked="{Binding ThemeDark, Mode=TwoWay}" />
+                                </StackPanel>
+                            </Border>
+                        </DockPanel>
+                        <!-- 창 배경: 불투명 · 은은하게(바탕 화면의 색이 배어난다) · 유리(뒤가 흐리게 비친다). Windows 11 에서만 -->
+                        <StackPanel Visibility="{Binding GlassSupported, Converter={StaticResource BoolToVisibility}}">
+                            <DockPanel Margin="0 14 0 0" LastChildFill="False">
+                                <TextBlock
+                                    Text="{loc:Loc SetGlassHeader}"
+                                    VerticalAlignment="Center"
+                                    Margin="0 0 12 0"
+                                    Foreground="{DynamicResource WhiteBrush}"
+                                    />
+                                <Border Style="{DynamicResource SegmentedPanelStyle}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton GroupName="Glass" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetGlassNone}" IsChecked="{Binding GlassNone, Mode=TwoWay}" />
+                                        <RadioButton GroupName="Glass" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetGlassMica}" IsChecked="{Binding GlassMica, Mode=TwoWay}" />
+                                        <RadioButton GroupName="Glass" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetGlassAcrylic}" IsChecked="{Binding GlassAcrylic, Mode=TwoWay}" />
+                                    </StackPanel>
+                                </Border>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetGlassDesc}" />
+                        </StackPanel>
                         <Grid Margin="0 14 0 0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -186,6 +221,22 @@
                             IsEnabled="{Binding OpenInApp}"
                             />
                         <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetTermNotifyDesc}" />
+                        <!-- PC 를 껐다 켜도 열어 둔 탭 다시 열기 -->
+                        <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Content="{loc:Loc SetRestoreTabs}"
+                            IsChecked="{Binding RestoreTabs, Mode=TwoWay}"
+                            IsEnabled="{Binding OpenInApp}"
+                            />
+                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetRestoreTabsDesc}" />
+                        <!-- 대화 창을 닫아 둔 동안 화면에 떠 있는 작은 창 -->
+                        <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Content="{loc:Loc SetPill}"
+                            IsChecked="{Binding StatusPill, Mode=TwoWay}"
+                            IsEnabled="{Binding OpenInApp}"
+                            />
+                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetPillDesc}" />
                         <CheckBox
                             Style="{StaticResource ToggleRow}"
                             Content="{loc:Loc SetApprove}"
@@ -569,6 +620,14 @@
                                 Content="{loc:Loc SetAutoUpdate}"
                                 IsChecked="{Binding AutoUpdateCheck, Mode=TwoWay}"
                                 />
+                            <!-- 켜질 때 새 버전이 있으면 묻지 않고 설치 -->
+                            <CheckBox
+                                Style="{StaticResource ToggleRow}"
+                                Content="{loc:Loc SetAutoInstall}"
+                                IsChecked="{Binding AutoInstallUpdates, Mode=TwoWay}"
+                                IsEnabled="{Binding AutoUpdateCheck}"
+                                />
+                            <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetAutoInstallDesc}" />
                             <TextBlock
                                 Margin="0 12 0 6"
                                 TextWrapping="Wrap"

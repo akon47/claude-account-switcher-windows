@@ -31,6 +31,9 @@ internal static class NativeMethods
     public const int VkRButton = 0x02;
     public const int GaRoot = 2;
     public const int GwlExStyle = -20;
+    public const int GwlStyle = -16;
+    public const nint WsSysMenu = 0x00080000;
+    public const uint SwpFrameChanged = 0x0020;
     public const int WsExTransparent = 0x00000020;
     public const int WsExToolWindow = 0x00000080;
     public const int WsExNoActivate = 0x08000000;
@@ -71,6 +74,22 @@ internal static class NativeMethods
     public static extern bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int width, int height, uint flags);
 
     public const int WmMouseActivate = 0x0021;
+    public const int WmSetCursor = 0x0020;
+    public const int WmMouseMove = 0x0200;
+    public const int MkLButton = 0x0001;
+    public const int HtClient = 1;
+    public const int IdcHand = 32649;
+
+    // 터미널에서 누를 수 있는 것(링크·경로) 위에 마우스가 있을 때 손 모양으로 바꾼다.
+    [DllImport("user32.dll", EntryPoint = "LoadCursorW")]
+    public static extern nint LoadCursor(nint instance, nint name);
+
+    [DllImport("user32.dll")]
+    public static extern nint SetCursor(nint cursor);
+
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool PostMessage(nint hwnd, int msg, nint wParam, nint lParam);
     public const int WmLButtonDown = 0x0201;
     public const int WmLButtonUp = 0x0202;
     public const int WmRButtonDown = 0x0204;
@@ -272,6 +291,85 @@ internal static class NativeMethods
     public static extern int SHQueryUserNotificationState(out int state);
 
     public const int QunsAcceptsNotifications = 5;
+
+    // 떠 있는 작은 창(FloatingWindow): 유리 배경 · 모니터의 작업 영역 · 크기가 바뀔 때 자리 맞추기.
+    public const int DwmwaSystemBackdropType = 38;
+    public const int DwmsbtTransientWindow = 3; // 아크릴(뒤가 흐리게 비친다)
+    public const int WmWindowPosChanging = 0x0046;
+    public const int WmDisplayChange = 0x007E;
+    public const int WmNcActivate = 0x0086;
+    public const uint SwpNoMove = 0x0002;
+    public const uint SwpNoZOrder = 0x0004;
+    public const int MonitorDefaultToNearest = 2;
+    public const int MonitorDefaultToPrimary = 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Margins
+    {
+        public int Left;
+        public int Right;
+        public int Top;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WindowPos
+    {
+        public nint Hwnd;
+        public nint InsertAfter;
+        public int X;
+        public int Y;
+        public int Width;
+        public int Height;
+        public uint Flags;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct MonitorInfo
+    {
+        public int Size;
+        public Rect Monitor;
+        public Rect Work;
+        public uint Flags;
+
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string Device;
+    }
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmExtendFrameIntoClientArea(nint hwnd, ref Margins margins);
+
+    [DllImport("user32.dll")]
+    public static extern nint MonitorFromPoint(NativePoint point, int flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
+
+    public delegate bool MonitorEnumProc(nint monitor, nint hdc, nint rect, nint data);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool EnumDisplayMonitors(nint hdc, nint clip, MonitorEnumProc callback, nint data);
+
+    /// <summary>모니터의 배율(96 = 100%). 종류 0 = 화면에 실제로 쓰이는 배율.</summary>
+    [DllImport("shcore.dll")]
+    public static extern int GetDpiForMonitor(nint monitor, int type, out uint dpiX, out uint dpiY);
+
+    // 화면에 실제로 보이는 모습 그대로 찍기(유리 배경은 창을 그려 달라는 방식으로는 찍히지 않는다 — 화면 확인에서만 쓴다).
+    public const uint SrcCopy = 0x00CC0020;
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool BitBlt(nint target, int x, int y, int width, int height, nint source, int sourceX, int sourceY, uint operation);
+
+    /// <summary>
+    /// Windows 가 끝날 때 이 프로세스에 알리는 차례(클수록 먼저, 기본 0x280). 탭의 프로그램보다 먼저 듣고 "지금 끝나는 탭은 사용자가
+    /// 닫은 것이 아니다"를 적어 두려고 올린다.
+    /// </summary>
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetProcessShutdownParameters(uint level, uint flags);
 
     /// <summary>환경 변수 변경 알림(WM_SETTINGCHANGE "Environment") 등 브로드캐스트용. 응답 없는 창은 건너뛴다.</summary>
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]

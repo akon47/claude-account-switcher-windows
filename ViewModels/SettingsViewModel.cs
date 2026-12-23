@@ -288,6 +288,58 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    // 테마: 세 칸 세그먼트(시스템 설정 · 밝게 · 어둡게). 고르면 열려 있는 창까지 그 자리에서 바뀐다.
+    public bool ThemeSystem { get => _store.Data.Theme == Theming.AppTheme.System; set { if (value) SetTheme(Theming.AppTheme.System); } }
+
+    public bool ThemeLight { get => _store.Data.Theme == Theming.AppTheme.Light; set { if (value) SetTheme(Theming.AppTheme.Light); } }
+
+    public bool ThemeDark { get => _store.Data.Theme == Theming.AppTheme.Dark; set { if (value) SetTheme(Theming.AppTheme.Dark); } }
+
+    private void SetTheme(Theming.AppTheme theme)
+    {
+        if (_store.Data.Theme == theme) return;
+        _store.Data.Theme = theme;
+        _store.Save();
+        Theming.ThemeManager.Apply(theme);
+        OnPropertyChanged(nameof(ThemeSystem));
+        OnPropertyChanged(nameof(ThemeLight));
+        OnPropertyChanged(nameof(ThemeDark));
+    }
+
+    // 창 배경: 세 칸 세그먼트(기본 · 은은하게 · 유리). Windows 11 22H2 이상에서만 보인다.
+    public bool GlassSupported => Theming.ThemeManager.SupportsGlass;
+
+    public bool GlassNone { get => _store.Data.WindowGlass == Theming.WindowGlass.None; set { if (value) SetGlass(Theming.WindowGlass.None); } }
+
+    public bool GlassMica { get => _store.Data.WindowGlass == Theming.WindowGlass.Mica; set { if (value) SetGlass(Theming.WindowGlass.Mica); } }
+
+    public bool GlassAcrylic { get => _store.Data.WindowGlass == Theming.WindowGlass.Acrylic; set { if (value) SetGlass(Theming.WindowGlass.Acrylic); } }
+
+    private void SetGlass(Theming.WindowGlass glass)
+    {
+        if (_store.Data.WindowGlass == glass) return;
+        _store.Data.WindowGlass = glass;
+        _store.Save();
+        Theming.ThemeManager.Glass = glass;
+        OnPropertyChanged(nameof(GlassNone));
+        OnPropertyChanged(nameof(GlassMica));
+        OnPropertyChanged(nameof(GlassAcrylic));
+    }
+
+    /// <summary>PC 를 껐다 켜도 열어 둔 탭을 다시 열지. 앱이 켜질 때 이 값을 본다.</summary>
+    public bool RestoreTabs
+    {
+        get => _store.Data.RestoreTabs;
+        set { _store.Data.RestoreTabs = value; _store.Save(); OnPropertyChanged(); }
+    }
+
+    /// <summary>대화 창을 닫아 둔 동안 화면에 작은 창을 띄워 둘지. App 이 이 값을 보고 띄우고 내린다.</summary>
+    public bool StatusPill
+    {
+        get => _store.Data.StatusPill;
+        set { _store.Data.StatusPill = value; _store.Save(); OnPropertyChanged(); }
+    }
+
     public bool TerminalNotifications
     {
         get => _store.Data.TerminalNotifications;
@@ -376,6 +428,19 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         get => _store.Data.AutoUpdateCheck;
         set { _store.Data.AutoUpdateCheck = value; _store.Save(); OnPropertyChanged(); }
+    }
+
+    /// <summary>켜질 때 새 버전이 있으면 묻지 않고 설치할지.</summary>
+    public bool AutoInstallUpdates
+    {
+        get => _store.Data.AutoInstallUpdates;
+        set
+        {
+            _store.Data.AutoInstallUpdates = value;
+            _store.Data.AutoInstallTriedVersion = null; // 켜고 끄면 다시 해 볼 수 있게
+            _store.Save();
+            OnPropertyChanged();
+        }
     }
 
     partial void OnSelectedShellChanged(ShellOption value)

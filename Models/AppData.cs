@@ -61,6 +61,24 @@ public sealed class AppData
     /// <summary>"앱을 종료해도 대화는 계속 실행돼요" 안내를 이미 보였는지(최초 1회만).</summary>
     public bool TerminalKeepRunningHintShown { get; set; }
 
+    /// <summary>
+    /// PC 를 끄거나 다시 시작해 탭이 사라졌을 때, 다음에 켜지면 같은 자리에 다시 열고 하던 대화를 이을지. 기본 켜짐.
+    /// 사용자가 직접 닫은 탭은 다시 열지 않는다.
+    /// </summary>
+    public bool RestoreTabs { get; set; } = true;
+
+    /// <summary>
+    /// 대화가 열려 있는데 대화 창을 닫아 두었을 때, 화면에 작은 창(탭마다 점 하나 + 지금 상태 한 줄)을 띄워 둘지. 기본 켜짐.
+    /// 누르면 대화 창이 다시 열린다.
+    /// </summary>
+    public bool StatusPill { get; set; } = true;
+
+    /// <summary>그 작은 창의 자리(사용자가 끌어 옮긴 곳). null 이면 주 모니터의 오른쪽 아래.</summary>
+    public FloatingPlacement? StatusPillPlacement { get; set; }
+
+    /// <summary>"작은 창을 숨겼어요 — 설정에서 끌 수 있어요" 안내를 이미 보였는지(최초 1회만).</summary>
+    public bool StatusPillDismissHintShown { get; set; }
+
     /// <summary>"대화 창을 닫아도 대화는 계속돼요" 안내를 이미 보였는지(최초 1회만).</summary>
     public bool TerminalHideHintShown { get; set; }
 
@@ -69,6 +87,12 @@ public sealed class AppData
     /// null 이면 실행할 때마다 사용자에게 묻는다. (true/false 면 그 값을 자동 적용)
     /// </summary>
     public bool? SkipPermissions { get; set; }
+
+    /// <summary>테마: Windows 의 설정을 따라가기(기본) · 밝게 · 어둡게.</summary>
+    public Theming.AppTheme Theme { get; set; }
+
+    /// <summary>창 뒤에 까는 유리 배경(Windows 11 22H2 이상). 기본은 없음(불투명한 테마 배경).</summary>
+    public Theming.WindowGlass WindowGlass { get; set; }
 
     /// <summary>표시 언어 컬처(ko-KR/en-US). null 이면 첫 실행 시 윈도우 언어로 결정한다.</summary>
     public string? Language { get; set; }
@@ -97,6 +121,15 @@ public sealed class AppData
 
     /// <summary>시작 시·주기적으로 GitHub 릴리스에서 새 버전을 확인할지. 끄면 트레이/설정의 수동 확인만 동작.</summary>
     public bool AutoUpdateCheck { get; set; } = true;
+
+    /// <summary>
+    /// 자동으로 업데이트: 새 버전을 미리 받아 서명까지 확인해 두고, 앱이 켜질 때(PC 를 켠 직후 등) 창을 띄우기 전에 묻지 않고 바꿀지.
+    /// 사용자가 앱의 창을 쓰고 있을 때는 바꾸지 않는다. 처음 설치하면 켜짐(<c>ProfileStore.Load</c>), 쓰던 사용자는 꺼짐(알리기만 한다).
+    /// </summary>
+    public bool AutoInstallUpdates { get; set; }
+
+    /// <summary>켜질 때 알아서 설치해 본 버전. 설치했는데도 버전이 그대로면(실패) 켤 때마다 되풀이하지 않으려고 적어 둔다.</summary>
+    public string? AutoInstallTriedVersion { get; set; }
 
     /// <summary>
     /// claude 를 띄우기 직전에 새 버전이 있으면 먼저 업데이트할지(네이티브 설치만). 기본 켜짐 —

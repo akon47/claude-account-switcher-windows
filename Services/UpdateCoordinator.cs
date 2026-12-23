@@ -21,6 +21,9 @@ public sealed partial class UpdateCoordinator : ObservableObject
     private static readonly TimeSpan PeriodicInterval = TimeSpan.FromHours(6);
     private static readonly TimeSpan StaleAge = TimeSpan.FromMinutes(30);
 
+    /// <summary>켜진 뒤 이 시간 안에 찾은 새 버전만 "켜질 때 알아서 업데이트"의 대상이다 — 그 뒤에는 사용자가 쓰고 있을 수 있다.</summary>
+    private static readonly TimeSpan StartupWindow = TimeSpan.FromMinutes(3);
+
     /// <summary>확인하지 못했을 때(로그온 직후 인터넷이 아직 안 붙은 경우 등) 다시 해 보는 간격. 마지막 값을 계속 쓴다.</summary>
     private static readonly TimeSpan[] RetryIntervals =
         [TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30)];
@@ -30,8 +33,10 @@ public sealed partial class UpdateCoordinator : ObservableObject
     private readonly Terminal.TerminalService _terminals;
     private DispatcherTimer? _timer;
     private DateTime _checkedAt;
+    private readonly DateTime _startedAt = DateTime.UtcNow;
     private int _failures;
     private bool _busy;
+    private bool _checkedOnce;
     private string? _dismissedTag;
 
     public UpdateCoordinator(ProfileStore store, IDialogService dialogs, Terminal.TerminalService terminals)
@@ -79,6 +84,9 @@ public sealed partial class UpdateCoordinator : ObservableObject
     /// <summary>지금 관리 창이 보이는지(App 이 정한다). 보이면 업데이트 뒤 다시 띄운 앱이 관리 창을 연다.</summary>
     public Func<bool>? IsWindowVisible { get; set; }
 
+    /// <summary>사용자가 지금 앱의 창을 쓰고 있는지(App 이 정한다: 보이는 창이 하나라도 있다). 쓰는 중에는 알아서 업데이트하지 않는다.</summary>
+    public Func<bool>? IsInUse { get; set; }
+
     /// <summary>자동 확인 시작(앱 시작 시 1회 호출). 설정이 꺼져 있어도 타이머는 돌되 틱마다 설정을 다시 본다.</summary>
     public void StartPeriodic()
     {
@@ -107,6 +115,10 @@ public sealed partial class UpdateCoordinator : ObservableObject
             var info = await CheckAsync();
             _failures = 0;
             SetInterval(PeriodicInterval);
+            bool first = !_checkedOnce;
+            _checkedOnce = true;
+            // 자동으로 업데이트: 새 버전을 미리 받아 둔다. 켜진 직후이고 아무도 쓰고 있지 않으면 바로 바꾸고, 아니면 다음에 켜질 때 바꾼다.
+            if (Available is { } found && await StageAsync(found) && first && InstallStaged(startup: false)) return; // 설치 프로그램을 띄웠다 — 앱이 곧 끝난다
             if (info is not null && Available is not null && info.Tag != before) Found?.Invoke(VersionText(info));
         }
         catch
@@ -122,6 +134,57 @@ public sealed partial class UpdateCoordinator : ObservableObject
         _timer.Stop();
         _timer.Interval = interval;
         _timer.Start();
+    }
+
+    /// <summary>
+    /// 받아 둔 새 버전을 지금 묻지 않고 설치해도 되는지("자동으로 업데이트" 설정).
+    /// 켜진 지 얼마 안 됐고 · 사용자가 앱의 창을 쓰고 있지 않고 · 앱과 함께 닫힐 대화가 없고 · 이 버전을 이미 한 번 해 본 것이 아닐 때만.
+    /// 마지막 조건은 설치가 끝났는데도 버전이 그대로인 경우(설치 실패)에 켤 때마다 되풀이하지 않게 한다 — 그때는 알리기만 한다.
+    /// </summary>
+    public static bool CanInstallAtStartup(bool enabled, TimeSpan sinceStart, bool inUse, int tabsClosingWithApp, string? triedVersion, string version) =>
+        enabled && sinceStart <= StartupWindow && !inUse && tabsClosingWithApp == 0 && !string.Equals(triedVersion, version, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 새 버전을 백그라운드에서 받아 서명까지 확인해 둔다(이미 받아 두었으면 그대로). 받아 둔 것이 있으면 true.
+    /// 받지 못했거나 확인하지 못했으면 false — 평소처럼 새 버전이 있다고 알리기만 한다(까닭은 사용자가 업데이트 창을 열면 보인다).
+    /// </summary>
+    private async Task<bool> StageAsync(UpdateInfo info)
+    {
+        if (!_store.Data.AutoInstallUpdates) return false;
+        if (UpdateService.StagedVersion() == info.Version) return true;
+        _busy = true;
+        try
+        {
+            await UpdateService.StageAsync(info);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
+        }
+        finally { _busy = false; }
+    }
+
+    /// <summary>
+    /// 받아 둔 새 버전을 다시 확인하고 설치 프로그램을 띄운다(앱은 곧 끝나고, 새 버전으로 다시 켜진다). 그렇게 했으면 true.
+    /// </summary>
+    /// <param name="startup">
+    /// 앱이 막 켜지는 중인지(창을 띄우기 전 — App 이 부른다). 그때는 쓰고 있는 사람이 있을 수 없으므로 그 조건은 보지 않는다.
+    /// </param>
+    public bool InstallStaged(bool startup)
+    {
+        if (UpdateService.StagedVersion() is not { } staged) return false;
+        if (staged <= UpdateService.CurrentVersion) { UpdateService.DiscardStaged(); return false; } // 이미 그 버전이다(지난번에 설치됐다)
+        string version = staged.ToString(3);
+        bool skipped = string.Equals(_store.Data.SkippedUpdateVersion, version, StringComparison.OrdinalIgnoreCase);
+        if (skipped || !CanInstallAtStartup(_store.Data.AutoInstallUpdates, startup ? TimeSpan.Zero : DateTime.UtcNow - _startedAt,
+                !startup && IsInUse?.Invoke() == true, _terminals.LiveLocalCount, _store.Data.AutoInstallTriedVersion, version)) return false;
+        if (UpdateService.TakeStaged() is not { } installer) return false; // 받아 둔 것이 바뀌었다 — 지웠다. 다음 확인 때 다시 받는다
+
+        _store.Data.AutoInstallTriedVersion = version;
+        _store.Save();
+        Install(installer);
+        return true;
     }
 
     /// <summary>GitHub Releases 에서 새 버전을 확인한다. 건너뛰기로 한 버전이면 돌려주기만 하고 알리지는 않는다.</summary>

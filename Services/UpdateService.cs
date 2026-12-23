@@ -111,18 +111,22 @@ public static class UpdateService
     /// 서명을 확인하고, 설명서가 말하는 설치 파일을 임시 폴더로 내려받아 크기·해시를 맞춰 본 뒤 돌려준다.
     /// 확인하지 못하면 <see cref="UpdateVerificationException"/> — 받은 파일은 지운다. progress 로 받은 바이트를 보고한다.
     /// </summary>
-    public static async Task<VerifiedInstaller> DownloadAsync(UpdateInfo info, IProgress<UpdateProgress>? progress = null, CancellationToken ct = default)
+    public static async Task<VerifiedInstaller> DownloadAsync(UpdateInfo info, IProgress<UpdateProgress>? progress = null, CancellationToken ct = default) =>
+        (await FetchAsync(info, _ => Path.Combine(Path.GetTempPath(), $"Claude-Account-Switcher-Setup-{info.Tag}.exe"), progress, ct)).Installer;
+
+    private static async Task<(VerifiedInstaller Installer, byte[] Manifest, string Signature)> FetchAsync(
+        UpdateInfo info, Func<UpdateManifest, string> pathOf, IProgress<UpdateProgress>? progress, CancellationToken ct)
     {
         // ① 서명된 설명서부터. 이것이 확인되기 전에는 설치 파일을 받지도 않는다.
         byte[]? manifestBytes = await FetchSmallAsync(info, UpdateVerifier.ManifestName, ct);
-        byte[]? signature = await FetchSmallAsync(info, UpdateVerifier.SignatureName, ct);
-        UpdateManifest manifest = UpdateVerifier.Verify(manifestBytes, signature is null ? null : System.Text.Encoding.ASCII.GetString(signature),
-            UpdateVerifier.TrustedKeys, info.Version, CurrentVersion);
+        byte[]? signatureBytes = await FetchSmallAsync(info, UpdateVerifier.SignatureName, ct);
+        string? signature = signatureBytes is null ? null : System.Text.Encoding.ASCII.GetString(signatureBytes);
+        UpdateManifest manifest = UpdateVerifier.Verify(manifestBytes, signature, UpdateVerifier.TrustedKeys, info.Version, CurrentVersion);
         if (!info.Assets.TryGetValue(manifest.File, out string? url))
             throw new UpdateVerificationException(UpdateFailure.WrongContent, "The release does not contain the installer named in the signed manifest.");
 
         // ② 설명서가 말한 파일을 받는다. 말한 크기를 넘으면 그만 받는다.
-        var path = Path.Combine(Path.GetTempPath(), $"Claude-Account-Switcher-Setup-{info.Tag}.exe");
+        var path = pathOf(manifest);
         FileStream? held = null;
         try
         {
@@ -131,7 +135,7 @@ public static class UpdateService
             // ③ 쓰기·지우기를 막은 채로 열어 확인하고, 그 핸들을 쥔 채 돌려준다 — 확인한 파일이 곧 실행되는 파일이다.
             held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             await Task.Run(() => UpdateVerifier.VerifyFile(held, manifest), ct);
-            return new VerifiedInstaller(path, held);
+            return (new VerifiedInstaller(path, held), manifestBytes!, signature!);
         }
         catch
         {
@@ -140,6 +144,88 @@ public static class UpdateService
             try { File.Delete(path); } catch { /* 다음에 덮어쓴다 */ }
             throw;
         }
+    }
+
+    // ---------------------------------------------------------------- 미리 받아 두기(자동으로 업데이트)
+
+    /// <summary>받아 둔 폴더에서, 그 릴리스의 태그가 말한 버전을 적어 둔 파일.</summary>
+    private const string StagedReleaseName = "release.txt";
+
+    /// <summary>
+    /// 새 버전을 미리 받아 둔다: 서명을 확인한 설치 파일과, 그 서명된 설명서를 함께 둔다. 다음에 앱이 켜질 때
+    /// <see cref="TakeStaged"/> 가 그것만으로(인터넷 없이) 다시 확인하고 설치한다. 확인하지 못하면 예외 — 아무것도 남기지 않는다.
+    /// </summary>
+    public static async Task StageAsync(UpdateInfo info, CancellationToken ct = default)
+    {
+        string folder = AppPaths.StagedUpdateDir, work = folder + ".tmp";
+        try
+        {
+            if (Directory.Exists(work)) Directory.Delete(work, recursive: true);
+            Directory.CreateDirectory(work);
+            var (installer, manifest, signature) = await FetchAsync(info, m => Path.Combine(work, m.File), null, ct);
+            installer.Dispose(); // 켜질 때 다시 확인한다 — 지금은 쥐고 있을 까닭이 없다
+            await File.WriteAllBytesAsync(Path.Combine(work, UpdateVerifier.ManifestName), manifest, ct);
+            await File.WriteAllTextAsync(Path.Combine(work, UpdateVerifier.SignatureName), signature, ct);
+            await File.WriteAllTextAsync(Path.Combine(work, StagedReleaseName), info.Version.ToString(3), ct);
+            DiscardStaged(folder);
+            Directory.Move(work, folder);
+        }
+        catch
+        {
+            DiscardStaged(work);
+            throw;
+        }
+    }
+
+    /// <summary>받아 둔 것의 버전(적어 둔 값 그대로 — 믿을 값은 아니고, 무엇이 받아져 있는지만 본다). 없으면 null.</summary>
+    public static Version? StagedVersion(string? folder = null)
+    {
+        try
+        {
+            string file = Path.Combine(folder ?? AppPaths.StagedUpdateDir, StagedReleaseName);
+            return File.Exists(file) && Version.TryParse(File.ReadAllText(file).Trim(), out var version) ? Normalize(version) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// 받아 둔 새 버전을 꺼낸다: 서명 → 설명서(앱·버전·지금보다 높은지·파일 이름) → 설치 파일의 크기·해시를 내려받을 때와 똑같이 다시 확인하고,
+    /// 확인한 핸들을 쥔 채 돌려준다. 받아 둔 뒤에 누가 파일을 바꿨어도 여기서 걸린다. 확인하지 못했거나 이미 그 버전이면
+    /// 받아 둔 것을 지우고 null.
+    /// </summary>
+    public static VerifiedInstaller? TakeStaged(string? folder = null, IEnumerable<byte[]>? keys = null, Version? currentVersion = null)
+    {
+        folder ??= AppPaths.StagedUpdateDir;
+        FileStream? held = null;
+        try
+        {
+            if (StagedVersion(folder) is not { } release) { DiscardStaged(folder); return null; }
+            byte[] manifestBytes = File.ReadAllBytes(Path.Combine(folder, UpdateVerifier.ManifestName));
+            string signature = File.ReadAllText(Path.Combine(folder, UpdateVerifier.SignatureName));
+            UpdateManifest manifest = UpdateVerifier.Verify(manifestBytes, signature, keys ?? UpdateVerifier.TrustedKeys, release, currentVersion ?? CurrentVersion);
+
+            string path = Path.Combine(folder, Path.GetFileName(manifest.File));
+            held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            UpdateVerifier.VerifyFile(held, manifest);
+            return new VerifiedInstaller(path, held);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or UpdateVerificationException)
+        {
+            held?.Dispose();
+            DiscardStaged(folder);
+            return null;
+        }
+    }
+
+    /// <summary>받아 둔 것을 지운다(없으면 아무 일도 없다).</summary>
+    public static void DiscardStaged(string? folder = null)
+    {
+        try
+        {
+            folder ??= AppPaths.StagedUpdateDir;
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 설치 프로그램이 아직 돌고 있다 등 — 다음에 켜질 때 지운다 */ }
     }
 
     /// <summary>설명서·서명처럼 작은 자산을 받는다. 릴리스에 없으면 null. 터무니없이 크면 받지 않는다.</summary>

@@ -24,6 +24,13 @@ public sealed class UsageChart : FrameworkElement
     public static readonly DependencyProperty ModelProperty = DependencyProperty.Register(
         nameof(Model), typeof(UsageChartModel), typeof(UsageChart), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnModelChanged));
 
+    // 글자·눈금의 색은 그릴 때 테마에서 읽는다 — 테마가 바뀌면 다시 그린다.
+    public UsageChart()
+    {
+        Loaded += (_, _) => Theming.ThemeManager.Changed += InvalidateVisual;
+        Unloaded += (_, _) => Theming.ThemeManager.Changed -= InvalidateVisual;
+    }
+
     private List<List<(DateTimeOffset At, double Percent)>> _lines = [];
     private double? _hoverX;
 
@@ -116,7 +123,7 @@ public sealed class UsageChart : FrameworkElement
             double w = Math.Max(value.Width, when.Width) + 20, h = value.Height + when.Height + 12;
             double x = p.X + 12 + w > ActualWidth ? p.X - 12 - w : p.X + 12;
             double y = Math.Clamp(p.Y - h / 2, 0, ActualHeight - h);
-            dc.DrawRoundedRectangle(Theme("WindowBackgroundBrush"), new Pen(Theme("DimGrayBrush"), 1), new Rect(x, y, w, h), 6, 6);
+            dc.DrawRoundedRectangle(Theme("ControlBackgroundBrush"), new Pen(Theme("DimGrayBrush"), 1), new Rect(x, y, w, h), 6, 6);
             dc.DrawText(value, new Point(x + 10, y + 5));
             dc.DrawText(when, new Point(x + 10, y + 6 + value.Height));
         }

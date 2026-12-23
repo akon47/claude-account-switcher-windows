@@ -381,9 +381,7 @@
                     <Border
                         x:Name="Underline"
                         Height="2"
-                        Margin="6 0"
                         VerticalAlignment="Bottom"
-                        CornerRadius="1"
                         Background="{DynamicResource DimGrayBrush}"
                         Visibility="Collapsed"
                         />
@@ -399,6 +397,10 @@
                     <Setter TargetName="Name" Property="Foreground" Value="{DynamicResource WhiteBrush}" />
                     <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
                 </DataTrigger>
+                <!-- 끌려서 다른 탭 위를 지나가는 탭: 아래 탭의 글자가 비치지 않게 바탕을 불투명하게 -->
+                <Trigger SourceName="Tab" Property="ctrl:TabDrag.IsLifted" Value="True">
+                    <Setter TargetName="Tab" Property="Background" Value="{DynamicResource CharcoalAshBrush}" />
+                </Trigger>
                 <!-- 쓰는 칸의 보이는 탭만 강조색 밑줄. 다른 칸의 보이는 탭은 회색 밑줄(칸을 흐리게 하지는 않는다) -->
                 <DataTrigger Binding="{Binding IsActive}" Value="True">
                     <Setter TargetName="Underline" Property="Background" Value="{DynamicResource AzureBrush}" />
@@ -447,7 +449,8 @@
 
         <!-- 탭 묶음 하나: 탭 줄 + 본문(탭마다 터미널 하나, 모두 살려 두고 고른 탭만 보인다) -->
         <DataTemplate DataType="{x:Type vm:PaneGroup}">
-            <Grid ctrl:TabDrag.Role="Pane" Background="#181819">
+            <!-- 바탕은 비워 둔다: 탭 줄은 창의 바탕(테마 · 유리)이 비치고, 터미널 본문만 어두운 바탕을 스스로 칠한다 -->
+            <Grid ctrl:TabDrag.Role="Pane" Background="Transparent">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -457,7 +460,7 @@
                 <Border
                     Grid.Row="0"
                     Padding="8 6 8 0"
-                    Background="{DynamicResource WindowBackgroundBrush}"
+                    Background="Transparent"
                     BorderBrush="{DynamicResource CharcoalAshBrush}"
                     BorderThickness="0 0 0 1"
                     ctrl:TabDrag.Role="Strip"

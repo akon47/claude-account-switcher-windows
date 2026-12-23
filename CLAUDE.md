@@ -18,8 +18,31 @@
   setup-dotnet 도 `10.0.x`. 네임스페이스 `ClaudeAccountSwitcher`, 어셈블리/exe `Claude-Account-Switcher`.
 - **MVVM**: `Microsoft.Extensions.DependencyInjection`(MS IoC) + `CommunityToolkit.Mvvm`
   (`ObservableObject`/`[ObservableProperty]`/`[RelayCommand]`). App.xaml.cs가 합성 루트(DI 컨테이너 구성).
-- **다크 테마**(자체 디자인): `Theme/` 리소스 사전. 배경 `#1E1E1F` / 컨트롤 `#212121` / 액센트 Azure `#0078D4`.
-  커스텀 타이틀바(WindowChrome)·다크 컨트롤 스타일 전부 스톡 WPF 대상으로 디커플드.
+- **테마(자체 디자인)**: `Theme/` 리소스 사전. 어두운 테마(배경 `#1E1E1F` / 컨트롤 `#212121`) + **밝은 테마(0.23.0)**, 액센트 Azure `#0078D4`.
+  커스텀 타이틀바(WindowChrome)·컨트롤 스타일 전부 스톡 WPF 대상으로 디커플드.
+  - **밝게 · 어둡게 · 시스템 설정 따라가기(0.23.0, 기본 = 시스템)**: `Theming/ThemeManager.cs`, 설정 > 일반 "테마"(`AppData.Theme`). 색은 `Colors.xaml`(어두운)과
+    `Colors.Light.xaml`(밝은)에 **같은 이름으로** 있고(토큰을 더하면 두 파일에 함께), `XxxColor…` 의 짝이 브러시 `XxxBrush…` 다. 이름은 어두운
+    테마의 색을 따랐다 — `WhiteBrush` 는 "가장 또렷한 글자색"(밝은 테마에서는 거의 검정)이다. 강조색으로 칠한 것 위의 글자·기호는
+    `OnAccentBrush`(늘 흰색), 올렸을 때 얹는 빛은 `OverlayBrush`(어두운 테마 흰빛 · 밝은 테마 검은빛)를 쓴다.
+    `ThemeManager.Apply` 가 고른 테마의 색·브러시 묶음을 앱 리소스 맨 뒤에 갈아 끼우면 열려 있는 창까지 그 자리에서 바뀐다
+    (Windows 의 앱 모드가 바뀔 때도: `SystemEvents.UserPreferenceChanged`). 창의 시스템 테두리·프레임 밝기는 `ThemeManager.Changed` 를 듣고 맞춘다.
+  - **그래서 테마의 브러시는 어디서나 `DynamicResource` 로 쓴다**(스타일·템플릿 안에서도 — 0.23.0 에서 202곳을 바꿨다). `StaticResource` 로 쓰면
+    그곳만 어두운 테마에 머문다(애니메이션의 값처럼 DynamicResource 를 쓸 수 없는 곳은 두 테마에서 같은 색을 직접 적는다).
+    **브러시의 색을 그 자리에서 바꾸는 방식은 안 된다**(두 번 해 봤다): WPF 가 앱 리소스의 브러시를 얼리고, 얼지 않게 해 두어도(표현식)
+    스타일의 Setter 와 템플릿이 값을 따로 쥐어서 창이 열린 채 바꾸면 절반만 바뀐다. 색을 DynamicResource 로 보는 브러시도 같은 까닭으로 반만 된다.
+  - **대화 창의 터미널 본문은 늘 어둡다**: 글자색은 claude 가 자기 테마(계정마다의 설정)로 정하는데, 그것과 어긋나면 흰 바탕에 흰 글자가 된다.
+    탭 줄·상태 막대만 테마를 따른다. 끌 때의 이름표(`TabDrag`)도 어두운 채다.
+  - **창 유리 배경(0.23.0, 설정 > 일반 "창 배경": 기본 · 은은하게 · 유리 — `AppData.WindowGlass`, 기본은 꺼짐, Windows 11 22H2 이상에서만 보인다)**:
+    `ThemedWindow.ApplyBackdrop` 이 `DWMWA_SYSTEMBACKDROP_TYPE`(Mica 2 / 아크릴 3)를 걸고 WPF 의 바탕을 비운다. 스타일은 `HasBackdrop` 일 때
+    프레임을 창 전체로 넓힌 WindowChrome(`GlassFrameThickness=-1`)으로 바꾸고 불투명한 바탕 대신 `GlassTintBrush` 만 얹는다(제목 줄·본문 줄은
+    늘 Transparent — 바탕은 창이 한 번만 칠한다). 카드·목록·터미널은 불투명한 채라 그 사이의 여백과 제목 줄에서 유리가 보인다.
+    **함정**: ① 프레임을 창 전체로 넓히면 시스템이 자기 창 버튼을 우리 버튼 밑에 한 벌 더 그린다(겹쳐 보인다 — 사용자가 봤다) → 유리를 켤 때
+    `WS_SYSMENU` 를 뗀다. ② 시스템은 **쓰고 있는 창에만** 유리를 깐다(다른 창은 단색) — Windows 의 다른 앱과 같다. ③ 유리 위의 글자는
+    ClearType 이 아니라 회색 농담으로 그려진다(불투명한 카드 안은 그대로). 작은 창(`FloatingWindow`)의 유리는 이 설정과 상관없이 늘 켜져 있다.
+  - **화면 확인**: `--theme light|dark` · `--then-theme light|dark`(창이 뜬 뒤에 바꾼다 — 열린 창이 다 따라오는지) · `--glass mica|acrylic`
+    (그림을 깐 창 위에서 화면을 그대로 뜬다). 밝은 테마로 모든 화면(관리 창·설정·대화 기록·사용량·다이얼로그·대화 창·작은 창)을 찍어 확인했고,
+    어두운 → 밝은 → 어두운으로 되돌린 화면이 처음과 바이트까지 같았다. **사람 손으로 안 해 본 것**: Windows 의 앱 모드를 바꿨을 때 따라오는 것 ·
+    유리를 켠 채 창을 최대화·스냅·끌기 · 유리를 켠 대화 창의 모습 · 유리를 켠 창에서 Alt+F4.
 - 트레이: **H.NotifyIcon.Wpf `2.3.2` 핀 고정**. 2.4.x는 net9 자산을 빼고 net10만 제공해서, net9 시절에는 net462로
   폴백되어 런타임 로드에 실패했다. 지금은 net10 이라 올릴 수는 있지만 2.3.2 로 문제가 없어 그대로 둔다
   (올리면 트레이 아이콘·알림·메뉴를 다시 확인할 것).
@@ -79,7 +102,19 @@
   **인스톨러·언인스톨러에서 앱을 끝낼 때 `taskkill /T` 금지(0.15.1 수정)**: 앱이 띄운 새 창(PowerShell·cmd → claude)은 앱의 자식
   프로세스라, 트리째 끝내면 업데이트·제거할 때마다 사용자가 열어 둔 claude 대화가 전부 꺼졌다(0.15.0 까지 실제로 그랬고,
   0.15.1 시험 중에도 이 세션이 그렇게 꺼졌다). `taskkill /F /IM <exe>` 로 앱만 끝낸다 — 자식 창은 부모가 죽어도 살아 있다.
-- **버전**: csproj `<Version>`(현재 0.22.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+  **자동으로 업데이트(0.23.0 — 사용자 요청. Simple Remote Desktop·SimpleVPN 과 같은 방식)**: 설정 "자동으로 업데이트"
+  (`AppData.AutoInstallUpdates` — **처음 설치하면 켜짐, 쓰던 사용자는 꺼짐**(알리기만), `ProfileStore.Load`). 켜 두면 새 버전을 찾을 때마다
+  백그라운드에서 받아 서명까지 확인해 `%LOCALAPPDATA%\ClaudeAccountSwitcher\update\` 에 둔다(설치 파일 + `update.json` + `.sig` + 태그의 버전,
+  `UpdateService.StageAsync`). 다음에 앱이 켜질 때 — 단일 인스턴스를 잡고 목록을 읽은 직후, 창·트레이를 만들기 전 — 그것을 **내려받을 때와
+  똑같이 다시 확인하고**(`TakeStaged`: 서명 → 설명서 → 크기·해시, 확인한 핸들을 쥔 채) 설치 프로그램을 띄운 뒤 끝난다(`UpdateCoordinator.InstallStaged`).
+  켜진 직후(3분 안)의 확인에서 찾았고 앱의 창을 아무도 쓰고 있지 않으면 받자마자 바꾼다 — PC 가 꺼져 있던 사이에 나온 버전도 켜자마자 적용된다.
+  쓰는 중(보이는 창이 있다 · 앱과 함께 닫힐 탭이 있다)에는 받아만 두고 다음에 켜질 때로 미룬다. 건너뛰기로 한 버전은 하지 않는다.
+  **되풀이 막기**: 설치를 시작한 버전을 `AutoInstallTriedVersion` 에 적는다 — 설치가 끝났는데도 버전이 그대로면(실패) 다음부터는 알리기만 한다.
+  **되돌리기는 없다**(설치 프로그램이 옛 폴더를 비우고 새로 깐다 — 중간에 실패하면 사용자가 설치 파일을 다시 돌려야 한다). 정식 릴리스만 대상이다
+  (확인 단계가 사전 릴리스를 건너뛴다). 시험: `StagedUpdateTests` 5개(정상 · 받아 둔 뒤 바뀐 파일 · 다른 키 · 이미 그 버전 · 버전 불일치) +
+  `StartupUpdateTests`. **끝까지는 안 해 봤다**: 진짜 릴리스 피드로 받아 두고 다음 시작에 적용되는 것(서명된 두 버전이 있어야 한다 — 위 "끝까지
+  가는 시험"의 Sandbox 방식에 `--apply-update` 대신 평소 시작을 쓰면 된다. 지금은 `--sandbox` 에서 자동 확인이 돌지 않는다).
+- **버전**: csproj `<Version>`(현재 0.23.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -167,7 +202,70 @@
     **절전 막기**: 설정 "Claude가 일하는 동안 PC 절전 막기"(`AppData.KeepAwakeWhileWorking`, 기본 꺼짐) — 일하는 탭이 있는 동안만
     `SetThreadExecutionState`(화면은 꺼진다)를 걸고 틱에서 푼다(`TerminalService.UpdateKeepAwake`, 걸고 푸는 일은 같은 스레드에서).
     탭 글자 = 계정 · 폴더(· claude 가 정한 대화 주제). 셸이 종료 코드 0 으로 끝나면 탭도 닫고, 로그인 탭은 로그인이 끝나면 닫는다.
-  - **창을 닫아도 대화는 계속**(숨기기만 한다, 처음 한 번 트레이 알림). 다시 여는 곳: 트레이 "대화 창 열기 (N)", 관리 창 머리줄 [대화 창 N].
+  - **창을 닫아도 대화는 계속**(숨기기만 한다). 다시 여는 곳: 화면의 **작은 창**(아래), 트레이 "대화 창 열기 (N)", 관리 창 머리줄 [대화 창 N].
+  - **작은 창(0.23.0 — 사용자 요청)**: 탭이 열려 있는데 대화 창(떼어 낸 창 포함)이 하나도 보이지 않으면 화면 구석에 작은 창이
+    뜬다(`Views/StatusPillWindow` · `ViewModels/StatusPillViewModel`, 설정 "대화 창을 닫으면 작은 창 띄워 두기" = `AppData.StatusPill`, 기본 켜짐).
+    예전에는 트레이 → 관리 창 → [대화 창]을 거쳐야 다시 열 수 있었다. 최소화한 창은 작업 표시줄에 있으므로 띄우지 않는다.
+    - **보이는 것**: 탭마다 점 하나(대화 창 탭의 점과 같은 색·뜻, 5개까지 + "+N") + 지금 가장 알아야 할 한 줄. 먼저 알릴 순서는
+      답을 기다림 > 안 보는 사이 끝남 > 일하는 중 > 쉬는 중 > 끝난 탭(`PillState` 의 순서가 곧 그 순서). 그 상태의 탭이 하나면 "계정 · 폴더"를,
+      여럿이면 개수를 말한다. 일한 지 1분이 넘으면 "3분". 창을 두른 선이 답을 기다리면 주황, 끝났으면 초록(글자를 안 읽어도 보인다).
+    - **동작**: 누르면 대화 창 — 답을 기다리거나 방금 끝난 탭이 있으면 그 탭이 바로 열린다(`Target`). 마우스를 잠깐(0.3초) 올리면 탭 목록이
+      펼쳐지고(탭이 둘 이상일 때) 줄을 누르면 그 탭. 어디든 잡고 끌면 옮겨진다. 올렸을 때 오른쪽 끝의 [×] = 지금만 숨기기(대화 창을 다시
+      닫으면 또 뜬다, 처음 한 번 "설정에서 끌 수 있어요" 알림). 전체 화면 프로그램 위에는 띄우지 않는다(1초마다 `CanShowPopup`).
+    - **자리**: `FloatingPlacement` = 모니터 + 구석 + 거리(DIP). 놓은 곳에서 가장 가까운 구석에 붙은 것으로 기억해서 해상도·작업 표시줄이
+      바뀌어도 같은 구석에 있다. 옮긴 적이 없으면 **방금 닫은 대화 창이 있던 모니터**의 오른쪽 아래. 위쪽 구석에 있으면 목록은 아래로 열린다.
+      같은 구석에 뜨는 권한 확인 창은 작은 창 위에 놓이고(`CornerPopupBehavior.Occupied`) 그동안 목록은 펼치지 않는다.
+    - **유리 배경**(`Controls/FloatingWindow.cs`): Windows 11 22H2 이상에서 DWM 아크릴(`DWMWA_SYSTEMBACKDROP_TYPE` = 3) + 창 전체를
+      프레임으로 넓히기 + WPF 바탕 투명. 둥근 모서리·그림자·1px 선도 시스템이 그린다(선의 색 = `FrameColor`). 그 위에 어두운 빛 50%를
+      얹어 흰 배경 위에서도 글자가 읽힌다(밝은 문서·검은 글자 위에서 찍어 확인). 그 밖의 Windows 는 불투명한 테마 배경.
+      **비치는 창(AllowsTransparency)으로 만들면 시스템 배경이 깔리지 않는다.** 포커스를 받지 않는 창이라 시스템이 "쓰지 않는 창"으로 보고
+      유리를 단색으로 바꾸려 하므로 `WM_NCACTIVATE` 를 늘 "쓰는 창"으로 답한다. 내용이 늘고 줄 때는 `WM_WINDOWPOSCHANGING` 에서
+      크기와 위치를 한 번에 고쳐 붙은 구석이 튀지 않는다.
+    - **함정**: 끌기를 시작하며 창이 마우스를 가져오면, 안의 버튼이 "마우스를 놓쳤다"고 알리는 소식(LostMouseCapture)이 **창까지 올라온다** —
+      그것을 끌기가 끝난 것으로 읽어 창이 한 걸음만 따라오고 마우스를 쥔 채 남았다(진짜 마우스로 해 보고서야 찾음). 창이 아직 쥐고 있으면 무시한다.
+    - **확인**: `--screenshot <png> --page pill [--state mixed|working|waiting|question|done|idle|ended] [--tabs n] [--expand] [--hover] [--corner tl|tr|bl|br]`
+      — 꾸민 탭으로 띄우고, 유리는 창더러 그려 달라는 방식으로는 안 찍히므로 그림을 깐 창 위에서 **화면을 그대로** 뜬다(`RenderFromScreen`).
+      끝까지 가는 확인은 `--sandbox` + 가짜 API 키 계정으로: 대화 창에 WM_CLOSE → 작은 창이 뜨고 포커스를 가져가지 않음 → UI 자동화로 누르면
+      대화 창이 다시 열림. 올리기·끌기·숨기기는 진짜 마우스(SetCursorPos·mouse_event)로 했다 — **누르기 전에 커서 아래가 그 창인지
+      (`WindowFromPoint`) 확인할 것**: 시험 도중 둘째 모니터의 해상도가 바뀌어 창이 옮겨 갔고, 옛 좌표로 누른 것이 엉뚱한 곳에 들어갔다
+      (그때 창이 새 구석으로 스스로 옮겨 붙는 것은 덕분에 확인됐다). 시험 스크립트는 `SetThreadDpiAwarenessContext(-4)` 로 좌표를 진짜 픽셀로 본다.
+    - **사람 손으로 안 해 본 것**: 배율이 다른 모니터 사이로 끌어 옮기기 · 권한 확인 창과 함께 떴을 때의 자리 · 전체 화면 프로그램을 띄웠을 때
+      숨는 것 · Windows 10 과 "투명 효과 끔"에서의 모습(불투명 배경으로 그려지는 길).
+  - **PC 를 껐다 켜도 탭이 돌아온다(0.23.0 — 사용자 요청)**: PC 를 끄면 호스트까지 모두 끝나 탭이 사라졌다. 이제 열어 둔 대화 탭을
+    `terminal\tabs\<id>.json`(`Services/Terminal/RememberedTab.cs`: 계정 · 폴더 · claude 가 상태로 알려 준 대화 ID · 탭 이름 · 권한 확인을
+    건너뛰는지)에 적어 두고, 다음에 켜질 때 호스트가 없는 탭을 **같은 Id 로** 다시 연다(`TerminalService.RestoreSessions` 의 `reopen` →
+    `LaunchService.PrepareReopen`: 그 계정 폴더에 대화 기록이 있으면 `--resume <id>`, 없으면 같은 폴더에서 새 대화). Id 가 같아 적어 둔 배치의
+    자리로 돌아가고, 창은 띄우지 않는다(작은 창이 뜬다. 작은 창을 껐으면 알림). 설정 "PC를 껐다 켜도 열어 둔 탭 다시 열기"(`AppData.RestoreTabs`, 기본 켜짐).
+    - **지우는 때가 핵심**: 사용자가 탭을 닫았거나 프로그램이 스스로 끝났을 때만 지운다. 호스트의 기록(`hosts\`)을 쓰지 않고 따로 두는 까닭 —
+      PC 가 꺼질 때 claude 가 먼저 죽으면 호스트가 "프로그램이 끝났다"며 제 기록을 지우고, 앱이 살아 있으면 앱도 탭을 닫아 버린다.
+      그래서 앱은 Windows 가 끝날 때 탭의 프로그램보다 **먼저** 듣게 해 두고(`SetProcessShutdownParameters(0x3FF)`), 그 소식
+      (`App.OnSessionEnding`)을 들으면 배치를 적은 뒤 `TerminalService.SystemShuttingDown` 을 켠다 — 그 뒤에 끝나는 탭은 지우지 않고
+      배치도 다시 적지 않는다. 앱이 꺼져 있던 사이(트레이 [종료] 뒤 PC 종료)·전원이 나간 경우는 지울 사람이 없어 그대로 남는다.
+    - 앱이 직접 쥔 탭(호스트 없는 빌드)은 사용자가 앱을 끝내며 닫기로 한 것이라 끝날 때 지운다. `--screenshot` 이 연 탭은 적지 않는다
+      (`AppPaths.IsReadOnly` — 적으면 쓰는 앱이 다음에 켜질 때 그 탭을 연다). 대화 ID 는 명령줄에 들어가므로 GUID 꼴일 때만 쓴다.
+    - **확인**: `TabRestoreTests` 8개 + 끝까지: `--sandbox` 에 설치본의 호스트 exe 를 넣고(개발 빌드에는 없다) 가짜 API 서버(SSE 로 한마디 답)로
+      진짜 claude 와 대화 → 앱의 창들에 `WM_QUERYENDSESSION` → 앱이 끝남 → 호스트와 그 자식을 죽임 → 다시 켜니 같은 Id 의 탭이
+      `--resume` 으로 열리고 화면에 앞의 대화가 그대로 나왔다. 터미널에 글자를 넣을 때는 터미널 창(`HwndTerminalClass`)에 `WM_CHAR` 를
+      보내면 된다(진짜 키 입력 없이). Enter 는 `WM_KEYDOWN`/`WM_KEYUP` 만 — `WM_CHAR(13)` 까지 보내면 두 번 눌린다.
+      시험 폴더는 `.claude.json` 의 `projects[경로].hasTrustDialogAccepted` 를 켜 둘 것(폴더 신뢰 물음의 기본 선택이 "No, exit" 다).
+      **사람 손으로 안 해 본 것**: 실제로 PC 를 껐다 켜기(종료 소식 → 다시 열기는 흉내로 확인) · 여러 칸으로 나눈 배치가 그대로 돌아오는 모습.
+  - **경로를 눌러 열기(0.23.0 — 사용자 요청)**: Claude 가 답에 적은 파일·폴더 경로를 끌어서 복사해 탐색기에 붙여 넣는 대신,
+    그냥 누르면 열린다(`Services/Terminal/TerminalPaths.cs` + `TerminalView`). 올리면 손 모양, 우클릭하면 메뉴(○○ 열기 · 탐색기에서 보기 ·
+    경로 복사 · 붙여넣기). **이 PC 에 실제로 있는 것만** 경로로 친다 — 그래서 빈칸이 든 경로(끝을 글자만으로 알 수 없다)는 "있는 것 가운데
+    가장 긴 것"으로, 줄을 넘겨 잘린 긴 경로는 위·아랫줄을 이어 붙여(`TerminalScreenReader.LinesAt`) 찾는다. 절대 경로(드라이브 · `\\서버` · `~`)와
+    탭의 작업 폴더 기준 상대 경로(`Views/Main.xaml:120`, 도구 이름의 괄호 안, git 의 `a/` `b/`)를 본다. 상대 경로는 구분자나 확장자가 있어야
+    한다(아무 낱말이나 폴더 이름과 같다고 열지 않는다).
+    - **누르는 것만으로 무언가 실행되면 안 된다**(화면의 글자는 믿을 수 없는 입력): 그림·문서·글·소스처럼 보기만 하는 종류(`Viewable`)만 기본
+      프로그램으로 열고, 실행 파일·스크립트·바로 가기·모르는 종류는 탐색기에서 그 파일을 골라 보이기만 한다(메뉴에도 "열기"가 없다).
+    - 마우스가 0.12초 멈추면 그 자리를 읽어(백그라운드) 손 모양을 켠다 — 멈춰 있는 동안에는 `WM_SETCURSOR` 가 오지 않아 한 번 일으킨다.
+    - **확인**: `TerminalPathTests` 19개 + `--screenshot --page terminal --run <경로를 echo 하는 .cmd> --clickpath "글1;글2"` — 터미널 창에 마우스
+      메시지를 보내 올리기·누르기·우클릭을 하고, 실제로 열지는 않은 채 무엇을 열려 했는지를 `<png>.paths.txt` 에, 메뉴를 `<png>.pathmenu.png` 에 남긴다.
+      **우클릭 시험은 경로 위에서만** — 다른 자리의 우클릭은 붙여넣기라 클립보드의 글이 시험 탭(cmd)에 들어가 실행될 수 있다.
+  - **탭 끌어 순서 바꾸기(0.23.0 — 사용자 요청 "크롬처럼")**: 자기 탭 줄 안에서는 탭이 마우스를 따라 움직이고, 그 가운데가 옆 탭의
+    가운데를 지나면 옆 탭이 미끄러져 자리를 내준다(`TabDrag.LiveReorder`, 0.17초). 모델은 놓을 때 한 번만 바꾼다 — 끄는 동안에는 탭의 그릇에
+    `RenderTransform` 만 준다(순서를 실제로 바꾸면 화면 요소가 다시 만들어져 마우스를 붙잡은 것이 풀린다). 탭 줄을 위아래로 26px 넘게 벗어나면
+    탭들은 제자리로 돌아가고 예전의 이름표 + 놓을 자리 표시로 바뀐다. 다른 칸의 탭 줄에 끼울 자리는 3px 반투명 네모 대신 가는 하늘색 선.
+    탭 밑줄은 탭 폭을 다 채운다(예전에는 양쪽 6px 가 비었다). 진짜 마우스로 끌어 네 단계(옆 탭 지남 · 탭 줄 벗어남 · 돌아옴 · 놓음)를 찍어 확인했다.
   - **탐색기 메뉴**: `--launch` 실행은 띄우고 곧 끝나서 탭을 품지 못한다 → `Services/LaunchRelay`(이름 있는 파이프, 같은 사용자만)로
     트레이의 앱에 넘긴다. 앱이 떠 있지 않으면 예전처럼 새 창.
 - **Claude Code(CLI) 자동 설치(0.14.0)**: 이 PC 에 `claude` 가 없으면 계정 추가·다시 로그인·새 창 실행·세션 이어하기·
@@ -209,7 +307,8 @@ App.xaml(.cs)              합성 루트(DI). 단일 인스턴스(SingleInstance
                           --trust-package-cert(관리자 권한으로 다시 띄워져 패키지 인증서만 신뢰 등록하고 종료).
                           관리 창 X = 트레이로 숨김(최초 1회 안내 풍선). 창은 DI로 resolve.
 app.manifest               PerMonitorV2 DPI + longPathAware + asInvoker.
-Theme/                     **세 프로그램 공통 디자인 기준의 원본**. SimpleVPN(client/SimpleVpnClient/Theme)은 같은 파일을 쓰고(네임스페이스만 다름,
+Theme/                     (0.23.0 에서 밝은 테마가 생기며 구조가 바뀌었다: Colors.Light.xaml · 브러시는 DynamicResource · SharedBrushes — 다른 두 프로그램에
+                          같은 파일을 가져갈 때는 Theming/ 도 함께.) **세 프로그램 공통 디자인 기준의 원본**. SimpleVPN(client/SimpleVpnClient/Theme)은 같은 파일을 쓰고(네임스페이스만 다름,
                           ThemedWindow·InfoBar 포함), Simple Remote Desktop 은 자체 컨트롤(Rd*)의 값을 이 기준에 맞춘다. 고치면 나머지도 맞춘다.
 Controls/InfoBar.cs        안내 띠(심각도 Info/Success/Warning/Error/Update 아이콘 + 제목 + 설명 + 오른쪽 동작 Content). 모양은 Theme/Controls/InfoBar.xaml
 Controls/ThemedWindow.cs   커스텀 다크 타이틀바 Window 베이스. SystemCommands 바인딩 + DWM 힌트(다크 프레임·둥근 모서리·테두리색)
@@ -223,6 +322,11 @@ Views/MainWindow.xaml(.cs) 관리 창(ThemedWindow). 안내 띠(Claude Code 설�
                           [전환]/[되돌리기]·호버 유지), 단축키(F5·F2·Enter·Delete·Ctrl+N·Ctrl+Shift+N·Ctrl+L·Ctrl+H·Ctrl+,). 행 어디든 더블클릭=전환
                           (이름 칸은 EditOnDoubleClick=False — F2·메뉴로 편집). 목록은 ReloadFromStore 가 행을 재사용해 제자리 갱신(ProfileItemViewModel.Sync).
 Views/TerminalWindow       대화 창·떼어 낸 창: 칸의 나무(탭 묶음·나눈 칸 템플릿) + 상태 막대. 대화 창 X = 숨기기, 떼어 낸 창 X = 탭을 대화 창으로
+Views/StatusPillWindow     대화 창을 닫아 둔 동안 화면에 떠 있는 작은 창(탭마다 점 + 한 줄, 올리면 탭 목록). 내용은 ViewModels/StatusPillViewModel,
+                          언제 뜨고 숨는지는 App(UpdateStatusPill)
+Services/Terminal/RememberedTab.cs 열어 둔 대화 탭의 기억(PC 를 껐다 켜도 다시 열리게) · TerminalPaths.cs 화면의 글자에서 파일·폴더 경로 찾기와 안전하게 열기
+Theming/ThemeManager.cs    밝게·어둡게·시스템 따라가기(테마별 브러시 묶음을 앱 리소스에 갈아 끼운다) + 창 유리 배경의 종류. SharedBrushes = 스타일 사전들이 같이 쓰는 브러시 한 벌
+Controls/FloatingWindow.cs 떠 있는 작은 창의 베이스: 포커스 안 가져가기 · 유리 배경(DWM 아크릴) · 구석에 붙는 자리(Models/FloatingPlacement) · 끌어서 옮기기
 Controls/TerminalView.cs   탭 하나의 화면(탭과 수명이 같다): 터미널 컨트롤 + 연결, 붙여넣기(묶음)·선택 복사·우클릭·링크 클릭·Ctrl+휠.
                           같은 파일의 TerminalViewHost 가 그 화면을 칸·창 사이로 옮겨 놓는다. 탭이 닫힐 때 컨트롤을 놓는다
 Controls/TerminalInputMethod.cs 탭의 입력기(IME): 컨트롤의 TSF 를 떼고 IMM 메시지로 조합을 받아, 조합 글자를 커서 자리에 그린다(아래 함정)
@@ -560,6 +664,11 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   알려 주므로, 나중에 들은 것을 믿으면 오래 쉬던 탭이 숫자를 되돌린다. 규칙: 초기화 시각이 지난 값은 버림 · 초기화 시각이 뒤인 쪽이 지금 한도 ·
   같은 한도에서는 더 적게 남은 쪽. 서버 조회는 그대로 덮어쓴다(한도가 늘어난 드문 경우는 다음 조회에서 바로잡힌다).
   시험 101개. 화면 확인: `--page terminal --tabs 3 --same`(모든 탭을 같은 계정으로) + 탭마다 다른 값을 상태 파일에 적는 `--run` 스크립트.
+- **0.23.0**(2026-12-24): 사용자가 한 대화에서 이어 요청한 일곱 가지. ① **작은 창**(대화 창을 닫아 둔 동안 화면 구석에서 탭들의 상태를 보여 주고
+  누르면 대화 창) ② **PC 를 껐다 켜도 탭이 돌아온다** ③ **경로를 눌러 열기** ④ **탭을 크롬처럼 끌어 순서 바꾸기** + 탭 밑줄 ⑤ **자동으로 업데이트**
+  (미리 받아 두고 다음에 켜질 때 적용 — 새로 설치하면 켜짐, 쓰던 사용자는 꺼짐) ⑥ **밝은 테마 + 시스템 설정 따라가기**(기본) ⑦ **창 유리 배경**(기본 꺼짐).
+  ①~④는 위 "앱 안 탭", ⑤는 "자동 업데이트", ⑥⑦은 "테마"에 적었다. 14개 언어 문구 포함, 시험 142개.
+  **기본값이 바뀌어 보이는 것**: 쓰던 사용자도 작은 창이 뜨고 · 탭이 다시 열리고 · Windows 가 밝은 모드면 앱도 밝게 뜬다.
 
 ## 남은 일 / 다음 후보
 
@@ -591,9 +700,10 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
 ## 알아둘 점 / 함정
 
 - **WPF StaticResource 함정(중요)**: 스타일/템플릿 안의 `{StaticResource X}`는 **그 사전의 머지 클로저**에서
-  해석된다(앱 리소스의 형제 사전을 못 봄). 그래서 `Theme/Controls/*.xaml` 각 파일은 자기 의존 브러시를 위해
-  `Brushes.xaml`+`Effects.xaml`을 직접 머지한다. **뷰(Views/*.xaml)에서는 테마 리소스를 `DynamicResource`로**
-  참조한다(런타임 FindResource는 앱 리소스까지 재귀 탐색). 새 컨트롤 스타일/뷰 추가 시 이 규칙을 지킬 것.
+  해석된다(앱 리소스의 형제 사전을 못 봄). 그래서 `Theme/Controls/*.xaml` 각 파일은 `<theming:SharedBrushes />`(브러시 한 벌)와
+  `Effects.xaml` 을 직접 머지한다 — 남은 StaticResource(스타일 · 기하 도형 · 애니메이션 값)가 거기서 찾는다.
+  **테마의 브러시는 스타일 안에서도 뷰에서도 `DynamicResource` 로** 참조한다(0.23.0 — 안 그러면 밝은 테마를 따라오지 않는다. 위 "테마").
+  새 컨트롤 스타일/뷰 추가 시 이 규칙을 지킬 것.
 - **탐색기 서브메뉴가 가끔 비어 보이던 문제(0.12.0 수정)**: 예전 `ExplorerMenu.Sync` 가 서브키 트리를 통째로 지우고 다시
   만들었는데, 격리 실행 중인 claude 가 `.claude.json` 을 쓸 때마다 파일 감시자가 Sync 를 호출해 그 빈 순간이 자주 생겼다
   (빠른 우클릭에서 계정 목록이 안 나오던 증상). 이제 원하는 값을 먼저 전부 써 넣고(같으면 건너뜀) 남는 항목만 지운다 —

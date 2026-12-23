@@ -1,6 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Dark palette (VS-style). 실제로 쓰는 토큰만 둔다 — 필요한 투명도 단계는 여기 추가. -->
+    <!-- 어두운 테마의 색(VS 풍). 실제로 쓰는 토큰만 둔다 — 필요한 투명도 단계는 여기 추가.
+         밝은 테마는 같은 이름으로 Colors.Light.xaml 에 있다: 토큰을 더하면 두 파일에 함께 더할 것(ThemeManager 가 이름으로 짝짓는다).
+         이름은 어두운 테마에서의 색을 따랐다 — WhiteColor 는 "가장 또렷한 글자색"(밝은 테마에서는 거의 검정)이다. -->
     <Color x:Key="WindowBackgroundColor">#1E1E1F</Color>
     <Color x:Key="ControlBackgroundColor">#212121</Color>
 
@@ -27,6 +29,12 @@
     <Color x:Key="WhiteColor">#FFFFFF</Color>
     <Color x:Key="WhiteColorOpacity10">#1AFFFFFF</Color>
     <Color x:Key="BlackColor">#000000</Color>
+    <!-- 강조색(파랑·빨강)으로 칠한 것 위의 글자·기호: 어느 테마에서나 흰색 -->
+    <Color x:Key="OnAccentColor">#FFFFFF</Color>
+    <!-- 마우스를 올렸을 때 얹는 빛(불투명도는 쓰는 쪽이 정한다): 어두운 테마는 흰빛, 밝은 테마는 검은빛 -->
+    <Color x:Key="OverlayColor">#FFFFFF</Color>
+    <!-- 유리 배경 위에 한 겹 얹어 글자가 읽히게 하는 빛 -->
+    <Color x:Key="GlassTintColor">#80202022</Color>
 
     <!-- Semantic: 상태/뱃지 -->
     <Color x:Key="VermilionColor">#E34234</Color>

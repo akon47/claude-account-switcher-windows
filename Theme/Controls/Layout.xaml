@@ -1,7 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:theming="clr-namespace:ClaudeAccountSwitcher.Theming">
     <ResourceDictionary.MergedDictionaries>
-        <ResourceDictionary Source="pack://application:,,,/Theme/Brushes.xaml" />
+        <theming:SharedBrushes />
         <ResourceDictionary Source="pack://application:,,,/Theme/Controls/Button.xaml" />
     </ResourceDictionary.MergedDictionaries>
 <!-- ======================================================================
@@ -15,8 +16,8 @@
 
 <!-- 카드: 관련된 항목을 한 덩어리로 묶는다 -->
 <Style x:Key="CardStyle" TargetType="{x:Type Border}">
-    <Setter Property="Background" Value="{StaticResource ControlBackgroundBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource CharcoalAshBrush}" />
+    <Setter Property="Background" Value="{DynamicResource ControlBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CharcoalAshBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Padding" Value="16,14" />
@@ -27,20 +28,20 @@
 <Style x:Key="SectionTitleTextBlockStyle" TargetType="{x:Type TextBlock}">
     <Setter Property="FontSize" Value="14" />
     <Setter Property="FontWeight" Value="SemiBold" />
-    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource WhiteBrush}" />
     <Setter Property="TextWrapping" Value="Wrap" />
 </Style>
 
 <!-- 설명: 작고 흐린 글 -->
 <Style x:Key="DescriptionTextBlockStyle" TargetType="{x:Type TextBlock}">
     <Setter Property="FontSize" Value="11" />
-    <Setter Property="Foreground" Value="{StaticResource SageMistBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
     <Setter Property="TextWrapping" Value="Wrap" />
 </Style>
 
 <!-- 대화 상자 아래 버튼 줄: 얇은 선 아래 높이 52. 안에는 DialogButtonsPanelStyle 을 놓고, 취소가 왼쪽·주 동작이 맨 오른쪽이다. -->
 <Style x:Key="DialogFooterStyle" TargetType="{x:Type Border}">
-    <Setter Property="BorderBrush" Value="{StaticResource CharcoalAshBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CharcoalAshBrush}" />
     <Setter Property="BorderThickness" Value="0,1,0,0" />
     <Setter Property="Padding" Value="20,0" />
     <Setter Property="Height" Value="53" />

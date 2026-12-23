@@ -46,12 +46,26 @@ public static class AppPaths
     public static string TerminalRecordsDir => Path.Combine(AppDataDir, "terminal", "hosts");
 
     /// <summary>
+    /// 열어 둔 대화 탭을 적어 두는 곳(탭마다 계정·폴더·대화 ID). PC 가 꺼져 탭이 사라져도 다음에 켤 때 여기를 보고 다시 연다.
+    /// 호스트의 기록(<see cref="TerminalRecordsDir"/>)과 따로 둔다 — 그쪽은 프로그램이 끝나면 호스트가 지운다.
+    /// </summary>
+    public static string TerminalTabsDir => Path.Combine(AppDataDir, "terminal", "tabs");
+
+    /// <summary>
     /// 터미널 호스트 실행 파일을 복사해 두고 띄우는 곳 — 설치 폴더 밖이어야 한다(설치 폴더에서 돌면 업데이트가 그 파일을 바꾸지 못한다).
     /// 실행 파일이라 로밍되는 %APPDATA% 가 아니라 %LOCALAPPDATA% 에 둔다.
     /// </summary>
     public static string TerminalHostDir => DataOverride is { } data
         ? Path.Combine(data, "terminal-host")
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeAccountSwitcher", "terminal-host");
+
+    /// <summary>
+    /// 미리 받아 서명까지 확인해 둔 새 버전을 두는 곳(설치 파일 + 서명된 설명서). 다음에 앱이 켜질 때 여기 것을 다시 확인하고 설치한다.
+    /// 실행 파일이라 로밍되는 %APPDATA% 가 아니라 %LOCALAPPDATA% 에 둔다.
+    /// </summary>
+    public static string StagedUpdateDir => DataOverride is { } data
+        ? Path.Combine(data, "update")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeAccountSwitcher", "update");
 
     public static void EnsureDirs()
     {

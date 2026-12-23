@@ -1,15 +1,16 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:theming="clr-namespace:ClaudeAccountSwitcher.Theming">
     <ResourceDictionary.MergedDictionaries>
-        <ResourceDictionary Source="pack://application:,,,/Theme/Brushes.xaml" />
+        <theming:SharedBrushes />
         <ResourceDictionary Source="pack://application:,,,/Theme/Effects.xaml" />
     </ResourceDictionary.MergedDictionaries>
 <!-- ===================== CheckBox (helper key prefix: Chk_) ===================== -->
 <Style TargetType="{x:Type CheckBox}">
     <Setter Property="SnapsToDevicePixels" Value="True" />
-    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
-    <Setter Property="Background" Value="{StaticResource ControlBackgroundBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource DimGrayBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource WhiteBrush}" />
+    <Setter Property="Background" Value="{DynamicResource ControlBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource DimGrayBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="HorizontalContentAlignment" Value="Left" />
@@ -45,7 +46,7 @@
                                       HorizontalAlignment="Center"
                                       VerticalAlignment="Center"
                                       Data="M9,20.42L2.79,14.21L5.62,11.38L9,14.77L18.88,4.88L21.71,7.71L9,20.42Z"
-                                      Fill="{StaticResource WhiteBrush}"
+                                      Fill="{DynamicResource OnAccentBrush}"
                                       Opacity="0"
                                       Stretch="Uniform" />
                                 <!-- Dash glyph (indeterminate) -->
@@ -54,7 +55,7 @@
                                            Height="2"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"
-                                           Fill="{StaticResource WhiteBrush}"
+                                           Fill="{DynamicResource OnAccentBrush}"
                                            Opacity="0"
                                            RadiusX="1"
                                            RadiusY="1" />
@@ -74,21 +75,21 @@
                 <ControlTemplate.Triggers>
                     <!-- Checked -->
                     <Trigger Property="IsChecked" Value="True">
-                        <Setter TargetName="Chk_Box" Property="Background" Value="{StaticResource AzureBrush}" />
-                        <Setter TargetName="Chk_Box" Property="BorderBrush" Value="{StaticResource AzureBrush}" />
+                        <Setter TargetName="Chk_Box" Property="Background" Value="{DynamicResource AzureBrush}" />
+                        <Setter TargetName="Chk_Box" Property="BorderBrush" Value="{DynamicResource AzureBrush}" />
                         <Setter TargetName="Chk_CheckMark" Property="Opacity" Value="1" />
                     </Trigger>
 
                     <!-- Indeterminate = filled dash -->
                     <Trigger Property="IsChecked" Value="{x:Null}">
-                        <Setter TargetName="Chk_Box" Property="Background" Value="{StaticResource AzureBrush}" />
-                        <Setter TargetName="Chk_Box" Property="BorderBrush" Value="{StaticResource AzureBrush}" />
+                        <Setter TargetName="Chk_Box" Property="Background" Value="{DynamicResource AzureBrush}" />
+                        <Setter TargetName="Chk_Box" Property="BorderBrush" Value="{DynamicResource AzureBrush}" />
                         <Setter TargetName="Chk_Dash" Property="Opacity" Value="1" />
                     </Trigger>
 
                     <!-- Hover -->
                     <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Chk_Box" Property="BorderBrush" Value="{StaticResource AzureMistBrush}" />
+                        <Setter TargetName="Chk_Box" Property="BorderBrush" Value="{DynamicResource AzureMistBrush}" />
                     </Trigger>
 
                     <!-- Disabled -->
@@ -109,7 +110,7 @@
      호버에 엄지가 1.15배, 키보드 포커스에 AzureMist 링. 내용이 없으면 스위치만 남는다. -->
 <Style x:Key="ToggleSwitchStyle" TargetType="{x:Type CheckBox}">
     <Setter Property="SnapsToDevicePixels" Value="True" />
-    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource WhiteBrush}" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="HorizontalContentAlignment" Value="Left" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -138,22 +139,22 @@
                           Margin="16,0,0,0"
                           VerticalAlignment="Center">
                         <Border x:Name="Tgl_TrackOff"
-                                Background="{StaticResource ControlBackgroundBrush}"
-                                BorderBrush="{StaticResource DimGrayBrush}"
+                                Background="{DynamicResource ControlBackgroundBrush}"
+                                BorderBrush="{DynamicResource DimGrayBrush}"
                                 BorderThickness="1"
                                 CornerRadius="10" />
                         <Border x:Name="Tgl_TrackOn"
-                                Background="{StaticResource AzureBrush}"
+                                Background="{DynamicResource AzureBrush}"
                                 CornerRadius="10"
                                 Opacity="0" />
                         <Border x:Name="Tgl_Hover"
-                                Background="{StaticResource WhiteBrush}"
+                                Background="{DynamicResource OverlayBrush}"
                                 CornerRadius="10"
                                 IsHitTestVisible="False"
                                 Opacity="0" />
                         <Border x:Name="Tgl_FocusRing"
                                 Margin="-3"
-                                BorderBrush="{StaticResource AzureMistBrush}"
+                                BorderBrush="{DynamicResource AzureMistBrush}"
                                 BorderThickness="1"
                                 CornerRadius="13"
                                 IsHitTestVisible="False"
@@ -170,7 +171,7 @@
                                      Height="12"
                                      RenderTransformOrigin="0.5,0.5">
                                 <Ellipse.Fill>
-                                    <SolidColorBrush Color="{StaticResource SageMistColor}" />
+                                    <SolidColorBrush Color="#8F939E" />
                                 </Ellipse.Fill>
                                 <Ellipse.RenderTransform>
                                     <ScaleTransform />
@@ -200,7 +201,7 @@
                                                      Duration="0" />
                                     <ColorAnimation Storyboard.TargetName="Tgl_Thumb"
                                                     Storyboard.TargetProperty="(Shape.Fill).(SolidColorBrush.Color)"
-                                                    To="{StaticResource WhiteColor}"
+                                                    To="#FFFFFF"
                                                     Duration="0" />
                                 </Storyboard>
                             </VisualState>
@@ -256,9 +257,9 @@
 <!-- ===================== RadioButton (helper key prefix: Rdo_) ===================== -->
 <Style TargetType="{x:Type RadioButton}">
     <Setter Property="SnapsToDevicePixels" Value="True" />
-    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
-    <Setter Property="Background" Value="{StaticResource ControlBackgroundBrush}" />
-    <Setter Property="BorderBrush" Value="{StaticResource DimGrayBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource WhiteBrush}" />
+    <Setter Property="Background" Value="{DynamicResource ControlBackgroundBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource DimGrayBrush}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="FontSize" Value="12" />
     <Setter Property="HorizontalContentAlignment" Value="Left" />
@@ -291,7 +292,7 @@
                                      Height="6"
                                      HorizontalAlignment="Center"
                                      VerticalAlignment="Center"
-                                     Fill="{StaticResource WhiteBrush}"
+                                     Fill="{DynamicResource OnAccentBrush}"
                                      Opacity="0" />
                         </Grid>
 
@@ -308,14 +309,14 @@
                 <ControlTemplate.Triggers>
                     <!-- Checked = AzureBrush ring + inner white dot -->
                     <Trigger Property="IsChecked" Value="True">
-                        <Setter TargetName="Rdo_Ring" Property="Stroke" Value="{StaticResource AzureBrush}" />
-                        <Setter TargetName="Rdo_Ring" Property="Fill" Value="{StaticResource AzureBrush}" />
+                        <Setter TargetName="Rdo_Ring" Property="Stroke" Value="{DynamicResource AzureBrush}" />
+                        <Setter TargetName="Rdo_Ring" Property="Fill" Value="{DynamicResource AzureBrush}" />
                         <Setter TargetName="Rdo_Dot" Property="Opacity" Value="1" />
                     </Trigger>
 
                     <!-- Hover -->
                     <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Rdo_Ring" Property="Stroke" Value="{StaticResource AzureMistBrush}" />
+                        <Setter TargetName="Rdo_Ring" Property="Stroke" Value="{DynamicResource AzureMistBrush}" />
                     </Trigger>
 
                     <!-- Disabled -->

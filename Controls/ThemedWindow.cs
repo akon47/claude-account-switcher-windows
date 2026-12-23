@@ -19,7 +19,6 @@ namespace ClaudeAccountSwitcher.Controls;
 /// </summary>
 public class ThemedWindow : Window
 {
-    private const int BorderColorRef = 0x00444444; // CharcoalAsh (#444444) — COLORREF 는 0x00BBGGRR
 
     /// <summary>최대화 상태에서 콘텐츠를 안쪽으로 밀 여백(프레임이 화면 밖으로 나가는 만큼). 보통 때는 0.</summary>
     public static readonly DependencyProperty ContentMarginProperty = DependencyProperty.Register(
@@ -51,6 +50,14 @@ public class ThemedWindow : Window
         set => SetValue(TitleBarContentProperty, value);
     }
 
+    private static readonly DependencyPropertyKey HasBackdropKey = DependencyProperty.RegisterReadOnly(
+        nameof(HasBackdrop), typeof(bool), typeof(ThemedWindow), new PropertyMetadata(false));
+
+    public static readonly DependencyProperty HasBackdropProperty = HasBackdropKey.DependencyProperty;
+
+    /// <summary>시스템이 이 창 뒤에 유리 배경을 깔고 있는지 — 그러면 창은 불투명한 바탕을 칠하지 않는다(스타일이 이 값을 본다).</summary>
+    public bool HasBackdrop => (bool)GetValue(HasBackdropProperty);
+
     private Button? _maximizeButton;
     private Button? _restoreButton;
     private Button? _snapHovered;
@@ -78,8 +85,15 @@ public class ThemedWindow : Window
         base.OnSourceInitialized(e);
         nint hwnd = new WindowInteropHelper(this).Handle;
         HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
-        ApplyDwmAttributes(hwnd);
+        ApplyDwmAttributes();
+        Theming.ThemeManager.Changed += ApplyDwmAttributes; // 테마가 바뀌면 시스템이 그리는 프레임도 맞춘다
         UpdateContentMargin();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        Theming.ThemeManager.Changed -= ApplyDwmAttributes;
+        base.OnClosed(e);
     }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
@@ -88,19 +102,49 @@ public class ThemedWindow : Window
         UpdateContentMargin();
     }
 
-    /// <summary>DWM 힌트: 다크 프레임, 둥근 모서리(Win11), 테마색 1px 테두리. 지원하지 않는 OS(Win10 구버전)에선 조용히 실패한다.</summary>
-    private static void ApplyDwmAttributes(nint hwnd)
+    /// <summary>
+    /// DWM 힌트: 테마에 맞는 프레임(어둡게·밝게), 둥근 모서리(Win11), 테마색 1px 테두리. 지원하지 않는 OS(Win10 구버전)에선 조용히 실패한다.
+    /// </summary>
+    private void ApplyDwmAttributes()
     {
+        nint hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == 0) return;
         try
         {
-            int on = 1;
-            NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DwmwaUseImmersiveDarkMode, ref on, sizeof(int));
+            int dark = Theming.ThemeManager.IsLight ? 0 : 1;
+            NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
             int round = NativeMethods.DwmwcpRound;
             NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DwmwaWindowCornerPreference, ref round, sizeof(int));
-            int color = BorderColorRef;
+            // 테두리는 테마의 경계색(CharcoalAsh). COLORREF 는 0x00BBGGRR.
+            var edge = TryFindResource("CharcoalAshBrush") is SolidColorBrush brush ? brush.Color : Color.FromRgb(0x44, 0x44, 0x44);
+            int color = edge.R | (edge.G << 8) | (edge.B << 16);
             NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DwmwaBorderColor, ref color, sizeof(int));
+            ApplyBackdrop(hwnd);
         }
         catch { /* dwmapi 없음/미지원 — 기본 프레임으로 */ }
+    }
+
+    // 유리 배경: 시스템에 어떤 유리를 깔지 알리고, WPF 가 그리는 바탕을 비워 그 유리가 보이게 한다(스타일이 프레임을 창 전체로 넓힌다).
+    // 창이 앞에 있지 않을 때는 시스템이 유리 대신 단색을 깐다(Windows 의 다른 앱과 같다).
+    private void ApplyBackdrop(nint hwnd)
+    {
+        if (!Theming.ThemeManager.SupportsGlass) return;
+        var glass = Theming.ThemeManager.Glass;
+        int type = glass switch { Theming.WindowGlass.Mica => 2, Theming.WindowGlass.Acrylic => NativeMethods.DwmsbtTransientWindow, _ => 1 };
+        bool on = NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DwmwaSystemBackdropType, ref type, sizeof(int)) == 0 && glass != Theming.WindowGlass.None;
+        // 프레임을 창 전체로 넓히면 시스템이 자기 창 버튼(최소화·최대화·닫기)을 오른쪽 위에 그린다 — 우리가 그린 버튼 밑에 한 벌이 더
+        // 비쳐 겹쳐 보였다(사용자가 봤다). 시스템 메뉴 속성을 떼면 그리지 않는다(버튼·끌기·스냅은 우리가 처리하므로 그대로다).
+        nint style = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GwlStyle);
+        nint wanted = on ? style & ~NativeMethods.WsSysMenu : style | NativeMethods.WsSysMenu;
+        if (wanted != style)
+        {
+            NativeMethods.SetWindowLongPtr(hwnd, NativeMethods.GwlStyle, wanted);
+            NativeMethods.SetWindowPos(hwnd, 0, 0, 0, 0, 0,
+                NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate | NativeMethods.SwpFrameChanged);
+        }
+        if (HwndSource.FromHwnd(hwnd)?.CompositionTarget is { } target)
+            target.BackgroundColor = on ? Colors.Transparent : TryFindResource("WindowBackgroundBrush") is SolidColorBrush fill ? fill.Color : Colors.Black;
+        SetValue(HasBackdropKey, on);
     }
 
     /// <summary>최대화 시 OS 가 창을 프레임 두께만큼 화면 밖으로 밀어내므로 그만큼 콘텐츠 여백을 준다(DPI 반영).</summary>

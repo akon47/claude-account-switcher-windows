@@ -1,50 +1,54 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:popt="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="pack://application:,,,/Theme/Colors.xaml" />
     </ResourceDictionary.MergedDictionaries>
 
-    <SolidColorBrush x:Key="WindowBackgroundBrush" popt:Freeze="True" Color="{StaticResource WindowBackgroundColor}" />
-    <SolidColorBrush x:Key="ControlBackgroundBrush" popt:Freeze="True" Color="{StaticResource ControlBackgroundColor}" />
+    <!-- 여기 브러시는 앱 전체가 한 벌을 같이 쓴다(SharedBrushes). 테마를 바꾸면 ThemeManager 가 이 브러시들의 색을 그 자리에서 바꾼다 —
+         브러시는 그대로라, 이것을 StaticResource 로 쓴 곳까지 한꺼번에 바뀐다. 처음 값은 어두운 테마다. -->
+    <SolidColorBrush x:Key="WindowBackgroundBrush" Color="{StaticResource WindowBackgroundColor}" />
+    <SolidColorBrush x:Key="ControlBackgroundBrush" Color="{StaticResource ControlBackgroundColor}" />
 
-    <SolidColorBrush x:Key="CharcoalGrayBrush" popt:Freeze="True" Color="{StaticResource CharcoalGrayColor}" />
-    <SolidColorBrush x:Key="CharcoalAshBrush" popt:Freeze="True" Color="{StaticResource CharcoalAshColor}" />
-    <SolidColorBrush x:Key="CharcoalAshBrushOpacity50" popt:Freeze="True" Color="{StaticResource CharcoalAshColorOpacity50}" />
-    <SolidColorBrush x:Key="DimGrayBrush" popt:Freeze="True" Color="{StaticResource DimGrayColor}" />
-    <SolidColorBrush x:Key="DimGrayBrushOpacity30" popt:Freeze="True" Color="{StaticResource DimGrayColorOpacity30}" />
-    <SolidColorBrush x:Key="DimGrayBrushOpacity50" popt:Freeze="True" Color="{StaticResource DimGrayColorOpacity50}" />
+    <SolidColorBrush x:Key="CharcoalGrayBrush" Color="{StaticResource CharcoalGrayColor}" />
+    <SolidColorBrush x:Key="CharcoalAshBrush" Color="{StaticResource CharcoalAshColor}" />
+    <SolidColorBrush x:Key="CharcoalAshBrushOpacity50" Color="{StaticResource CharcoalAshColorOpacity50}" />
+    <SolidColorBrush x:Key="DimGrayBrush" Color="{StaticResource DimGrayColor}" />
+    <SolidColorBrush x:Key="DimGrayBrushOpacity30" Color="{StaticResource DimGrayColorOpacity30}" />
+    <SolidColorBrush x:Key="DimGrayBrushOpacity50" Color="{StaticResource DimGrayColorOpacity50}" />
 
-    <SolidColorBrush x:Key="AzureBrush" popt:Freeze="True" Color="{StaticResource AzureColor}" />
-    <SolidColorBrush x:Key="AzureBrushOpacity10" popt:Freeze="True" Color="{StaticResource AzureColorOpacity10}" />
-    <SolidColorBrush x:Key="AzureBrushOpacity20" popt:Freeze="True" Color="{StaticResource AzureColorOpacity20}" />
-    <SolidColorBrush x:Key="AzureBrushOpacity30" popt:Freeze="True" Color="{StaticResource AzureColorOpacity30}" />
-    <SolidColorBrush x:Key="AzureBrushOpacity50" popt:Freeze="True" Color="{StaticResource AzureColorOpacity50}" />
-    <SolidColorBrush x:Key="DeepAzureBrush" popt:Freeze="True" Color="{StaticResource DeepAzureColor}" />
-    <SolidColorBrush x:Key="DeepAzureBrushOpacity50" popt:Freeze="True" Color="{StaticResource DeepAzureColorOpacity50}" />
-    <SolidColorBrush x:Key="AzureMistBrush" popt:Freeze="True" Color="{StaticResource AzureMistColor}" />
+    <SolidColorBrush x:Key="AzureBrush" Color="{StaticResource AzureColor}" />
+    <SolidColorBrush x:Key="AzureBrushOpacity10" Color="{StaticResource AzureColorOpacity10}" />
+    <SolidColorBrush x:Key="AzureBrushOpacity20" Color="{StaticResource AzureColorOpacity20}" />
+    <SolidColorBrush x:Key="AzureBrushOpacity30" Color="{StaticResource AzureColorOpacity30}" />
+    <SolidColorBrush x:Key="AzureBrushOpacity50" Color="{StaticResource AzureColorOpacity50}" />
+    <SolidColorBrush x:Key="DeepAzureBrush" Color="{StaticResource DeepAzureColor}" />
+    <SolidColorBrush x:Key="DeepAzureBrushOpacity50" Color="{StaticResource DeepAzureColorOpacity50}" />
+    <SolidColorBrush x:Key="AzureMistBrush" Color="{StaticResource AzureMistColor}" />
 
-    <SolidColorBrush x:Key="SageMistBrush" popt:Freeze="True" Color="{StaticResource SageMistColor}" />
-    <SolidColorBrush x:Key="SoftAshBrush" popt:Freeze="True" Color="{StaticResource SoftAshColor}" />
-    <SolidColorBrush x:Key="WhiteBrush" popt:Freeze="True" Color="{StaticResource WhiteColor}" />
-    <SolidColorBrush x:Key="WhiteBrushOpacity10" popt:Freeze="True" Color="{StaticResource WhiteColorOpacity10}" />
-    <SolidColorBrush x:Key="BlackBrush" popt:Freeze="True" Color="{StaticResource BlackColor}" />
+    <SolidColorBrush x:Key="SageMistBrush" Color="{StaticResource SageMistColor}" />
+    <SolidColorBrush x:Key="SoftAshBrush" Color="{StaticResource SoftAshColor}" />
+    <SolidColorBrush x:Key="WhiteBrush" Color="{StaticResource WhiteColor}" />
+    <SolidColorBrush x:Key="WhiteBrushOpacity10" Color="{StaticResource WhiteColorOpacity10}" />
+    <SolidColorBrush x:Key="BlackBrush" Color="{StaticResource BlackColor}" />
+    <SolidColorBrush x:Key="OnAccentBrush" Color="{StaticResource OnAccentColor}" />
+    <SolidColorBrush x:Key="OverlayBrush" Color="{StaticResource OverlayColor}" />
+    <SolidColorBrush x:Key="GlassTintBrush" Color="{StaticResource GlassTintColor}" />
 
-    <SolidColorBrush x:Key="VermilionBrush" popt:Freeze="True" Color="{StaticResource VermilionColor}" />
-    <SolidColorBrush x:Key="VermilionBrushOpacity10" popt:Freeze="True" Color="{StaticResource VermilionColorOpacity10}" />
-    <SolidColorBrush x:Key="VermilionBrushOpacity20" popt:Freeze="True" Color="{StaticResource VermilionColorOpacity20}" />
-    <SolidColorBrush x:Key="VermilionBrushOpacity30" popt:Freeze="True" Color="{StaticResource VermilionColorOpacity30}" />
-    <SolidColorBrush x:Key="CrimsonBrush" popt:Freeze="True" Color="{StaticResource CrimsonColor}" />
-    <SolidColorBrush x:Key="AmberBrush" popt:Freeze="True" Color="{StaticResource AmberColor}" />
-    <SolidColorBrush x:Key="AmberBrushOpacity10" popt:Freeze="True" Color="{StaticResource AmberColorOpacity10}" />
-    <SolidColorBrush x:Key="AmberBrushOpacity20" popt:Freeze="True" Color="{StaticResource AmberColorOpacity20}" />
-    <SolidColorBrush x:Key="AmberBrushOpacity30" popt:Freeze="True" Color="{StaticResource AmberColorOpacity30}" />
-    <SolidColorBrush x:Key="EmeraldBrush" popt:Freeze="True" Color="{StaticResource EmeraldColor}" />
-    <SolidColorBrush x:Key="EmeraldBrushOpacity10" popt:Freeze="True" Color="{StaticResource EmeraldColorOpacity10}" />
-    <SolidColorBrush x:Key="EmeraldBrushOpacity20" popt:Freeze="True" Color="{StaticResource EmeraldColorOpacity20}" />
-    <SolidColorBrush x:Key="EmeraldBrushOpacity30" popt:Freeze="True" Color="{StaticResource EmeraldColorOpacity30}" />
-    <SolidColorBrush x:Key="VioletBrush" popt:Freeze="True" Color="{StaticResource VioletColor}" />
-    <SolidColorBrush x:Key="VioletBrushOpacity20" popt:Freeze="True" Color="{StaticResource VioletColorOpacity20}" />
-    <SolidColorBrush x:Key="GoldBrush" popt:Freeze="True" Color="{StaticResource GoldColor}" />
-    <SolidColorBrush x:Key="GoldBrushOpacity20" popt:Freeze="True" Color="{StaticResource GoldColorOpacity20}" />
+    <SolidColorBrush x:Key="VermilionBrush" Color="{StaticResource VermilionColor}" />
+    <SolidColorBrush x:Key="VermilionBrushOpacity10" Color="{StaticResource VermilionColorOpacity10}" />
+    <SolidColorBrush x:Key="VermilionBrushOpacity20" Color="{StaticResource VermilionColorOpacity20}" />
+    <SolidColorBrush x:Key="VermilionBrushOpacity30" Color="{StaticResource VermilionColorOpacity30}" />
+    <SolidColorBrush x:Key="CrimsonBrush" Color="{StaticResource CrimsonColor}" />
+    <SolidColorBrush x:Key="AmberBrush" Color="{StaticResource AmberColor}" />
+    <SolidColorBrush x:Key="AmberBrushOpacity10" Color="{StaticResource AmberColorOpacity10}" />
+    <SolidColorBrush x:Key="AmberBrushOpacity20" Color="{StaticResource AmberColorOpacity20}" />
+    <SolidColorBrush x:Key="AmberBrushOpacity30" Color="{StaticResource AmberColorOpacity30}" />
+    <SolidColorBrush x:Key="EmeraldBrush" Color="{StaticResource EmeraldColor}" />
+    <SolidColorBrush x:Key="EmeraldBrushOpacity10" Color="{StaticResource EmeraldColorOpacity10}" />
+    <SolidColorBrush x:Key="EmeraldBrushOpacity20" Color="{StaticResource EmeraldColorOpacity20}" />
+    <SolidColorBrush x:Key="EmeraldBrushOpacity30" Color="{StaticResource EmeraldColorOpacity30}" />
+    <SolidColorBrush x:Key="VioletBrush" Color="{StaticResource VioletColor}" />
+    <SolidColorBrush x:Key="VioletBrushOpacity20" Color="{StaticResource VioletColorOpacity20}" />
+    <SolidColorBrush x:Key="GoldBrush" Color="{StaticResource GoldColor}" />
+    <SolidColorBrush x:Key="GoldBrushOpacity20" Color="{StaticResource GoldColorOpacity20}" />
 </ResourceDictionary>

@@ -86,8 +86,20 @@ public partial class App : Application
         InstallExceptionHandlers();
 
         _store.Load();
+        // 자동으로 업데이트: 지난번에 받아 둔 새 버전이 있으면 창을 띄우기 전에 바꾼다 — 설치 프로그램이 이 앱이 끝나기를 기다렸다가
+        // 바꾸고 새 버전으로 다시 켠다. 탭의 대화는 호스트가 쥐고 있어 그대로 이어진다.
+        if (!_sandboxed)
+        {
+            var staged = _services.GetRequiredService<UpdateCoordinator>();
+            staged.RestartRequested += Shutdown;
+            staged.IsWindowVisible = () => e.Args.Contains("--show");
+            if (staged.InstallStaged(startup: true)) return;
+            staged.RestartRequested -= Shutdown;
+        }
         _store.PruneOrphanDirs();   // 목록에 없고 데이터도 없는 빈 프로필 폴더 정리
         ProfileStore.PurgeDeleted(); // 30일 지난 삭제 보관 폴더 정리
+        Theming.ThemeManager.Apply(_store.Data.Theme); // 창을 만들기 전에(밝게·어둡게·Windows 설정 따라가기)
+        Theming.ThemeManager.Glass = _store.Data.WindowGlass;
         InitLanguage();             // 탐색기 메뉴 제목을 현재 언어로 쓰려면 레지스트리 복원보다 먼저 적용해야 한다
         if (!_sandboxed) ReconcileStartupSettings(); // 저장된 설정대로 자동실행/탐색기 레지스트리 복원(업데이트 후 초기화 방지)
 
@@ -137,9 +149,17 @@ public partial class App : Application
         SetupTray();
         // 지난 실행(또는 업데이트 전)에 열어 둔 탭이 호스트에서 계속 돌고 있으면 다시 붙는다.
         // 트레이 메뉴를 만든 뒤에 한다 — 탭이 돌아오면 메뉴를 다시 그리기 때문이다.
-        int restoredTabs = _terminals.RestoreSessions(_store.Data.Profiles);
+        // PC 가 꺼지면서 사라진 탭은 같은 자리에 다시 열어 하던 대화를 잇는다(설정을 껐으면 잊는다).
+        // Windows 가 끝날 때 탭의 프로그램보다 이 앱이 먼저 듣게 해 둔다 — 그래야 그때 끝나는 탭을 "사용자가 닫았다"로 읽지 않는다.
+        Controls.NativeMethods.SetProcessShutdownParameters(0x3FF, 0);
+        int restoredTabs = _terminals.RestoreSessions(_store.Data.Profiles,
+            _store.Data.RestoreTabs ? _services.GetRequiredService<LaunchService>().PrepareReopen : null);
         if (restoredTabs > 0) _workspace.ApplyLayout(_store.Data.TerminalLayout); // 탭을 예전 칸에 되돌려 놓는다
         _workspace.LayoutChanged += ScheduleLayoutSave;
+        SetupStatusPill(approvals); // 대화 창을 열지 않은 채 탭이 돌아왔으면 작은 창이 "돌고 있다"를 보여 준다
+        // 다시 연 탭이 있으면 알린다(작은 창이 뜨면 그것으로 충분하다 — 알림은 한 군데만).
+        if (_terminals.ReopenedCount > 0 && !_store.Data.StatusPill)
+            Notify(L["TermReopenedTitle"], L.Tr("TermReopenedBody", _terminals.ReopenedCount), ShowTerminalWindows);
         // 설치 여부·설치 중 상태가 바뀌면 트레이 맨 위 "Claude Code 설치…" 항목을 다시 맞춘다(실패·취소 후 잠긴 채 남지 않게).
         cli.PropertyChanged += (_, args) =>
         {
@@ -183,6 +203,8 @@ public partial class App : Application
         var updates = _services.GetRequiredService<UpdateCoordinator>();
         updates.RestartRequested += Shutdown;
         updates.IsWindowVisible = () => _window is { IsVisible: true };
+        // 켜질 때 알아서 업데이트: 창을 하나라도 쓰고 있으면 하지 않는다(늘 떠 있는 작은 창은 쓰는 것으로 치지 않는다).
+        updates.IsInUse = () => Windows.OfType<Window>().Any(w => w.IsVisible && w is not StatusPillWindow);
         // 새 버전: 창이 보이면 안내 띠로 충분하고, 트레이에만 있으면 알림(누르면 업데이트 창).
         updates.Found += version =>
         {
@@ -202,6 +224,7 @@ public partial class App : Application
         .AddSingleton<UsageMonitor>()
         .AddSingleton<ApprovalService>()
         .AddSingleton<ApprovalViewModel>()
+        .AddSingleton<StatusPillViewModel>()
         .AddTransient<UsageHistoryViewModel>()
         .AddSingleton<SessionKeepAliveService>()
         .AddSingleton<TerminalService>()
@@ -609,6 +632,13 @@ public partial class App : Application
         {
             window = new TerminalWindow(vm);
             _terminalWindows[vm] = window;
+            // 대화 창이 하나라도 보이면 작은 창은 내려가고, 다 닫히면(숨으면) 올라온다. 창을 다시 열었으면 "숨기기"도 푼다.
+            var shown = window;
+            shown.IsVisibleChanged += (_, _) =>
+            {
+                if (shown.IsVisible) _pillDismissed = false;
+                UpdateStatusPill();
+            };
             if (vm.IsMain)
             {
                 window.Closing += (_, args) =>
@@ -671,8 +701,27 @@ public partial class App : Application
         _layoutSave.Start();
     }
 
+    private bool _sessionEnding;
+
+    /// <summary>
+    /// Windows 가 끝난다(로그오프·종료·다시 시작). 곧 탭의 프로그램이 모두 끝나는데, 사용자가 닫은 것이 아니므로 열어 둔 탭의 기억과
+    /// 배치를 지금 모습 그대로 남겨 둔다 — 다음에 켜질 때 같은 자리에 다시 연다.
+    /// </summary>
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        if (_workspace is not null && _layoutSave is { IsEnabled: true })
+        {
+            _layoutSave.Stop();
+            SaveTerminalLayout(); // 아직 적지 못한 배치(탭이 사라지기 전의 모습)
+        }
+        _sessionEnding = true;
+        _terminals.SystemShuttingDown = true;
+        base.OnSessionEnding(e);
+    }
+
     private void SaveTerminalLayout()
     {
+        if (_sessionEnding) return; // 끝나는 중에 탭이 사라져 바뀐 배치는 적지 않는다
         _store.Data.TerminalLayout = _workspace.CaptureLayout();
         _store.Save();
     }
@@ -802,10 +851,88 @@ public partial class App : Application
         if (_terminalWindows.Remove(vm, out var window)) window.Close();
     }
 
+    // ---------------------------------------------------------------- 작은 창(대화 창을 닫아 둔 동안)
+
+    private StatusPillWindow? _pill;
+    private StatusPillViewModel _pillVm = null!;
+    private DispatcherTimer? _pillTimer;
+    private bool _pillDismissed;
+
+    /// <summary>
+    /// 대화가 열려 있는데 대화 창은 닫아 둔 동안, 화면 구석에 작은 창을 띄워 둔다 — 탭마다 점 하나와 지금 가장 알아야 할 한 줄.
+    /// 예전에는 트레이 아이콘 → 관리 창 → [대화 창]을 거쳐야 다시 열 수 있었다. 누르면 대화 창(볼 일이 있는 탭)이 바로 열린다.
+    /// </summary>
+    private void SetupStatusPill(ApprovalService approvals)
+    {
+        _pillVm = _services.GetRequiredService<StatusPillViewModel>();
+        _pillVm.OpenRequested += ShowTerminalWindows;
+        _pillVm.OpenTabRequested += OpenTab;
+        _pillVm.DismissRequested += DismissStatusPill;
+        // 권한 확인 창은 같은 구석에 뜬다: 작은 창을 가리지 않게 그 위에 놓고, 그동안 작은 창은 목록을 펼치지 않는다.
+        Behaviors.CornerPopupBehavior.Occupied = () =>
+            _pill is { IsVisible: true } pill ? new Rect(pill.Left, pill.Top, pill.ActualWidth, pill.ActualHeight) : null;
+        approvals.Requests.CollectionChanged += (_, _) => _pillVm.KeepCollapsed = approvals.Requests.Count > 0;
+        // 1초마다: 전체 화면 프로그램이 떴는지·설정이 바뀌었는지 보고, 보이는 동안은 흐른 시간("3분")을 고친다. 탭이 없으면 멈춘다.
+        _pillTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
+        _pillTimer.Tick += (_, _) =>
+        {
+            UpdateStatusPill();
+            if (_pill is { IsVisible: true }) _pillVm.Refresh();
+        };
+        _terminals.Changed += UpdateStatusPill;
+        UpdateStatusPill();
+    }
+
+    /// <summary>작은 창을 지금 보여야 하는지 따져 띄우거나 내린다.</summary>
+    private void UpdateStatusPill()
+    {
+        if (_pillTimer is null) return; // 화면 확인(--screenshot)에서는 쓰지 않는다
+        bool any = _terminals.Sessions.Count > 0;
+        _pillTimer.IsEnabled = any;
+        if (!any) _pillDismissed = false;
+        // 전체 화면(영상·게임·발표) 위에는 띄우지 않는다.
+        bool show = any && _store.Data.StatusPill && !_pillDismissed && !_terminalWindows.Values.Any(w => w.IsVisible) && CanShowPopup();
+        if (show == (_pill is { IsVisible: true })) return;
+        if (!show)
+        {
+            _pill?.Hide();
+            _pillVm.IsHovered = false; // 숨는 창은 "마우스가 떠났다"를 알려 주지 않는다
+            return;
+        }
+
+        if (_pill is null)
+        {
+            _pill = new StatusPillWindow { DataContext = _pillVm, Placement = _store.Data.StatusPillPlacement ?? new FloatingPlacement() };
+            _pill.PlacementChanged += placement =>
+            {
+                _store.Data.StatusPillPlacement = placement;
+                _store.Save();
+            };
+        }
+        // 자리를 옮긴 적이 없으면 대화 창이 있던 모니터의 오른쪽 아래에 띄운다(방금 닫은 창과 다른 모니터에서 찾지 않게).
+        if (_store.Data.StatusPillPlacement is null && _terminalWindows.GetValueOrDefault(_workspace.Main) is { } closed)
+            _pill.Placement = new FloatingPlacement { Monitor = Controls.FloatingWindow.MonitorOf(closed) };
+        _pillVm.Refresh();
+        _pill.Show();
+        _pill.Reanchor(); // 숨어 있는 사이 해상도·작업 표시줄이 바뀌었을 수 있다
+    }
+
+    /// <summary>작은 창의 [×]: 지금은 숨긴다(대화 창을 다시 닫으면 또 나타난다). 아예 끄는 곳은 처음 한 번 알려 준다.</summary>
+    private void DismissStatusPill()
+    {
+        _pillDismissed = true;
+        UpdateStatusPill();
+        if (_store.Data.StatusPillDismissHintShown) return;
+        _store.Data.StatusPillDismissHintShown = true;
+        _store.Save();
+        Notify(L["PillDismissedTitle"], L["PillDismissedBody"], () => Dialogs.ShowSettings());
+    }
+
     /// <summary>대화가 돌고 있는 창을 닫았을 때, 꺼진 게 아니라 계속 진행 중임을 처음 한 번만 알린다(누르면 다시 연다).</summary>
     private void ShowTerminalHideHintOnce()
     {
-        if (_store.Data.TerminalHideHintShown || _terminals.LiveCount == 0) return;
+        // 작은 창이 뜨면 그것이 곧 "계속 돌고 있다"는 표시다 — 알림을 겹쳐 띄우지 않는다.
+        if (_store.Data.TerminalHideHintShown || _terminals.LiveCount == 0 || _store.Data.StatusPill) return;
         _store.Data.TerminalHideHintShown = true;
         _store.Save();
         Notify(L["TermHideHintTitle"], L["TermHideHintBody"], ShowTerminalWindows);
@@ -904,6 +1031,8 @@ public partial class App : Application
             if (LaunchRelay.TrySend(id, dir)) { Shutdown(); return true; }
         }
 
+        Theming.ThemeManager.Apply(_store.Data.Theme);
+        Theming.ThemeManager.Glass = _store.Data.WindowGlass;
         InitLanguage(); // 독립 실행이라 다이얼로그를 현재 언어로 띄우려면 먼저 언어를 적용
         _ = Dispatcher.InvokeAsync(async () =>
         {
@@ -925,6 +1054,7 @@ public partial class App : Application
     /// --run &lt;명령&gt; 을 주면 그 명령을 cmd 로 돌린다. --tabs &lt;n&gt; 은 다음 계정들로 탭을 더 연다. --wait &lt;ms&gt; 만큼 기다린 뒤 --type &lt;글&gt;(\r = Enter, \e = Esc, \p = 잠깐 쉼)을 입력하고 찍는다. --no-cli 는 claude 가 설치돼 있지 않은 것처럼 그린다. --demo 는 꾸민 예시 계정으로 그린다
     /// (README 스크린샷용 — 실제 계정·이메일이 들어가지 않는다, <see cref="DemoData"/>). --home / --data 는 사용자 홈·앱 데이터 폴더를
     /// 직접 꾸며 놓은 폴더로 돌린다. --row 는 rowmenu 가 열 행, --edit 는 apikey 를 수정 화면으로. tray 는 트레이 메뉴를 그린다.
+    /// pill 은 대화 창을 닫아 둔 동안 떠 있는 작은 창을 꾸민 탭으로 띄워 화면에서 그대로 찍는다(--state · --tabs · --expand · --hover · --corner).
     /// 사람이 보지 않고도(에이전트·CI) UI 변경을 확인하기 위한 개발용 모드. 처리했으면 true.
     /// </summary>
     private bool TryHandleScreenshot(string[] args)
@@ -942,6 +1072,12 @@ public partial class App : Application
         string? demoDir = args.Contains("--demo") ? DemoData.Redirect() : null;
         _store.Load();
         if (demoDir is not null) DemoData.Fill(_store, _services.GetRequiredService<UsageService>());
+        // --theme light|dark|system: 저장된 설정과 상관없이 그 테마로 그린다.
+        Theming.ThemeManager.Apply(Array.IndexOf(args, "--theme") is >= 0 and var ti && ti + 1 < args.Length && Enum.TryParse(args[ti + 1], ignoreCase: true, out Theming.AppTheme asked)
+            ? asked : _store.Data.Theme);
+        // --glass mica|acrylic: 창 뒤에 유리 배경을 깐 모습(화면을 그대로 떠서 찍는다 — 아래).
+        Theming.ThemeManager.Glass = Enum.TryParse(Array.IndexOf(args, "--glass") is >= 0 and var gi && gi + 1 < args.Length ? args[gi + 1] : null, ignoreCase: true, out Theming.WindowGlass glass)
+            ? glass : Theming.WindowGlass.None;
         InitLanguage();
         // --lang <culture>: 저장된 언어와 상관없이 그 언어로 그린다(다국어 문구 넘침 확인용, 설정은 바꾸지 않는다).
         int li = Array.IndexOf(args, "--lang");
@@ -984,6 +1120,7 @@ public partial class App : Application
             "input" => new InputDialog { DataContext = new InputDialogViewModel { Title = L["CtxRename"], Message = L["ColName"], Hint = L["TipRename"] } },
             "usage" => new UsageHistoryWindow { DataContext = SampleUsageHistory(args.Contains("--month")) },
             "approval" => new ApprovalWindow { DataContext = SampleApproval() },
+            "pill" => SamplePill(Option("--state") ?? "mixed", int.TryParse(Option("--tabs"), out int pillTabs) ? pillTabs : 4, args.Contains("--expand"), Option("--corner")),
             "apikey" => new ApiKeyDialog { DataContext = SampleApiKey(args.Contains("--edit")) },
             "terminal" => OpenSampleTerminal(Option("--run"), Option("--dir"), int.TryParse(Option("--row"), out int tabRow) ? tabRow : 0,
                 int.TryParse(Option("--tabs"), out int tabs) ? tabs : 1, Option("--split")),
@@ -996,6 +1133,20 @@ public partial class App : Application
         // 찍으려고 띄우는 창이 쓰던 창의 포커스를 가져가지 않게 한다(치던 글자가 이 창으로 들어온다 — 실제로 그랬다).
         // 행 메뉴만은 창이 앞에 있어야 열린다.
         window.ShowActivated = page == "rowmenu";
+        // 유리 배경은 뒤에 무엇이 있느냐에 따라 달라 보인다 — 그림을 깐 창을 뒤에 먼저 띄우고, 화면을 그대로 떠서 찍는다.
+        bool glassShot = Theming.ThemeManager.Glass != Theming.WindowGlass.None && page is not ("terminal" or "pill" or "rowmenu" or "tray");
+        if (glassShot)
+        {
+            var area = SystemParameters.WorkArea;
+            new Window
+            {
+                WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Topmost = true,
+                Width = 1400, Height = 900, WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = area.Left + (area.Width - 1400) / 2, Top = area.Top + (area.Height - 900) / 2,
+                Content = new Image { Stretch = System.Windows.Media.Stretch.UniformToFill, Source = SampleWallpaper(520, 320) },
+            }.Show();
+            window.Topmost = true;
+        }
         window.Show();
 
         _ = Dispatcher.InvokeAsync(async () =>
@@ -1004,14 +1155,28 @@ public partial class App : Application
             await Task.Delay(3000); // 사용량 조회·애니메이션이 안정될 때까지
             try
             {
+                // --then-theme light|dark: 창이 뜬 뒤에 테마를 바꾼다(열려 있는 창이 그 자리에서 다 따라오는지 본다).
+                if (Enum.TryParse(Option("--then-theme"), ignoreCase: true, out Theming.AppTheme then))
+                {
+                    Theming.ThemeManager.Apply(then);
+                    await Task.Delay(700);
+                }
                 if (window.DataContext is UpdateWindowViewModel update)
                 {
                     ShowSampleStage(update, stage);
                     await Task.Delay(600);
                 }
-                if (page == "terminal") await RenderTerminalAsync(window, output, int.TryParse(Option("--wait"), out int wait) ? wait : 3000, Option("--type"), Option("--drop"), Option("--dropfiles"), Option("--answer"), args.Contains("--runcommand"), args.Contains("--tabmenu"));
+                if (page == "terminal") await RenderTerminalAsync(window, output, int.TryParse(Option("--wait"), out int wait) ? wait : 3000, Option("--type"), Option("--drop"), Option("--dropfiles"), Option("--answer"), args.Contains("--runcommand"), args.Contains("--tabmenu"), Option("--clickpath"));
                 else if (page == "rowmenu") await RenderRowMenuAsync(window, output, int.TryParse(Option("--row"), out int row) ? row : 0);
                 else if (page == "tray") await RenderTrayMenuAsync(window, output);
+                else if (page == "pill") RenderFromScreen(window, output);
+                else if (glassShot)
+                {
+                    // 시스템은 쓰고 있는 창에만 유리를 깐다 — 포커스를 가져오지 않고 "쓰는 창"처럼 그리게 한 뒤 찍는다.
+                    Controls.NativeMethods.SendMessage(new System.Windows.Interop.WindowInteropHelper(window).Handle, Controls.NativeMethods.WmNcActivate, 1, 0);
+                    await Task.Delay(700);
+                    RenderFromScreen(window, output);
+                }
                 else RenderToPng(window, output);
             }
             finally
@@ -1047,6 +1212,113 @@ public partial class App : Application
         _services.GetRequiredService<ApprovalService>().Requests.Add(new ApprovalRequest(session, "0", "Bash", "Run the unit tests",
             "dotnet test tests/App.Tests --configuration Release --logger \"console;verbosity=minimal\"", DateTime.Now) { CanAnswer = true });
         return _services.GetRequiredService<ApprovalViewModel>();
+    }
+
+    /// <summary>
+    /// 작은 창을 꾸민 탭들로 띄운다(화면 확인용 — 프로그램은 띄우지 않는다). <paramref name="state"/>: mixed(일하는 중·권한 확인·끝남·쉬는 중) ·
+    /// working · waiting · question · done · idle · ended. <paramref name="corner"/>: 붙일 구석(tl · tr · bl · br, 기본 br).
+    /// 유리 배경은 뒤에 무엇이 있느냐에 따라 달라 보이므로, 그림을 깐 창을 그 구석에 먼저 띄워 그 위에서 찍는다.
+    /// </summary>
+    private Window SamplePill(string state, int tabs, bool expand, string? corner)
+    {
+        _store.RefreshAll();
+        string[] folders = ["shop-web", "billing-api", "design-system", "infra", "docs", "mobile-app", "data-pipeline"];
+        string?[] topics = ["Fix login redirect", null, "Refactor button tokens", null, null, null, null];
+        for (int i = 0; i < Math.Max(1, tabs); i++)
+        {
+            var p = _store.Data.Profiles.ElementAtOrDefault(i % Math.Max(1, _store.Data.Profiles.Count)) ?? new Profile { Name = "Claude" };
+            TerminalSession session = new(p, new ShellCommand("cmd.exe", "", Path.Combine(AppPaths.UserHome, folders[i % folders.Length]), null), TerminalKind.Chat);
+            if (topics[i % topics.Length] is { } topic) session.ProgramTitle = "\u2733 " + topic;
+            string kind = state == "mixed" ? (i % 4) switch { 0 => "working", 1 => "waiting", 2 => "done", _ => "idle" } : i == 0 ? state : "idle";
+            switch (kind)
+            {
+                case "working":
+                    session.IsBusy = true;
+                    session.WorkingSince = DateTime.Now.AddMinutes(-3);
+                    break;
+                case "waiting":
+                    session.Program = new ProgramStatus(ProgramState.Blocked, ProgramStatus.Permission, null);
+                    break;
+                case "question":
+                    session.Program = new ProgramStatus(ProgramState.Blocked, ProgramStatus.Question, null);
+                    break;
+                case "done":
+                    session.HasUnread = true;
+                    break;
+                case "ended":
+                    session.IsExited = true;
+                    break;
+            }
+            _terminals.Sessions.Add(session);
+        }
+
+        FloatingPlacement placement = new() { Right = corner is not ("tl" or "bl"), Bottom = corner is not ("tl" or "tr") };
+        var area = SystemParameters.WorkArea;
+        Window behind = new()
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Topmost = true,
+            Width = 520, Height = 320, WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = placement.Right ? area.Right - 520 : area.Left, Top = placement.Bottom ? area.Bottom - 320 : area.Top,
+            Content = new Image { Stretch = System.Windows.Media.Stretch.UniformToFill, Source = SampleWallpaper(520, 320) },
+        };
+        behind.Show();
+
+        var vm = _services.GetRequiredService<StatusPillViewModel>();
+        vm.Refresh();
+        vm.IsExpanded = expand;
+        vm.IsHovered = Environment.GetCommandLineArgs().Contains("--hover"); // 마우스를 올렸을 때의 모습(숨기기 단추)
+        return new StatusPillWindow { DataContext = vm, Placement = placement };
+    }
+
+    // 유리 너머로 비칠 그림: 색 띠와 글자 줄(흐려지는 정도와 그 위 글자의 읽기 쉬움을 함께 본다).
+    private static System.Windows.Media.ImageSource SampleWallpaper(int width, int height)
+    {
+        System.Windows.Media.DrawingVisual visual = new();
+        using (var dc = visual.RenderOpen())
+        {
+            System.Windows.Media.LinearGradientBrush sky = new(System.Windows.Media.Color.FromRgb(0x1B, 0x3A, 0x8F), System.Windows.Media.Color.FromRgb(0xE8, 0x6A, 0x4C), 35);
+            dc.DrawRectangle(sky, null, new Rect(0, 0, width, height));
+            dc.DrawEllipse(new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xD3, 0x5C)), null, new Point(width - 110, height - 90), 70, 70);
+            dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new Rect(40, height - 150, 200, 110));
+            for (int i = 0; i < 6; i++)
+                dc.DrawRectangle(System.Windows.Media.Brushes.Black, null, new Rect(52, height - 138 + i * 16, 120 + (i * 37 % 60), 6));
+        }
+        RenderTargetBitmap bitmap = new(width, height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        return bitmap;
+    }
+
+    /// <summary>
+    /// 창을 화면에 보이는 그대로 찍는다(둘레 조금까지). 유리 배경·시스템이 그린 선과 그림자는 화면에만 있어서 —
+    /// 창더러 그려 달라는 방식(RenderTargetBitmap · PrintWindow)으로는 나오지 않는다.
+    /// </summary>
+    private static void RenderFromScreen(Window window, string output)
+    {
+        nint hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        if (!Controls.NativeMethods.GetWindowRect(hwnd, out var rect)) return;
+        const int around = 28;
+        int x = rect.Left - around, y = rect.Top - around, width = rect.Right - rect.Left + around * 2, height = rect.Bottom - rect.Top + around * 2;
+
+        nint screen = Controls.NativeMethods.GetDC(0);
+        nint memory = Controls.NativeMethods.CreateCompatibleDC(screen);
+        nint bitmap = Controls.NativeMethods.CreateCompatibleBitmap(screen, width, height);
+        nint previous = Controls.NativeMethods.SelectObject(memory, bitmap);
+        try
+        {
+            Controls.NativeMethods.BitBlt(memory, 0, 0, width, height, screen, x, y, Controls.NativeMethods.SrcCopy);
+            Controls.NativeMethods.SelectObject(memory, previous);
+            var source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(bitmap, 0, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            PngBitmapEncoder encoder = new();
+            encoder.Frames.Add(BitmapFrame.Create(source));
+            using var fs = File.Create(output);
+            encoder.Save(fs);
+        }
+        finally
+        {
+            Controls.NativeMethods.DeleteObject(bitmap);
+            Controls.NativeMethods.DeleteDC(memory);
+            Controls.NativeMethods.ReleaseDC(0, screen);
+        }
     }
 
     private Window OpenSampleTerminal(string? run, string? dir, int row, int tabs, string? split)
@@ -1135,9 +1407,10 @@ public partial class App : Application
     /// 탭을 끌어다 놓은 것처럼 해 본다: <c>탭번호:x,y</c>(창 안의 자리, DIP)를 <c>;</c> 로 이어 적는다. <c>탭번호:out</c> 은 창 밖(떼어 내기).
     /// 마우스를 움직이지 않고, 놓았을 때 일어나는 일(어느 칸의 어디인지 찾기 → 옮기기·나누기·떼기)만 실제 창을 상대로 돌린다.
     /// </param>
-    private async Task RenderTerminalAsync(Window window, string output, int waitMs, string? type, string? drop, string? dropFiles, string? answer, bool runCommand, bool tabMenu)
+    private async Task RenderTerminalAsync(Window window, string output, int waitMs, string? type, string? drop, string? dropFiles, string? answer, bool runCommand, bool tabMenu, string? clickPath)
     {
         await Task.Delay(waitMs);
+        if (clickPath is not null) await ClickPathsAsync(window, output, clickPath);
         if (dropFiles is not null && FindDescendant<System.Windows.Interop.HwndHost>(window) is { Handle: not 0 } dropTarget)
         {
             // --dropfiles "a;b": 탐색기에서 파일을 끌어다 놓았을 때 창이 받는 것(WM_DROPFILES)을 그대로 만들어 보낸다.
@@ -1215,11 +1488,12 @@ public partial class App : Application
             menu.IsOpen = false;
         }
 
-        // 탭의 상태(일하는 중 · 확인 필요 · 무엇을 기다리는지)도 남긴다.
+        // 탭의 상태(일하는 중 · 확인 필요 · 무엇을 기다리는지)도 남긴다. 첫 줄은 탭 줄에 놓인 순서(끌어서 바꾼 순서를 확인할 때 본다).
         await File.WriteAllLinesAsync(output + ".state.txt", _terminals.Sessions.Select(s =>
+            "order=" + string.Join(",", _workspace.Main.Root.Groups.SelectMany(g => g.Tabs).Select(t => t.Profile.Name))).Take(1).Concat(_terminals.Sessions.Select(s =>
             $"windows={_workspace.Windows.Count} open={Windows.OfType<TerminalWindow>().Count()} tabsInMain={_workspace.Main.Root.Groups.Sum(g => g.Tabs.Count)} " +
             $"awake={_terminals.IsKeepingAwake} " +
-            $"{s.Profile.Name}: busy={s.IsBusy} attention={s.NeedsAttention} waiting={s.Program?.Kind ?? "-"} hooks={s.HasAttentionHooks} title={(s.ProgramTitle is { Length: > 0 } t ? $"U+{(int)t[0]:X4}" : "-")}"));
+            $"{s.Profile.Name}: busy={s.IsBusy} attention={s.NeedsAttention} waiting={s.Program?.Kind ?? "-"} hooks={s.HasAttentionHooks} title={(s.ProgramTitle is { Length: > 0 } t ? $"U+{(int)t[0]:X4}" : "-")}")));
 
         // 화면의 글자도 <png>.screen.txt 로 남긴다(픽셀을 보지 않고도 무엇이 그려졌는지 확인할 수 있다).
         if (FindDescendant<System.Windows.Interop.HwndHost>(window) is { Handle: not 0 } host)
@@ -1252,6 +1526,57 @@ public partial class App : Application
             Controls.NativeMethods.DeleteDC(memory);
             Controls.NativeMethods.ReleaseDC(0, screen);
         }
+    }
+
+    /// <summary>
+    /// <c>--clickpath "글1;글2"</c>: 화면에서 그 글자가 있는 자리를 찾아, 마우스를 올리고(손 모양이 되는지) · 누르고(무엇을 열려 하는지) ·
+    /// 우클릭한다(메뉴). 진짜 마우스는 움직이지 않고 터미널의 창에 마우스 메시지를 보낸다 — 화면이 받는 길은 같다. 실제로 열지는 않고
+    /// 무엇을 열려 했는지만 <c>&lt;png&gt;.paths.txt</c> 에 적는다. 마지막 우클릭 메뉴는 <c>&lt;png&gt;.pathmenu.png</c>.
+    /// </summary>
+    private async Task ClickPathsAsync(Window window, string output, string clickPath)
+    {
+        if (FindDescendant<System.Windows.Interop.HwndHost>(window) is not { Handle: not 0 } host) return;
+        nint hwnd = host.Handle;
+        List<string> log = [];
+        TerminalPaths.Intercept = (path, reveal) => log.Add($"   {(reveal ? "reveal" : "open")} {path.FullPath}{(path.IsDirectory ? " (folder)" : "")}");
+        foreach (string text in clickPath.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            // 화면에서 그 글자의 자리(화면 픽셀)를 찾는다 — 화면을 읽는 일은 백그라운드에서.
+            Rect? found = await Task.Run(() =>
+            {
+                var element = System.Windows.Automation.AutomationElement.FromHandle(hwnd);
+                if (!element.TryGetCurrentPattern(System.Windows.Automation.TextPattern.Pattern, out object pattern)) return (Rect?)null;
+                var range = ((System.Windows.Automation.TextPattern)pattern).DocumentRange.FindText(text, backward: true, ignoreCase: false);
+                return range?.GetBoundingRectangles() is [var rect, ..] ? rect : null;
+            });
+            if (found is not { } at) { log.Add($"{text}: not on screen"); continue; }
+
+            Controls.NativeMethods.NativePoint point = new() { X = (int)(at.X + Math.Min(at.Width, 12) / 2), Y = (int)(at.Y + at.Height / 2) };
+            Controls.NativeMethods.ScreenToClient(hwnd, ref point);
+            nint where = (point.Y << 16) | (point.X & 0xFFFF);
+
+            Controls.NativeMethods.PostMessage(hwnd, Controls.NativeMethods.WmMouseMove, 0, where);
+            await Task.Delay(500);
+            bool hand = Controls.NativeMethods.SendMessage(hwnd, Controls.NativeMethods.WmSetCursor, hwnd, Controls.NativeMethods.HtClient | (Controls.NativeMethods.WmMouseMove << 16)) == 1;
+            log.Add($"{text}: hand cursor={hand}");
+
+            Controls.NativeMethods.PostMessage(hwnd, Controls.NativeMethods.WmLButtonDown, 1, where);
+            Controls.NativeMethods.PostMessage(hwnd, Controls.NativeMethods.WmLButtonUp, 0, where);
+            await Task.Delay((int)Controls.NativeMethods.GetDoubleClickTime() + 500);
+
+            if (!hand) continue; // 누를 수 있는 것이 아닌 자리의 우클릭은 붙여넣기다 — 클립보드의 글을 시험 탭에 넣지 않는다
+            Controls.NativeMethods.PostMessage(hwnd, Controls.NativeMethods.WmRButtonDown, 2, where);
+            await Task.Delay(700);
+            if (FindDescendant<Controls.TerminalView>(window)?.PathMenu is { IsOpen: true } menu)
+            {
+                log.Add("   menu: " + string.Join(" | ", menu.Items.OfType<MenuItem>().Select(item => item.Header)));
+                RenderToPng(menu, output + ".pathmenu.png");
+                menu.IsOpen = false;
+            }
+            else log.Add("   menu: none (pasted instead)");
+        }
+        TerminalPaths.Intercept = null;
+        await File.WriteAllLinesAsync(output + ".paths.txt", log);
     }
 
     /// <summary>트레이 메뉴를 지금 목록으로 만들어 렌더한다(트레이 아이콘 없이, 창을 기준 삼아 연다).</summary>

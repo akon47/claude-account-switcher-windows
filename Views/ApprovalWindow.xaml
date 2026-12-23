@@ -19,7 +19,7 @@
                     CornerRadius="8"
                     BorderThickness="1"
                     BorderBrush="{DynamicResource AmberBrushOpacity30}"
-                    Background="{DynamicResource WindowBackgroundBrush}"
+                    Background="{DynamicResource ControlBackgroundBrush}"
                     >
                     <StackPanel>
                         <DockPanel>

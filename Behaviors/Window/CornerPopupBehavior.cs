@@ -12,6 +12,11 @@ public static class CornerPopupBehavior
 {
     private const double Gap = 12;
 
+    /// <summary>
+    /// 그 구석에 이미 떠 있는 다른 창의 자리(DIP). 있으면 그 창을 가리지 않게 바로 위에 놓는다. 없으면 null 을 돌려준다.
+    /// </summary>
+    public static Func<Rect?>? Occupied { get; set; }
+
     public static readonly DependencyProperty IsEnabledProperty = DependencyProperty.RegisterAttached(
         "IsEnabled", typeof(bool), typeof(CornerPopupBehavior), new PropertyMetadata(false, OnChanged));
 
@@ -37,5 +42,7 @@ public static class CornerPopupBehavior
         Rect area = SystemParameters.WorkArea;
         window.Left = area.Right - window.ActualWidth - Gap;
         window.Top = area.Bottom - window.ActualHeight - Gap;
+        if (Occupied?.Invoke() is { } taken && taken.IntersectsWith(new Rect(window.Left, window.Top, window.ActualWidth, window.ActualHeight)))
+            window.Top = taken.Top - window.ActualHeight - 8;
     }
 }

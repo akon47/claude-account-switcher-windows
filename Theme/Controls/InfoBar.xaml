@@ -1,8 +1,9 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:theming="clr-namespace:ClaudeAccountSwitcher.Theming"
                     xmlns:ctrl="clr-namespace:ClaudeAccountSwitcher.Controls">
     <ResourceDictionary.MergedDictionaries>
-        <ResourceDictionary Source="pack://application:,,,/Theme/Brushes.xaml" />
+        <theming:SharedBrushes />
         <ResourceDictionary Source="pack://application:,,,/Theme/Effects.xaml" />
     </ResourceDictionary.MergedDictionaries>
 <!-- ===================== InfoBar (IMPLICIT, helper key prefix: Ib_) =====================
@@ -11,9 +12,9 @@
      아이콘은 띠의 세로 가운데에 둔다. 위에 붙여 두면 오른쪽 버튼 때문에 띠가 높아질 때 가운데 놓인 글자·버튼보다 위로 떠 보인다.
      나타날 때 120ms 에 걸쳐 살짝 내려오며 선명해진다(목록이 갑자기 밀리는 느낌을 줄인다). -->
 <Style TargetType="{x:Type ctrl:InfoBar}">
-    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
-    <Setter Property="Background" Value="{StaticResource AzureBrushOpacity10}" />
-    <Setter Property="BorderBrush" Value="{StaticResource AzureBrushOpacity30}" />
+    <Setter Property="Foreground" Value="{DynamicResource WhiteBrush}" />
+    <Setter Property="Background" Value="{DynamicResource AzureBrushOpacity10}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AzureBrushOpacity30}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Padding" Value="14,10" />
     <Setter Property="FontSize" Value="12" />
@@ -44,7 +45,7 @@
                                    VerticalAlignment="Center"
                                    FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                    FontSize="16"
-                                   Foreground="{StaticResource AzureMistBrush}"
+                                   Foreground="{DynamicResource AzureMistBrush}"
                                    Text="&#xE946;" />
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock x:Name="Ib_Title"
@@ -54,7 +55,7 @@
                                        TextWrapping="Wrap" />
                             <TextBlock x:Name="Ib_Message"
                                        Margin="0,2,0,0"
-                                       Foreground="{StaticResource SoftAshBrush}"
+                                       Foreground="{DynamicResource SoftAshBrush}"
                                        Text="{TemplateBinding Message}"
                                        TextWrapping="Wrap" />
                         </StackPanel>
@@ -65,21 +66,21 @@
                 </Border>
                 <ControlTemplate.Triggers>
                     <Trigger Property="Severity" Value="Success">
-                        <Setter Property="Background" Value="{StaticResource EmeraldBrushOpacity10}" />
-                        <Setter Property="BorderBrush" Value="{StaticResource EmeraldBrushOpacity30}" />
-                        <Setter TargetName="Ib_Icon" Property="Foreground" Value="{StaticResource EmeraldBrush}" />
+                        <Setter Property="Background" Value="{DynamicResource EmeraldBrushOpacity10}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource EmeraldBrushOpacity30}" />
+                        <Setter TargetName="Ib_Icon" Property="Foreground" Value="{DynamicResource EmeraldBrush}" />
                         <Setter TargetName="Ib_Icon" Property="Text" Value="&#xE930;" />
                     </Trigger>
                     <Trigger Property="Severity" Value="Warning">
-                        <Setter Property="Background" Value="{StaticResource AmberBrushOpacity10}" />
-                        <Setter Property="BorderBrush" Value="{StaticResource AmberBrushOpacity30}" />
-                        <Setter TargetName="Ib_Icon" Property="Foreground" Value="{StaticResource AmberBrush}" />
+                        <Setter Property="Background" Value="{DynamicResource AmberBrushOpacity10}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource AmberBrushOpacity30}" />
+                        <Setter TargetName="Ib_Icon" Property="Foreground" Value="{DynamicResource AmberBrush}" />
                         <Setter TargetName="Ib_Icon" Property="Text" Value="&#xE7BA;" />
                     </Trigger>
                     <Trigger Property="Severity" Value="Error">
-                        <Setter Property="Background" Value="{StaticResource VermilionBrushOpacity10}" />
-                        <Setter Property="BorderBrush" Value="{StaticResource VermilionBrushOpacity30}" />
-                        <Setter TargetName="Ib_Icon" Property="Foreground" Value="{StaticResource VermilionBrush}" />
+                        <Setter Property="Background" Value="{DynamicResource VermilionBrushOpacity10}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource VermilionBrushOpacity30}" />
+                        <Setter TargetName="Ib_Icon" Property="Foreground" Value="{DynamicResource VermilionBrush}" />
                         <Setter TargetName="Ib_Icon" Property="Text" Value="&#xEA39;" />
                     </Trigger>
                     <Trigger Property="Severity" Value="Update">

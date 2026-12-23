@@ -165,6 +165,11 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _isBusy;
 
+    /// <summary>일하기 시작한 때(쉬고 있으면 null) — "몇 분째 일하는 중"을 보일 때 쓴다.</summary>
+    public DateTime? WorkingSince { get; set; }
+
+    partial void OnIsBusyChanged(bool value) => WorkingSince = value ? DateTime.Now : null;
+
     /// <summary>프로그램(claude)이 알려 준 상태. 알려 온 적이 없으면 null(그때는 출력 유무로 어림한다).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NeedsAttention))]

@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using ClaudeAccountSwitcher.Services.Terminal;
 using ClaudeAccountSwitcher.ViewModels;
@@ -32,6 +33,10 @@ public enum TabDragRole
 /// 탭을 끌어 옮긴다: 탭 줄 안에서 순서 바꾸기 · 다른 칸(다른 창 포함)의 탭 줄에 끼워 넣기 · 칸의 가장자리에 놓아 그쪽으로 나누기 ·
 /// 칸 가운데에 놓아 그 칸으로 옮기기 · 창 밖에 놓아 새 창으로 떼어 내기. Esc 나 우클릭이면 그만둔다.
 /// <para>
+/// 자기 탭 줄 안에서는 탭이 마우스를 따라 움직이고, 지나친 옆 탭들이 미끄러져 자리를 내준다(<see cref="LiveReorder"/>) — 놓기 전에
+/// 어디로 갈지가 그대로 보인다. 탭 줄을 벗어나면 탭들은 제자리로 돌아가고, 아래의 이름표와 놓을 자리 표시로 바뀐다.
+/// </para>
+/// <para>
 /// OLE 끌어놓기를 쓰지 않고 마우스를 붙잡아(capture) 화면 좌표로 직접 본다 — 터미널은 자식 창이라 그 위에서는 WPF 가 마우스를
 /// 받지 못하고, 놓을 자리 표시도 WPF 장식(adorner)으로는 터미널 위에 그릴 수 없다. 그래서 끄는 동안의 표시(따라다니는 탭 이름표와
 /// 놓을 자리 표시)는 따로 띄운 투명한 창으로 그린다(클릭이 통과하고, 포커스를 가져가지 않는다).
@@ -52,6 +57,14 @@ public static class TabDrag
 
     public static void SetRole(DependencyObject o, TabDragRole value) => o.SetValue(RoleProperty, value);
 
+    /// <summary>끌려서 떠 있는 탭인지(탭 머리에 붙는다) — 다른 탭 위를 지나가므로 바탕을 불투명하게 그린다.</summary>
+    public static readonly DependencyProperty IsLiftedProperty = DependencyProperty.RegisterAttached(
+        "IsLifted", typeof(bool), typeof(TabDrag), new PropertyMetadata(false));
+
+    public static bool GetIsLifted(DependencyObject o) => (bool)o.GetValue(IsLiftedProperty);
+
+    public static void SetIsLifted(DependencyObject o, bool value) => o.SetValue(IsLiftedProperty, value);
+
     private static readonly List<WeakReference<FrameworkElement>> Panes = [];
 
     private static FrameworkElement? _source;
@@ -62,9 +75,11 @@ public static class TabDrag
     private static OverlayWindow? _preview;
     private static DispatcherTimer? _watch;
     private static Drop? _drop;
+    private static LiveReorder? _live;
 
     /// <summary>놓으면 일어날 일. <paramref name="Group"/> 이 null 이면 창 밖 = 새 창으로 떼어 내기.</summary>
-    private sealed record Drop(PaneGroup? Group, int? Index, SplitSide? Side, Int32Rect Preview);
+    /// <param name="Line">놓을 자리 표시가 면이 아니라 선인지(다른 칸의 탭 줄에 끼워 넣을 때).</param>
+    private sealed record Drop(PaneGroup? Group, int? Index, SplitSide? Side, Int32Rect Preview, bool Line = false);
 
     private static void OnRoleChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -115,14 +130,26 @@ public static class TabDrag
             OverlayWindow.CloseAll();
             _ghost = OverlayWindow.Ghost(_session.Profile.Name, _session.TabDetail);
             _preview = OverlayWindow.Preview();
+            _live = LiveReorder.Begin(_source, _session, _pressedAt.X);
             StartWatching();
         }
 
         if ((NativeMethods.GetAsyncKeyState(NativeMethods.VkEscape) & 0x8000) != 0) { Cancel(); return; }
 
+        // 자기 탭 줄 안: 탭이 마우스를 따라가고 옆 탭들이 자리를 내준다. 따로 띄운 이름표·놓을 자리 표시는 쓰지 않는다.
+        if (_live is { } live && live.Holds(cursor))
+        {
+            live.Follow(cursor.X);
+            _ghost?.MoveTo(-32000, -32000);
+            _preview?.Hide();
+            _drop = null;
+            return;
+        }
+        _live?.LetGo(); // 탭 줄을 벗어났다 — 탭들은 제자리로
+
         _ghost?.MoveTo(cursor.X + 14, cursor.Y + 12);
         _drop = Resolve(cursor, _session, TopWindowAt(cursor));
-        if (_drop is { Group: not null, Preview: { Width: > 0, Height: > 0 } rect }) _preview?.ShowAt(rect);
+        if (_drop is { Group: not null, Preview: { Width: > 0, Height: > 0 } rect }) _preview?.ShowAt(rect, _drop.Line);
         else _preview?.Hide();
     }
 
@@ -142,8 +169,11 @@ public static class TabDrag
         }
 
         NativeMethods.GetCursorPos(out var cursor);
+        var live = _live is { } reorder && reorder.Holds(cursor) ? reorder : null;
+        if (live is not null) _live = null; // 아래 Reset 이 제자리로 돌려놓지 않게 — 놓은 자리로 옮긴다
         Reset();
-        DropAt(session, cursor.X, cursor.Y);
+        if (live is not null) live.Drop();
+        else DropAt(session, cursor.X, cursor.Y);
     }
 
     // 끄는 동안 마우스 단추를 직접 지켜본다. 단추를 뗀 소식이 오지 않는 때가 있다(다른 프로그램이 마우스를 가져간 사이에 뗐을 때 등) —
@@ -191,6 +221,8 @@ public static class TabDrag
         _session = null;
         _dragging = false;
         _drop = null;
+        _live?.LetGo();
+        _live = null;
         _watch?.Stop();
         _ghost = null;
         _preview = null;
@@ -233,7 +265,8 @@ public static class TabDrag
                 if (own && group.Tabs.IndexOf(session) is var at && (index == at || index == at + 1)) return null;
                 int x = index == 0 ? (tabs.Count > 0 ? tabs[0].X : stripRect.X)
                     : tabs[index - 1].X + tabs[index - 1].Width;
-                return new Drop(group, index, null, new Int32Rect(x - 1, stripRect.Y, 3, stripRect.Height));
+                // 탭 사이에 서는 가는 선(탭 줄 위아래로 조금 들여서).
+                return new Drop(group, index, null, new Int32Rect(x - 1, stripRect.Y + 5, 2, Math.Max(4, stripRect.Height - 7)), Line: true);
             }
 
             if (FindRole(pane, TabDragRole.Body) is not { } body) return null;
@@ -292,6 +325,146 @@ public static class TabDrag
     }
 
     /// <summary>
+    /// 자기 탭 줄 안에서 끄는 동안: 끌리는 탭은 마우스를 따라 좌우로 움직이고(탭 줄 밖으로는 나가지 않는다), 그 탭의 가운데가 옆 탭의
+    /// 가운데를 지나면 그 탭이 끌리는 탭의 폭만큼 미끄러져 자리를 내준다. 모델(탭의 순서)은 놓을 때 한 번만 바꾼다 — 끄는 동안에는
+    /// 그리는 자리만 옮기므로(RenderTransform) 탭의 화면 요소가 다시 만들어지지 않고, 마우스를 붙잡은 것도 풀리지 않는다.
+    /// </summary>
+    private sealed class LiveReorder
+    {
+        private static readonly Duration Slide = TimeSpan.FromMilliseconds(170);
+
+        /// <summary>탭 줄 위아래로 이만큼(픽셀)까지는 탭 줄 안으로 친다 — 옆으로 끌다 조금 오르내려도 튀어나가지 않게.</summary>
+        private const int Band = 26;
+
+        private readonly FrameworkElement _tab, _strip;
+        private readonly ShrinkingTabPanel _panel;
+        private readonly List<FrameworkElement> _items;
+        private readonly double[] _left, _width, _shift;
+        private readonly TerminalSession _session;
+        private readonly PaneGroup _group;
+        private readonly int _at, _pressedX;
+        private readonly double _scale;
+        private int _slot;
+        private bool _active;
+
+        private LiveReorder(FrameworkElement tab, FrameworkElement strip, ShrinkingTabPanel panel, List<FrameworkElement> items, int at,
+            TerminalSession session, PaneGroup group, int pressedX)
+        {
+            (_tab, _strip, _panel, _items, _at, _session, _group, _pressedX) = (tab, strip, panel, items, at, session, group, pressedX);
+            _left = [.. items.Select(item => LayoutInformation.GetLayoutSlot(item).X)];
+            _width = [.. items.Select(item => LayoutInformation.GetLayoutSlot(item).Width)];
+            _shift = new double[items.Count];
+            _scale = VisualTreeHelper.GetDpi(tab).DpiScaleX;
+            _slot = at;
+        }
+
+        /// <summary>끌기를 시작한 탭으로 준비한다. 탭이 하나뿐이면(바꿀 순서가 없다) null.</summary>
+        public static LiveReorder? Begin(FrameworkElement tab, TerminalSession session, int pressedX)
+        {
+            // 탭 머리 → 탭 줄 패널의 자식(탭 하나의 그릇) → 패널 → 탭 줄.
+            DependencyObject? item = tab;
+            while (item is not null && VisualTreeHelper.GetParent(item) is not ShrinkingTabPanel) item = VisualTreeHelper.GetParent(item);
+            if (item is not FrameworkElement container || VisualTreeHelper.GetParent(container) is not ShrinkingTabPanel panel) return null;
+
+            DependencyObject? up = panel;
+            while (up is not null && !(up is FrameworkElement element && GetRole(element) == TabDragRole.Strip)) up = VisualTreeHelper.GetParent(up);
+            if (up is not FrameworkElement { DataContext: PaneGroup group } strip) return null;
+
+            var items = panel.Children.OfType<FrameworkElement>().ToList();
+            int at = items.IndexOf(container);
+            return at < 0 || items.Count < 2 ? null : new LiveReorder(tab, strip, panel, items, at, session, group, pressedX);
+        }
+
+        /// <summary>마우스가 아직 이 탭 줄에 있는지.</summary>
+        public bool Holds(NativeMethods.NativePoint cursor) => Contains(ScreenRect(_strip), cursor, Band);
+
+        /// <summary>마우스의 가로 자리(화면 픽셀)에 맞춰 탭들을 놓는다.</summary>
+        public void Follow(int cursorX)
+        {
+            if (!_active)
+            {
+                _active = true;
+                SetIsLifted(_tab, true);
+                Panel.SetZIndex(_items[_at], 1);
+            }
+
+            // 끌리는 탭: 마우스가 간 만큼. 첫 탭의 왼쪽 끝과 마지막 탭의 오른쪽 끝 사이에서만.
+            double moved = Math.Clamp((cursorX - _pressedX) / _scale, _left[0] - _left[_at], _left[^1] + _width[^1] - _width[_at] - _left[_at]);
+            Shift(_at, moved, animate: false);
+
+            // 옆 탭: 끌리는 탭의 가운데가 그 탭의 (원래) 가운데를 지났으면 끌리는 탭의 폭만큼 비켜 준다.
+            double center = _left[_at] + _width[_at] / 2 + moved;
+            int slot = _at;
+            for (int i = 0; i < _items.Count; i++)
+            {
+                if (i == _at) continue;
+                double middle = _left[i] + _width[i] / 2, want = 0;
+                if (i < _at && center < middle) { want = _width[_at]; slot--; }
+                else if (i > _at && center > middle) { want = -_width[_at]; slot++; }
+                if (want == _shift[i]) continue;
+                _shift[i] = want;
+                Shift(i, want, animate: true);
+            }
+            _slot = slot;
+        }
+
+        /// <summary>탭 줄을 벗어났거나 그만뒀다: 탭들이 제자리로 미끄러져 돌아간다.</summary>
+        public void LetGo()
+        {
+            if (!_active) return;
+            _active = false;
+            SetIsLifted(_tab, false);
+            Panel.SetZIndex(_items[_at], 0);
+            Array.Clear(_shift);
+            for (int i = 0; i < _items.Count; i++) Shift(i, 0, animate: true);
+        }
+
+        /// <summary>놓았다: 지금 보이는 자리대로 순서를 바꾸고, 끌리던 탭은 놓인 데서 제자리로 미끄러져 들어간다.</summary>
+        public void Drop()
+        {
+            double visual = _left[_at] + Offset(_items[_at]);
+            SetIsLifted(_tab, false);
+            for (int i = 0; i < _items.Count; i++)
+            {
+                Panel.SetZIndex(_items[i], 0);
+                Shift(i, 0, animate: false); // 옆 탭들은 곧 배치가 그 자리에 놓는다(보이는 자리는 그대로다)
+            }
+
+            if (_slot != _at)
+            {
+                _group.Window.Workspace.Move(_session, _group, _slot > _at ? _slot + 1 : _slot);
+                _panel.UpdateLayout();
+            }
+            if (_panel.Children.OfType<FrameworkElement>().FirstOrDefault(item => ReferenceEquals(item.DataContext, _session)) is not { } landed) return;
+            var transform = Transform(landed);
+            transform.X = visual - LayoutInformation.GetLayoutSlot(landed).X;
+            transform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, Slide) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        }
+
+        private static TranslateTransform Transform(FrameworkElement item)
+        {
+            if (item.RenderTransform is TranslateTransform { IsFrozen: false } existing) return existing;
+            TranslateTransform created = new();
+            item.RenderTransform = created;
+            return created;
+        }
+
+        private static double Offset(FrameworkElement item) => item.RenderTransform is TranslateTransform transform ? transform.X : 0;
+
+        private void Shift(int index, double x, bool animate)
+        {
+            var transform = Transform(_items[index]);
+            if (animate)
+            {
+                transform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(x, Slide) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                return;
+            }
+            transform.BeginAnimation(TranslateTransform.XProperty, null);
+            transform.X = x;
+        }
+    }
+
+    /// <summary>
     /// 끄는 동안 띄우는 표시 창: 테두리 없이 투명하고, 늘 위에 있고, 클릭이 통과하며, 포커스를 가져가지 않는다.
     /// 자리와 크기는 화면 픽셀로 직접 준다(모니터마다 배율이 달라도 어긋나지 않게).
     /// </summary>
@@ -346,14 +519,12 @@ public static class TabDrag
             return window;
         }
 
-        /// <summary>놓을 자리 표시(옅은 하늘색 면).</summary>
-        public static OverlayWindow Preview() => new(new Border
-        {
-            Background = new SolidColorBrush(Color.FromArgb(0x40, 0x00, 0x78, 0xD4)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0xD0, 0x60, 0xCD, 0xFF)),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(3),
-        });
+        private static readonly Brush AreaFill = new SolidColorBrush(Color.FromArgb(0x40, 0x00, 0x78, 0xD4));
+        private static readonly Brush AreaEdge = new SolidColorBrush(Color.FromArgb(0xD0, 0x60, 0xCD, 0xFF));
+        private static readonly Brush LineFill = new SolidColorBrush(Color.FromRgb(0x60, 0xCD, 0xFF));
+
+        /// <summary>놓을 자리 표시: 칸을 나누거나 옮길 자리는 옅은 하늘색 면, 탭 사이에 끼울 자리는 가는 하늘색 선.</summary>
+        public static OverlayWindow Preview() => new(new Border());
 
         protected override void OnSourceInitialized(EventArgs e)
         {
@@ -368,8 +539,13 @@ public static class TabDrag
             NativeMethods.SetWindowPos(new WindowInteropHelper(this).Handle, NativeMethods.HwndTopmost, x, y, 0, 0,
                 NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate);
 
-        public void ShowAt(Int32Rect rect)
+        public void ShowAt(Int32Rect rect, bool line)
         {
+            if (Content is Border mark)
+            {
+                (mark.Background, mark.BorderBrush) = (line ? LineFill : AreaFill, AreaEdge);
+                (mark.BorderThickness, mark.CornerRadius) = (new Thickness(line ? 0 : 1), new CornerRadius(line ? 1 : 3));
+            }
             if (!IsVisible) Show();
             NativeMethods.SetWindowPos(new WindowInteropHelper(this).Handle, NativeMethods.HwndTopmost, rect.X, rect.Y, rect.Width, rect.Height,
                 NativeMethods.SwpNoActivate | NativeMethods.SwpShowWindow);

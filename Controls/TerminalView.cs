@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using ClaudeAccountSwitcher.Localization;
 using ClaudeAccountSwitcher.Services;
 using ClaudeAccountSwitcher.Services.Terminal;
 using Microsoft.Terminal.Wpf;
@@ -62,11 +63,19 @@ public sealed class TerminalView : Border
     /// <summary>이만큼(픽셀) 안에서 눌렀다 뗐으면 끌기가 아니라 클릭으로 본다.</summary>
     private const int ClickSlop = 3;
 
+    /// <summary>마우스가 이만큼 멈춰 있으면 그 자리가 누를 수 있는 것(링크·경로)인지 본다.</summary>
+    private static readonly TimeSpan HoverSettle = TimeSpan.FromMilliseconds(120);
+
     private readonly TerminalSession _session;
     private TerminalControl? _terminal;
     private HwndHost? _host;
     private Window? _window;
     private DispatcherTimer? _linkTimer;
+    private DispatcherTimer? _hoverTimer;
+    private nint _hoverHwnd;
+    private Point _hoverPoint, _hoverSeenAt;
+    private int _hoverSerial;
+    private bool _overTarget;
     private Point? _pressedAt;
     private int _clickSerial;
     private bool _connected;
@@ -215,6 +224,7 @@ public sealed class TerminalView : Border
         TerminalAppearance.Changed -= OnAppearanceChanged;
         if (_window is not null) _window.Activated -= OnWindowActivated;
         _linkTimer?.Stop();
+        _hoverTimer?.Stop();
         if (_waitingForHost) LayoutUpdated -= OnLayoutUpdated;
 
         _session.Connection.Suspend(); // 출력은 다른 스레드에서 온다 — 컨트롤을 놓기 전에 멈춘다
@@ -340,8 +350,9 @@ public sealed class TerminalView : Border
     // 마우스: 안쪽 창이 받는 메시지를 먼저 본다. claude 의 전체 화면처럼 프로그램이 마우스를 직접 받는 동안에는 클릭·끌기·휠이
     // 그대로 프로그램으로 간다(컨트롤이 보낸다) — 여기서는 그 위에 몇 가지만 얹는다:
     //  · 누르면 이 탭의 칸이 창의 "쓰는 칸"이 된다.
-    //  · 우클릭은 늘 복사/붙여넣기(프로그램에 보내지 않는다. claude 는 우클릭을 쓰지 않는다).
-    //  · 링크를 그냥 클릭하면 연다. Ctrl+클릭은 마우스를 받는 프로그램이 스스로 여므로(claude 의 규칙) 그때는 앱이 나서지 않는다.
+    //  · 우클릭은 복사/붙여넣기(프로그램에 보내지 않는다. claude 는 우클릭을 쓰지 않는다). 파일·폴더 경로 위에서는 그 경로로 할 일을 고르는 메뉴.
+    //  · 링크나 이 PC 에 있는 파일·폴더의 경로를 그냥 클릭하면 연다. Ctrl+클릭은 마우스를 받는 프로그램이 스스로 여므로(claude 의 규칙)
+    //    그때는 앱이 나서지 않는다. 그런 것 위에 마우스가 멈추면 손 모양으로 바꿔 누를 수 있음을 알린다.
     //  · Ctrl + 휠은 글자 크기.
     private nint OnTerminalMessage(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
@@ -361,9 +372,30 @@ public sealed class TerminalView : Border
 
             case NativeMethods.WmRButtonDown:
                 _session.Touch();
-                if (!CopySelection()) PasteClipboard();
+                if (!CopySelection()) _ = PasteOrShowPathMenuAsync(hwnd, ClientPoint(lParam));
                 handled = true; // 컨트롤의 날것 붙여넣기를 막는다
                 break;
+
+            case NativeMethods.WmMouseMove:
+                var moved = ClientPoint(lParam);
+                if (moved == _hoverPoint) break;
+                (_hoverPoint, _hoverHwnd) = (moved, hwnd);
+                _hoverSerial++;
+                // 다른 줄로 갔으면 손 모양을 바로 푼다(같은 줄에서는 멈춘 뒤 다시 본다).
+                if (_overTarget && Math.Abs(moved.Y - _hoverSeenAt.Y) > 10) _overTarget = false;
+                _hoverTimer ??= new DispatcherTimer(HoverSettle, DispatcherPriority.Background, (_, _) =>
+                {
+                    _hoverTimer!.Stop();
+                    _ = CheckHoverAsync();
+                }, Dispatcher);
+                _hoverTimer.Stop();
+                if (((int)wParam.ToInt64() & NativeMethods.MkLButton) == 0) _hoverTimer.Start(); // 끌어서 고르는 중에는 보지 않는다
+                break;
+
+            case NativeMethods.WmSetCursor when _overTarget && ((int)lParam.ToInt64() & 0xFFFF) == NativeMethods.HtClient:
+                NativeMethods.SetCursor(NativeMethods.LoadCursor(0, NativeMethods.IdcHand));
+                handled = true;
+                return 1;
 
             case NativeMethods.WmKeyDown or NativeMethods.WmSysKeyDown:
                 _session.NoteUserAction(); // 기다리던 물음에 답하는 중이다
@@ -388,7 +420,7 @@ public sealed class TerminalView : Border
                 _pressedAt = null;
                 var released = ClientPoint(lParam);
                 if (Math.Abs(released.X - pressed.X) <= ClickSlop && Math.Abs(released.Y - pressed.Y) <= ClickSlop)
-                    _ = OpenLinkAtAsync(hwnd, released, immediately: Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
+                    _ = OpenTargetAtAsync(hwnd, released, immediately: Keyboard.Modifiers.HasFlag(ModifierKeys.Control));
                 break;
 
             case NativeMethods.WmMouseWheel when ((int)wParam.ToInt64() & NativeMethods.MkControl) != 0:
@@ -406,20 +438,41 @@ public sealed class TerminalView : Border
         return new Point((short)(packed & 0xFFFF), (short)((packed >> 16) & 0xFFFF));
     }
 
-    /// <summary>클릭한 자리의 줄을 읽어(백그라운드) 링크가 있으면 연다.</summary>
-    private async Task OpenLinkAtAsync(nint hwnd, Point client, bool immediately)
+    /// <summary>화면의 한 자리에 있는, 누를 수 있는 것: 링크(웹 주소)이거나 이 PC 에 있는 파일·폴더.</summary>
+    private sealed record Target(string? Url, TerminalPath? Path)
     {
-        if (_host is not { } host) return;
-        int serial = _clickSerial;
+        public void Open()
+        {
+            if (Url is not null) TerminalLinks.Open(Url);
+            else if (Path is not null) TerminalPaths.Open(Path);
+        }
+    }
 
+    /// <summary>
+    /// 그 자리의 줄(과 위·아랫줄)을 읽어 링크나 경로를 찾는다. 화면을 읽는 일과 디스크에 묻는 일은 백그라운드에서 한다
+    /// (자기 창을 UI 스레드에서 자동화로 읽으면 멈출 수 있고, 끊긴 네트워크 경로는 오래 걸릴 수 있다).
+    /// </summary>
+    private async Task<Target?> TargetAtAsync(nint hwnd, Point client)
+    {
+        if (_host is not { } host || _released) return null;
         var dpi = VisualTreeHelper.GetDpi(host);
         Point screen = host.PointToScreen(new Point(client.X / dpi.DpiScaleX, client.Y / dpi.DpiScaleY));
-        if (await Task.Run(() => TerminalScreenReader.LineAt(hwnd, screen)) is not var (line, index)) return;
-        if (serial != _clickSerial || _session.LinkAt(line, index) is not { } url) return;
+        if (await Task.Run(() => TerminalScreenReader.LinesAt(hwnd, screen)) is not var (line, index, previous, next)) return null;
+        if (_session.LinkAt(line, index) is { } url) return new Target(url, null);
+
+        string folder = _session.WorkingDirectory;
+        return await Task.Run(() => TerminalPaths.Find(line, index, previous, next, folder)) is { } path ? new Target(null, path) : null;
+    }
+
+    /// <summary>클릭한 자리에 링크나 경로가 있으면 연다.</summary>
+    private async Task OpenTargetAtAsync(nint hwnd, Point client, bool immediately)
+    {
+        int serial = _clickSerial;
+        if (await TargetAtAsync(hwnd, client) is not { } target || serial != _clickSerial) return;
 
         if (immediately)
         {
-            TerminalLinks.Open(url);
+            target.Open();
             return;
         }
 
@@ -427,9 +480,59 @@ public sealed class TerminalView : Border
         _linkTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(NativeMethods.GetDoubleClickTime()), DispatcherPriority.Normal, (timer, _) =>
         {
             ((DispatcherTimer)timer!).Stop();
-            TerminalLinks.Open(url);
+            target.Open();
         }, Dispatcher);
         _linkTimer.Start();
+    }
+
+    // 마우스가 멈춘 자리가 누를 수 있는 것인지 보고 손 모양을 켜거나 끈다. 멈춰 있는 동안에는 "커서를 정하라"는 소식이 오지 않으므로
+    // 한 번 일으킨다 — 켜졌으면 위에서 손 모양으로, 꺼졌으면 컨트롤이 제 모양으로 정한다.
+    private async Task CheckHoverAsync()
+    {
+        int serial = _hoverSerial;
+        nint hwnd = _hoverHwnd;
+        Point at = _hoverPoint;
+        bool over = await TargetAtAsync(hwnd, at) is not null;
+        if (serial != _hoverSerial || _released) return;
+        if (over) _hoverSeenAt = at;
+        if (over == _overTarget) return;
+        _overTarget = over;
+        NativeMethods.PostMessage(hwnd, NativeMethods.WmSetCursor, hwnd, NativeMethods.HtClient | (NativeMethods.WmMouseMove << 16));
+    }
+
+    // 우클릭: 파일·폴더 경로 위면 그 경로로 할 일을 고르게 하고, 아니면 예전처럼 바로 붙여넣는다.
+    private async Task PasteOrShowPathMenuAsync(nint hwnd, Point client)
+    {
+        if (await TargetAtAsync(hwnd, client) is { Path: { } path }) ShowPathMenu(path);
+        else if (!_released) PasteClipboard();
+    }
+
+    /// <summary>마지막으로 띄운 경로 메뉴(화면 확인에서 찍으려고 남겨 둔다).</summary>
+    internal ContextMenu? PathMenu { get; private set; }
+
+    private void ShowPathMenu(TerminalPath path)
+    {
+        var l = LocalizationManager.Instance;
+        string name = System.IO.Path.GetFileName(path.FullPath.TrimEnd('\\')) is { Length: > 0 } leaf ? leaf : path.FullPath;
+        if (name.Length > 48) name = name[..22] + "…" + name[^22..];
+
+        ContextMenu menu = new() { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+        PathMenu = menu;
+        // 실행 파일·스크립트처럼 바로 열지 않는 종류는 "열기"를 내놓지 않는다 — 탐색기에서 보이기만 한다.
+        if (TerminalPaths.OpensDirectly(path)) menu.Items.Add(Item(l.Tr("TermPathOpen", name), () => TerminalPaths.Open(path), bold: true));
+        menu.Items.Add(Item(l["TermPathReveal"], () => TerminalPaths.Reveal(path), bold: !TerminalPaths.OpensDirectly(path)));
+        menu.Items.Add(Item(l["TermPathCopy"], () => ClipboardHelper.TrySetText(path.FullPath)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item(l["TermPaste"], () => PasteClipboard()));
+        menu.Closed += (_, _) => FocusIfActive();
+        menu.IsOpen = true;
+
+        static MenuItem Item(string header, Action run, bool bold = false)
+        {
+            MenuItem item = new() { Header = header.Replace("_", "__"), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal };
+            item.Click += (_, _) => run();
+            return item;
+        }
     }
 
     private static HwndHost? FindHwndHost(DependencyObject root)
