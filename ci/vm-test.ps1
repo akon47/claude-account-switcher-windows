@@ -187,6 +187,11 @@ Step 'uninstall' {
   'clean'
 }
 
+# 앱이 죽었으면(종료 코드 -1073741819 등) Windows 가 남긴 기록에서 어디서 죽었는지(예외 · 스택 · 모듈)를 결과에 담는다.
+$crashes = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = '.NET Runtime', 'Application Error'; StartTime = [datetime]$results.started } -ErrorAction SilentlyContinue |
+  Where-Object Message -like '*Claude-Account-Switcher*' | Sort-Object TimeCreated
+if ($crashes) { $crashes | ForEach-Object { "== $($_.TimeCreated.ToString('o')) $($_.ProviderName) $($_.Id)`r`n$($_.Message)`r`n" } | Set-Content -Encoding UTF8 "$Out\crashes.log" }
+
 $results.finished = (Get-Date).ToString('o')
 $results.ok = -not $failed
 $results | ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 "$Out\result.json"
