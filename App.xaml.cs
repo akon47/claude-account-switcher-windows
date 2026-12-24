@@ -1500,6 +1500,9 @@ public partial class App : Application
         {
             nint terminal = host.Handle;
             if (await Task.Run(() => TerminalScreenReader.VisibleText(terminal)) is { } text) await File.WriteAllTextAsync(output + ".screen.txt", text);
+            // 커서 자리(조합 중인 글자를 그릴 곳)를 읽는 길도 확인한다 — 화면 픽셀: 왼쪽,위,너비,높이.
+            if (await Task.Run(() => TerminalScreenReader.CursorRect(terminal)) is { } cursor)
+                await File.AppendAllTextAsync(output + ".state.txt", FormattableString.Invariant($"cursor={cursor.X},{cursor.Y},{cursor.Width},{cursor.Height}") + Environment.NewLine);
         }
 
         nint hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
@@ -1542,13 +1545,7 @@ public partial class App : Application
         foreach (string text in clickPath.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
             // 화면에서 그 글자의 자리(화면 픽셀)를 찾는다 — 화면을 읽는 일은 백그라운드에서.
-            Rect? found = await Task.Run(() =>
-            {
-                var element = System.Windows.Automation.AutomationElement.FromHandle(hwnd);
-                if (!element.TryGetCurrentPattern(System.Windows.Automation.TextPattern.Pattern, out object pattern)) return (Rect?)null;
-                var range = ((System.Windows.Automation.TextPattern)pattern).DocumentRange.FindText(text, backward: true, ignoreCase: false);
-                return range?.GetBoundingRectangles() is [var rect, ..] ? rect : null;
-            });
+            Rect? found = await Task.Run(() => TerminalScreenReader.Find(hwnd, text));
             if (found is not { } at) { log.Add($"{text}: not on screen"); continue; }
 
             Controls.NativeMethods.NativePoint point = new() { X = (int)(at.X + Math.Min(at.Width, 12) / 2), Y = (int)(at.Y + at.Height / 2) };

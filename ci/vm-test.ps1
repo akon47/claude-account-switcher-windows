@@ -159,7 +159,14 @@ Step 'screens' {
     $p = Wait-Exit $instExe @('--screenshot', "`"$png`"", '--page', 'terminal', '--lang', $l, '--demo', '--tabs', '3', '--run', '"echo cas-terminal-ok"', '--wait', '3000') 60
     $text = if (Test-Path "$png.screen.txt") { Get-Content "$png.screen.txt" -Raw } else { '' }
     if ($p.ExitCode -ne 0 -or -not (Test-Path $png) -or $text -notmatch 'cas-terminal-ok') { $bad += "$l/terminal exit=$($p.ExitCode)" }
+    # 커서 자리(한글 조합 글자를 그릴 곳)도 읽혀야 한다 — Windows 11 21H2 에서는 0.23.1 까지 읽지 못했다.
+    if ((Get-Content "$png.state.txt" -Raw -ErrorAction SilentlyContinue) -notmatch 'cursor=\d') { $bad += "$l/terminal cursor not read" }
   }
+  # 화면의 경로에 마우스를 올리고 누르기: 앱이 터미널의 글자를 읽어 폴더를 찾아야 한다(실제로 열지는 않고 .paths.txt 에 적는다).
+  $png = Join-Path "$Out\screens" 'ko-KR-terminal-path.png'
+  $p = Wait-Exit $instExe @('--screenshot', "`"$png`"", '--page', 'terminal', '--lang', 'ko-KR', '--demo', '--run', '"echo C:\Windows\System32"', '--clickpath', '"C:\Windows\System32"', '--wait', '3000') 60
+  $paths = if (Test-Path "$png.paths.txt") { Get-Content "$png.paths.txt" -Raw } else { '' }
+  if ($p.ExitCode -ne 0 -or $paths -notmatch 'hand cursor=True' -or $paths -notmatch 'open C:\\Windows\\System32') { $bad += "terminal path exit=$($p.ExitCode) [$(($paths -replace '\s+', ' ').Trim())]" }
   # 떼어 낸 창을 X 로 닫기: 탭이 대화 창으로 돌아오고 창이 닫혀야 한다(0.21.0 까지는 여기서 예외가 났다 — 창의 닫기 처리는
   # 앱에 있어 단위 시험으로는 못 잡는다).
   $png = Join-Path "$Out\screens" 'ko-KR-terminal-detach-close.png'
@@ -169,7 +176,7 @@ Step 'screens' {
   # 터미널 호스트(앱이 꺼져도 탭의 대화를 살려 두는 exe)가 설치 폴더에 들어 있어야 한다 — 없으면 탭이 앱과 함께 꺼진다.
   if (-not (Test-Path "$instDir\terminal-host\Claude-Account-Switcher.TerminalHost.exe")) { $bad += 'terminal host exe missing' }
   if ($bad) { throw "screens failed: $($bad -join ', ')" }
-  "$($jobs.Count + 3) screens"
+  "$($jobs.Count + 4) screens"
 }
 
 Step 'uninstall' {
