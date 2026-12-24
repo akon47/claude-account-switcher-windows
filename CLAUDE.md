@@ -114,7 +114,7 @@
   (확인 단계가 사전 릴리스를 건너뛴다). 시험: `StagedUpdateTests` 5개(정상 · 받아 둔 뒤 바뀐 파일 · 다른 키 · 이미 그 버전 · 버전 불일치) +
   `StartupUpdateTests`. **끝까지는 안 해 봤다**: 진짜 릴리스 피드로 받아 두고 다음 시작에 적용되는 것(서명된 두 버전이 있어야 한다 — 위 "끝까지
   가는 시험"의 Sandbox 방식에 `--apply-update` 대신 평소 시작을 쓰면 된다. 지금은 `--sandbox` 에서 자동 확인이 돌지 않는다).
-- **버전**: csproj `<Version>`(현재 0.23.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.23.2). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -357,7 +357,7 @@ Services/Terminal/         앱 안 탭. PseudoConsole(ConPTY + 프로세스) · 
                           TerminalProcess(ITerminalProcess: 호스트에 맡긴 HostedTerminal / 앱이 직접 쥔 LocalTerminal) ·
                           HostProtocol(앱↔호스트 틀·주문서 — 호스트 프로젝트와 함께 컴파일) · TerminalRecord(도는 탭의 기록 + 호스트 exe 찾기·복사) ·
                           TerminalOutputScanner(출력에서 창 제목·상태 글리프·묶음 붙여넣기·마우스 추적·OSC 8 링크·OSC 7501 만 골라내는 상태 기계) ·
-                          ProgramStatus(OSC 7501 보고) · TerminalStatus(claude 상태 JSON) · TerminalScreenReader(UI 자동화로 화면 글자 읽기) ·
+                          ProgramStatus(OSC 7501 보고) · TerminalStatus(claude 상태 JSON) · TerminalScreenReader · UiAutomation(COM UI 자동화로 화면 글자 읽기) ·
                           TerminalLinks(주소 찾기·열기) · TerminalAppearance(글자 크기)
 TerminalHost/              별도 프로젝트(NativeAOT exe): 탭 하나의 가상 콘솔을 쥐고 앱 밖에서 돈다. Program(파이프 서버·수명) · OutputHistory(지난 출력 +
                           터미널 모드 추적 → 다시 붙을 때 되살리기). PseudoConsole·NativeMethods·HostProtocol 을 앱과 함께 컴파일. 루트 csproj 는 이 폴더를 뺀다
@@ -673,6 +673,8 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   가운데로 몰림)과 사용량 추이 창의 Esc, 그리고 같은 종류를 훑다가 찾은 것: **행 메뉴 "최근 대화 이어하기"와 탭 메뉴 "다른 계정으로 이어하기"의 하위
   메뉴가 열리지 않던 버그**(아래 함정) · 밝은 테마의 업데이트 창에서 ✓ ! 가 검게 나오던 것 · 상태 막대의 글자 ▾. 작은 기호는
   `PlusGlyphStyle`/`ChevronGlyphStyle`(Button.xaml) 한 벌을 쓴다. 설정의 "이름 + 고르는 칸" 줄은 `SharedSizeGroup="SettingLabel"` 로 맞춘다.
+- **0.23.2**(2026-12-25): **Windows 11 21H2 에서 앱 안 탭의 커서 자리(한글 조합 글자를 그릴 곳)를 읽지 못하던 것**(매일 점검의 전체 시험이 찾음, #2).
+  터미널 글자 읽기를 COM UI 자동화로 바꿨다(아래 함정). 전체 시험은 커서 자리와 경로 올리기·누르기도 보고, 앱이 꺼지면 스택을 `crashes.log` 로 남긴다.
 
 ## 남은 일 / 다음 후보
 
@@ -845,6 +847,10 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
     내려간다. 시험 스크립트는 `env -u` 로 `CLAUDE*`·`ANTHROPIC*` 를 지우고 띄운다. 진짜 계정의 자격증명을 시험 폴더로 **복사하지 말 것**
     (같은 리프레시 토큰을 두 곳에서 갱신하면 한쪽이 무효가 된다) — 가짜 API 키 계정(주소 `http://127.0.0.1:9`, 온보딩 완료, 키 승인)으로
     claude 본 화면까지 띄울 수 있다(메시지를 보내지 않으면 네트워크가 필요 없다).
+- **터미널 글자는 COM UI 자동화로 읽는다**(`Services/Terminal/UiAutomation.cs`, 0.23.2): .NET 의 `System.Windows.Automation` 은 Windows 11 21H2(22000)에서
+  범위를 배열로 주는 함수(`GetSelection` · `GetVisibleRanges`)가 망가진 범위를 준다 — 복사하면 `ElementNotAvailableException`, `GetText` 면 잡을 수 없는
+  메모리 접근 오류로 앱이 꺼진다. 인터페이스 함수는 UIAutomationClient.h 의 순서 그대로여야 한다. 21H2 와 새 Windows(windows-2025 러너)에서 확인했다.
+  참고: win-ci 에서는 `--page terminal` 의 PNG 가 하얗게 나온다(ssh 로 띄워서인 듯 — 새 Windows 러너에서는 그려졌다) — 거기서는 `.screen.txt` · `.state.txt` 로 본다.
 - **비어 있는 MenuItem 은 하위 메뉴가 아니다**(0.23.1): 목록을 `SubmenuOpened` 에서 채우면 처음에 비어 있어 Role 이 SubmenuItem 이 되고, 화살표도
   없고 열리지도 않아 영영 채워지지 않는다. 하위 메뉴의 목록은 **메뉴 자체가 열릴 때**(`MenuBehaviors.OpenedCommand`) 채우고, 열려 있는 동안 바꿀 때는
   비웠다 채우지 말고 자리마다 바꾼다. **선으로 그린 기호의 상자는 선 두께만큼 여유를 둔다** — 꼭 맞으면 뾰족한 끝이 잘린다.
