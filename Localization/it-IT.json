@@ -516,7 +516,7 @@
   "TermWorktree": "Nuova scheda in un worktree",
   "TermWorktreeTip": "Si apre in una cartella di lavoro separata dello stesso repository, così le due chat non si sovrascrivono i file.",
   "TermWorktreeName": "{0} · worktree",
-  "TermRunCommands": "Esegui comando ({0}) ▾",
+  "TermRunCommands": "Esegui comando ({0})",
   "TermRunCommandsTip": "Esegui i comandi scritti da Claude nella risposta senza copiarli",
   "TermRunLines": "{0} righe",
   "TermRunTitle": "Eseguire questo comando?",

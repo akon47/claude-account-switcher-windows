@@ -516,7 +516,7 @@
   "TermWorktree": "Nouvel onglet dans un worktree",
   "TermWorktreeTip": "S'ouvre dans un dossier de travail séparé du même dépôt : les deux discussions n'écrasent pas leurs fichiers.",
   "TermWorktreeName": "{0} · worktree",
-  "TermRunCommands": "Exécuter la commande ({0}) ▾",
+  "TermRunCommands": "Exécuter la commande ({0})",
   "TermRunCommandsTip": "Exécuter sans les copier les commandes écrites par Claude dans sa réponse",
   "TermRunLines": "{0} lignes",
   "TermRunTitle": "Exécuter cette commande ?",

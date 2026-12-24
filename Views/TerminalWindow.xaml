@@ -31,7 +31,8 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
             <Setter Property="FontSize" Value="11" />
-            <Setter Property="Padding" Value="8 0" />
+            <!-- 아래 1: 막대를 채운 버튼 안의 글자가 옆 글자(버튼이 아닌 것)와 같은 줄에 온다(픽셀로 잼) -->
+            <Setter Property="Padding" Value="8 0 8 1" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -303,7 +304,6 @@
                             Header="{loc:Loc TermContinue}"
                             ItemsSource="{Binding PlacementTarget.Tag.ContinueMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                             ItemContainerStyle="{StaticResource MenuEntryStyle}"
-                            b:MenuBehaviors.SubmenuOpenedCommand="{Binding PlacementTarget.Tag.LoadContinueMenuCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                             />
                         <MenuItem
                             Header="{loc:Loc CtxRename}"
@@ -492,14 +492,7 @@
                                 ContextMenu="{StaticResource NewTabMenu}"
                                 b:MenuBehaviors.IsDropDown="True"
                                 >
-                                <Path
-                                    Width="11"
-                                    Height="11"
-                                    Data="M5,0 H6 V5 H11 V6 H6 V11 H5 V6 H0 V5 H5 Z"
-                                    Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                    SnapsToDevicePixels="True"
-                                    UseLayoutRounding="True"
-                                    />
+                                <Path Style="{DynamicResource PlusGlyphStyle}" />
                             </Button>
                             <!-- 탭 목록: 탭이 가장 작은 폭으로도 다 안 들어갈 때만 나온다(넘친 탭을 고르는 곳) -->
                             <Button
@@ -512,13 +505,7 @@
                                 ctrl:TabStripPanel.OverflowOnly="True"
                                 b:MenuBehaviors.IsDropDown="True"
                                 >
-                                <Path
-                                    Width="9"
-                                    Height="5"
-                                    Data="M0,0 L4.5,4.5 L9,0"
-                                    Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                    StrokeThickness="1.2"
-                                    />
+                                <Path Style="{DynamicResource ChevronGlyphStyle}" />
                             </Button>
                             <!-- 이 칸만 크게 보는 중: 다른 칸이 가려져 있음을 알리고 되돌리는 곳 -->
                             <Button
@@ -629,11 +616,10 @@
             Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibility}}"
             >
             <DockPanel LastChildFill="True">
-                <!-- 오른쪽 -->
+                <!-- 오른쪽. 세로로는 막대를 채운다(가운데로 모으면 버튼에 올렸을 때의 네모가 막대보다 낮아진다) -->
                 <StackPanel
                     DockPanel.Dock="Right"
                     Orientation="Horizontal"
-                    VerticalAlignment="Center"
                     >
                     <TextBlock
                         Text="{Binding ModelText}"
@@ -647,7 +633,6 @@
                     <!-- 한도를 다 썼으면: 이 대화를 다른 계정으로 넘겨 이어한다 -->
                     <!-- Claude 가 답에 적어 준 명령: 복사해 붙이지 않고 여기서 골라 돌린다 -->
                     <Button
-                        Content="{Binding CommandsText}"
                         ToolTip="{loc:Loc TermRunCommandsTip}"
                         Foreground="{DynamicResource AzureMistBrush}"
                         FontWeight="SemiBold"
@@ -663,17 +648,25 @@
                                 </Style.Triggers>
                             </Style>
                         </Button.Style>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding CommandsText}" VerticalAlignment="Center" />
+                            <Path Style="{DynamicResource ChevronGlyphStyle}" Margin="6 0 0 0" />
+                        </StackPanel>
                     </Button>
                     <Button
                         Margin="8 0 0 0"
-                        Content="{loc:Loc TermContinue}"
                         Foreground="{DynamicResource AzureMistBrush}"
                         FontWeight="SemiBold"
                         Style="{StaticResource FooterButtonStyle}"
                         ContextMenu="{StaticResource ContinueMenu}"
                         Visibility="{Binding IsLimitReached, Converter={StaticResource BoolToVisibility}}"
                         b:MenuBehaviors.IsDropDown="True"
-                        />
+                        >
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{loc:Loc TermContinue}" VerticalAlignment="Center" />
+                            <Path Style="{DynamicResource ChevronGlyphStyle}" Margin="6 0 0 0" />
+                        </StackPanel>
+                    </Button>
                     <TextBlock
                         Text="{Binding UsageNote}"
                         Margin="16 0 0 0"

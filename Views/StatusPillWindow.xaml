@@ -107,6 +107,7 @@
         </Style>
     </ctrl:FloatingWindow.Resources>
 
+    <!-- 가장 넓은 폭은 여기 한곳에서 정한다: 아래 줄에만 걸면 목록이 더 넓을 때 그 줄이 가운데로 몰려 양옆이 빈다 -->
     <Border x:Name="Root" MinWidth="150">
         <Border.Style>
             <Style TargetType="{x:Type Border}">
@@ -114,7 +115,11 @@
                 <Setter Property="Background" Value="{DynamicResource ControlBackgroundBrush}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource CharcoalAshBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="MaxWidth" Value="380" />
                 <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                        <Setter Property="MaxWidth" Value="460" />
+                    </DataTrigger>
                     <!-- 유리 위: 글자가 어떤 배경에서도 읽히도록 어두운 빛을 한 겹 얹는다(선과 그림자는 시스템이 그린다) -->
                     <DataTrigger Binding="{Binding HasGlass, ElementName=Window}" Value="True">
                         <Setter Property="Background" Value="{DynamicResource GlassTintBrush}" />
@@ -195,7 +200,7 @@
             </Border>
 
             <!-- 늘 보이는 줄: 탭마다 점 하나 + 지금 가장 알아야 할 한마디. 누르면 대화 창이 열린다 -->
-            <Grid Height="40" MaxWidth="380">
+            <Grid Height="40">
                 <Button Padding="14 0 15 1" Style="{StaticResource GlassButton}" Tag="0" Command="{Binding OpenCommand}" AutomationProperties.Name="{loc:Loc PillOpen}">
                     <DockPanel>
                         <ItemsControl DockPanel.Dock="Left" Margin="0 1 0 0" VerticalAlignment="Center" Focusable="False" ItemsSource="{Binding Dots}">

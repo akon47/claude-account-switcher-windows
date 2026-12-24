@@ -516,7 +516,7 @@
   "TermWorktree": "New tab in a worktree",
   "TermWorktreeTip": "Opens in a separate working folder of the same repository, so the two chats don't overwrite each other's files.",
   "TermWorktreeName": "{0} · worktree",
-  "TermRunCommands": "Run command ({0}) ▾",
+  "TermRunCommands": "Run command ({0})",
   "TermRunCommandsTip": "Run the commands Claude wrote in its answer without copying them",
   "TermRunLines": "{0} lines",
   "TermRunTitle": "Run this command?",

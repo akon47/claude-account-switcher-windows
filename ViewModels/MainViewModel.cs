@@ -876,11 +876,18 @@ public sealed partial class MainViewModel : ObservableObject
         try { list = await Task.Run(() => _sessions.ListRecentForProfile(p, isActive, RecentSessionsInMenu)); }
         catch { /* 목록을 못 읽어도 메뉴 자체는 뜬다 */ }
 
-        item.RecentSessions.Clear();
-        if (list.Count == 0) item.RecentSessions.Add(SessionMenuEntry.Placeholder(SessionMenuEntryKind.Empty));
-        foreach (var e in list)
-            item.RecentSessions.Add(SessionMenuEntry.For(e, new RelayCommand(() => _ = ResumeAsync(e, p))));
-        item.RecentSessions.Add(SessionMenuEntry.Browse(SessionsCommand));
+        List<SessionMenuEntry> entries = [.. list.Select(e => SessionMenuEntry.For(e, new RelayCommand(() => _ = ResumeAsync(e, p))))];
+        if (entries.Count == 0) entries.Add(SessionMenuEntry.Placeholder(SessionMenuEntryKind.Empty));
+        entries.Add(SessionMenuEntry.Browse(SessionsCommand));
+
+        // 비웠다 채우지 않고 자리마다 바꾼다: 잠깐이라도 비면 행 메뉴의 하위 메뉴가 닫힌다.
+        var shown = item.RecentSessions;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (i < shown.Count) shown[i] = entries[i];
+            else shown.Add(entries[i]);
+        }
+        while (shown.Count > entries.Count) shown.RemoveAt(shown.Count - 1);
     }
 
     /// <summary>세션을 지정 계정으로 이어한다(행 메뉴·트레이 메뉴 공용). 실행됐으면 토스트.</summary>

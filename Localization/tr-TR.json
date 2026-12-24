@@ -516,7 +516,7 @@
   "TermWorktree": "Worktree'de yeni sekme",
   "TermWorktreeTip": "Aynı deponun ayrı bir çalışma klasöründe açılır; iki sohbet birbirinin dosyalarının üzerine yazmaz.",
   "TermWorktreeName": "{0} · worktree",
-  "TermRunCommands": "Komutu çalıştır ({0}) ▾",
+  "TermRunCommands": "Komutu çalıştır ({0})",
   "TermRunCommandsTip": "Claude'un yanıtında yazdığı komutları kopyalamadan çalıştırın",
   "TermRunLines": "{0} satır",
   "TermRunTitle": "Bu komut çalıştırılsın mı?",

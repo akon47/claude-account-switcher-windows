@@ -516,7 +516,7 @@
   "TermWorktree": "在 worktree 中新建标签页",
   "TermWorktreeTip": "在同一仓库的独立工作文件夹中打开，两个对话不会互相覆盖文件。",
   "TermWorktreeName": "{0} · worktree",
-  "TermRunCommands": "运行命令 ({0}) ▾",
+  "TermRunCommands": "运行命令 ({0})",
   "TermRunCommandsTip": "直接运行 Claude 在回答中写的命令，无需复制",
   "TermRunLines": "{0} 行",
   "TermRunTitle": "要运行此命令吗？",

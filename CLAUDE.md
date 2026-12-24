@@ -114,7 +114,7 @@
   (확인 단계가 사전 릴리스를 건너뛴다). 시험: `StagedUpdateTests` 5개(정상 · 받아 둔 뒤 바뀐 파일 · 다른 키 · 이미 그 버전 · 버전 불일치) +
   `StartupUpdateTests`. **끝까지는 안 해 봤다**: 진짜 릴리스 피드로 받아 두고 다음 시작에 적용되는 것(서명된 두 버전이 있어야 한다 — 위 "끝까지
   가는 시험"의 Sandbox 방식에 `--apply-update` 대신 평소 시작을 쓰면 된다. 지금은 `--sandbox` 에서 자동 확인이 돌지 않는다).
-- **버전**: csproj `<Version>`(현재 0.23.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.23.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -448,7 +448,7 @@ ViewModels/ProfileItemVM   행 표시. PlanKind/PlanLabel(뱃지), StatusKind(�
 Theme/                     Colors/Brushes(실제 쓰는 토큰만; Gold=Ultra, Violet=Max) + Effects(그림자·모션 토큰·전역 포커스 링)
                           + Theme.xaml(엔트리) + Controls/*.xaml(컨트롤 스타일 10종: ProgressBar·InfoBar 포함, CheckRadio 에 키 스타일 ToggleSwitchStyle).
                           컨버터 라이브러리는 없다(필요하면 뷰에서 DataTrigger 또는 내장 BooleanToVisibilityConverter).
-Behaviors/                 첨부 동작: DoubleClick / FocusOnLoad / Hover(IsHovered 를 VM 으로) / ListView(DragReorder·SelectedItems·RenameOnF2) / Menu(Opened·SubmenuOpened·
+Behaviors/                 첨부 동작: DoubleClick / FocusOnLoad / Hover(IsHovered 를 VM 으로) / ListView(DragReorder·SelectedItems·RenameOnF2) / Menu(Opened·
                           IsDropDown) / Window(DialogResult·Activated·Closing·Placement)
 Installer/                 Setup.nsi(UTF-8 BOM!) + build-installer.ps1(-Version 주입 지원)
                           + build-package.ps1(셸 확장 AOT publish → makeappx → signtool; 서명 키 없으면 건너뜀)
@@ -669,6 +669,10 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   (미리 받아 두고 다음에 켜질 때 적용 — 새로 설치하면 켜짐, 쓰던 사용자는 꺼짐) ⑥ **밝은 테마 + 시스템 설정 따라가기**(기본) ⑦ **창 유리 배경**(기본 꺼짐).
   ①~④는 위 "앱 안 탭", ⑤는 "자동 업데이트", ⑥⑦은 "테마"에 적었다. 14개 언어 문구 포함, 시험 142개.
   **기본값이 바뀌어 보이는 것**: 쓰던 사용자도 작은 창이 뜨고 · 탭이 다시 열리고 · Windows 가 밝은 모드면 앱도 밝게 뜬다.
+- **0.23.1**(2026-12-24): 사용자가 짚은 모양 넷(계정 추가의 + 굵기 · 펼침 화살표 끝 뭉개짐 · 설정의 고르는 칸 시작선 · 작은 창을 펼쳤을 때 아래 줄이
+  가운데로 몰림)과 사용량 추이 창의 Esc, 그리고 같은 종류를 훑다가 찾은 것: **행 메뉴 "최근 대화 이어하기"와 탭 메뉴 "다른 계정으로 이어하기"의 하위
+  메뉴가 열리지 않던 버그**(아래 함정) · 밝은 테마의 업데이트 창에서 ✓ ! 가 검게 나오던 것 · 상태 막대의 글자 ▾. 작은 기호는
+  `PlusGlyphStyle`/`ChevronGlyphStyle`(Button.xaml) 한 벌을 쓴다. 설정의 "이름 + 고르는 칸" 줄은 `SharedSizeGroup="SettingLabel"` 로 맞춘다.
 
 ## 남은 일 / 다음 후보
 
@@ -841,6 +845,9 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
     내려간다. 시험 스크립트는 `env -u` 로 `CLAUDE*`·`ANTHROPIC*` 를 지우고 띄운다. 진짜 계정의 자격증명을 시험 폴더로 **복사하지 말 것**
     (같은 리프레시 토큰을 두 곳에서 갱신하면 한쪽이 무효가 된다) — 가짜 API 키 계정(주소 `http://127.0.0.1:9`, 온보딩 완료, 키 승인)으로
     claude 본 화면까지 띄울 수 있다(메시지를 보내지 않으면 네트워크가 필요 없다).
+- **비어 있는 MenuItem 은 하위 메뉴가 아니다**(0.23.1): 목록을 `SubmenuOpened` 에서 채우면 처음에 비어 있어 Role 이 SubmenuItem 이 되고, 화살표도
+  없고 열리지도 않아 영영 채워지지 않는다. 하위 메뉴의 목록은 **메뉴 자체가 열릴 때**(`MenuBehaviors.OpenedCommand`) 채우고, 열려 있는 동안 바꿀 때는
+  비웠다 채우지 말고 자리마다 바꾼다. **선으로 그린 기호의 상자는 선 두께만큼 여유를 둔다** — 꼭 맞으면 뾰족한 끝이 잘린다.
 - **0.22.0 함정**: ① .NET 의 재귀 삭제는 정션을 만나면 원본은 건드리지 않지만 **예외를 내고 폴더를 남긴다** → 계정 폴더는 `Junction.DeleteTree` 로
   지운다. ② 셸에 Esc 를 날것(0x1B)으로 보내면 뒤 글자와 묶여 Alt+글자가 된다(`.` 이면 "지난 명령의 마지막 값") → win32 방식 키로 보낸다
   (`Launcher.ClearTypedKeys`). ③ claude 는 **세션 임시 폴더(scratchpad) 안의 CLAUDE.md 를 일부러 읽지 않는다** — 불러오기 시험은 다른 곳에서(`--debug-file`
@@ -860,7 +867,9 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   같은 두 속성을 켠 콘솔 하니스로 추가·전환·수정·삭제·되돌리기가 파일에 맞게 반영되는지도 확인했다.
   **README 스크린샷은 `--demo`** 로 찍는다(`Services/DemoData.cs`: 임시 폴더에 예시 계정 다섯 개 — 구독 셋 + API 키 둘 — 와 꾸민 사용량.
   실제 계정·이메일이 들어가지 않고 서버에 묻지 않는다). `--page main|tray|settings|apikey --demo --lang en-US` 결과를
-  `docs/images/` 의 main-window·tray-menu·settings·api-key-account.png 로 쓴다. explorer-context-menu.png 만 탐색기 실제 화면이라 손으로 찍는다.
+  `docs/images/` 의 main-window(+-light)·tray-menu·settings·api-key-account·usage-history(`--page usage`)·mini-window(`--page pill --expand`,
+  작업 표시줄이 안 나오게 자른다).png 로 쓴다. chat-window.png 는 예시 계정의 탭 셋(`--tabs 3 --split grid`)에서 진짜 claude 를 로컬 가짜 응답
+  서버에 붙여 찍는다 — 폴더에 사용자 이름이 보이지 않게 `subst` 드라이브를 작업 폴더로 쓴다. explorer-context-menu.png 만 탐색기 실제 화면이라 손으로 찍는다.
 - **끝까지 가는 시험은 `--sandbox <폴더>`**: 사용자 홈과 앱 데이터를 그 폴더(`home\`·`data\`)로 돌리고 평소처럼 트레이에 뜬다.
   레지스트리(자동 실행·탐색기 메뉴)·업데이트 확인·세션 유지는 하지 않고, 쓰고 있는 앱과 단일 인스턴스·탐색기 넘겨받기 통로도 따로 쓴다.
   `--sandbox S --launch <id> --dir <폴더>` 로 탭을 열 수 있다(탐색기 메뉴와 같은 길). 호스트·다시 붙기·배치 복원을 이렇게 확인했다:

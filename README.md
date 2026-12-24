@@ -11,7 +11,7 @@ click, or run several accounts side by side in parallel.
 [![Release](https://img.shields.io/github/v/release/akon47/claude-account-switcher-windows?logo=github)](https://github.com/akon47/claude-account-switcher-windows/releases/latest)
 [![winget](https://img.shields.io/winget/v/akon47.ClaudeAccountSwitcher?label=winget)](https://github.com/microsoft/winget-pkgs/tree/master/manifests/a/akon47/ClaudeAccountSwitcher)
 [![Downloads](https://img.shields.io/github/downloads/akon47/claude-account-switcher-windows/total?color=brightgreen)](https://github.com/akon47/claude-account-switcher-windows/releases)
-![.NET](https://img.shields.io/badge/.NET%209-WPF-512BD4)
+![.NET](https://img.shields.io/badge/.NET%2010-WPF-512BD4)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 <p align="center">
@@ -45,9 +45,11 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
 
 ## Features
 
-- System-tray resident, dark themed UI, custom window chrome (Windows 11 snap layouts and rounded
+- System-tray resident, light and dark themes, custom window chrome (Windows 11 snap layouts and rounded
   corners), per-monitor DPI, single instance (relaunching brings the existing window forward),
   remembered window placement.
+- **Light, dark or follow Windows** — the theme follows your Windows setting by default, or pick one in
+  **Settings → General**. On Windows 11 (22H2 or later) you can also give windows a subtle or glass background.
 - Import the account signed in on this PC, add a new account (isolated login), switch, rename (F2), delete.
   Fewer interruptions: accounts are named from their sign-in automatically, and switching or deleting happens right
   away with an **Undo** button in the toast (a deleted account's folder is kept for 30 days). If this PC's sign-in
@@ -69,6 +71,12 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
     right there.
   - **Chats outlive the app**: close the window, exit the app or update it — Claude keeps working in its tabs. Start
     the app again and the tabs and their layout come back. To end a chat, close its tab.
+  - **Tabs return after a restart**: if the PC was shut down or restarted, the tabs you had open are opened again in the
+    same place with their conversations resumed (can be turned off).
+  - **Mini window**: close the chat window and a small window stays in a corner of the screen, showing which chats are
+    working, done or waiting for you. Hover to see every tab, click to open it, drag to move it (can be turned off).
+  - **Click a path to open it**: file and folder paths in Claude's answers are clickable. Documents, pictures and source
+    files open in their default app; programs and scripts are only shown in Explorer, never run.
   - **Notifications**: you're told whether a tab you aren't looking at has finished or is waiting for a permission
     answer or a question (a dot on the tab, a "Waiting for you" entry in the tray menu, a flashing taskbar button),
     and when an account reaches its limit. Optionally the PC stays awake while Claude works.
@@ -83,14 +91,14 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
     corner shows exactly what would run, with Allow and Deny.
   - **New tab in a worktree**: opens a separate working folder of the same repository so two chats don't overwrite each
     other's files.
+  - Links open with a click, multi-line pastes go in as one block, and Ctrl+C on a selection copies instead of
+    interrupting. Ctrl + wheel changes the text size. Run as administrator still opens a separate window.
 - **Same setup in every account** — use the CLAUDE.md, skills, agents, commands, rules and MCP servers in `~/.claude` from
   all accounts. Anything an account has of its own is left alone, and turning it off removes only what was added.
 - **Account per folder** — assign an account to a folder and you're asked before opening it with another one. **Pick the
   account for me** uses that account, or the one with the most limit left.
 - **Limit alerts and history** — when a limit drops below 10% you're told when it refills and which account has room, and
   **Usage history** shows the last 7 or 30 days.
-  - Links open with a click, multi-line pastes go in as one block, and Ctrl+C on a selection copies instead of
-    interrupting. Ctrl + wheel changes the text size. Run as administrator still opens a separate window.
 - **Up to date at launch** — right before opening a new window or resuming a session, the app checks your update
   channel and, if a newer Claude Code is out, runs `claude update` first. The session opens on the latest version
   instead of showing *"update installed — restart to apply"* a moment later. On by default; toggle it (or check
@@ -157,12 +165,30 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
   Updates are **signature-checked**: each release carries a signed manifest, and the app runs an installer only after
   verifying that signature with the public key built into it and matching the file's size and SHA-256. An unsigned or
   altered download is deleted, never run.
+  With **Update automatically** on (the default for new installs), new versions are downloaded in the background and
+  installed the next time the app starts.
 - **14 UI languages**, auto-detected from your Windows display language (English, 한국어, 日本語,
   简体中文, 繁體中文, Español, Français, Deutsch, Português, Русский, Italiano, Türkçe, Tiếng Việt,
   Bahasa Indonesia). Each is a self-describing `Localization/<culture>.json` discovered at runtime —
   adding a language is just dropping in a new JSON file.
 
 ## Screenshots
+
+<p align="center">
+  <img src="docs/images/chat-window.png" alt="Chat window split into three panes, each tab using a different account" width="860">
+</p>
+
+<p align="center">
+  <img src="docs/images/mini-window.png" alt="Mini window listing the state of every chat" width="420">
+  &nbsp;&nbsp;
+  <img src="docs/images/usage-history.png" alt="Usage history — 5-hour and weekly limits over 7 days" width="420">
+</p>
+
+<p align="center">
+  <img src="docs/images/main-window-light.png" alt="Account manager in the light theme" width="860">
+</p>
+
+<p align="center"><sub>Chat window (one account per tab, limits in the status bar) · Mini window · Usage history · Light theme</sub></p>
 
 Right-click any folder in Explorer → **Run with Claude** → pick an account. It opens a terminal
 in that folder running `claude` as the chosen account (no switching needed):
@@ -220,7 +246,7 @@ To cut a release: run **bump-version** with the new version (or push a `vX.Y.Z` 
 
 - .NET 10 / WPF (Windows only), MVVM with `Microsoft.Extensions.DependencyInjection` +
   `CommunityToolkit.Mvvm`.
-- Self-designed dark theme; system-tray via `H.NotifyIcon.Wpf`.
+- Self-designed light and dark themes; terminal tabs drawn by the Windows Terminal engine over ConPTY; system-tray via `H.NotifyIcon.Wpf`.
 
 ## Security note
 

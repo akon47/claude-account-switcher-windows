@@ -1223,7 +1223,7 @@ public partial class App : Application
     {
         _store.RefreshAll();
         string[] folders = ["shop-web", "billing-api", "design-system", "infra", "docs", "mobile-app", "data-pipeline"];
-        string?[] topics = ["Fix login redirect", null, "Refactor button tokens", null, null, null, null];
+        string?[] topics = ["Fix login redirect", null, "Refactor button tokens across every window", null, null, null, null];
         for (int i = 0; i < Math.Max(1, tabs); i++)
         {
             var p = _store.Data.Profiles.ElementAtOrDefault(i % Math.Max(1, _store.Data.Profiles.Count)) ?? new Profile { Name = "Claude" };

@@ -11,6 +11,10 @@
     <ctrl:ThemedWindow.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     </ctrl:ThemedWindow.Resources>
+    <!-- 취소 버튼이 없는 창이라 Esc 로 닫기를 직접 건다(대화 기록·설정 창과 같게) -->
+    <ctrl:ThemedWindow.InputBindings>
+        <KeyBinding Key="Escape" Command="{x:Static SystemCommands.CloseWindowCommand}" />
+    </ctrl:ThemedWindow.InputBindings>
     <Grid Margin="20 16 20 16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />

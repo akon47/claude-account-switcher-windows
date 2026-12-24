@@ -56,7 +56,8 @@
             VerticalScrollBarVisibility="Auto"
             Padding="20 18 20 0"
             >
-            <StackPanel>
+            <!-- "이름 + 고르는 칸" 줄들은 이름 칸의 폭을 함께 써서(SettingLabel) 고르는 칸이 모두 같은 자리에서 시작한다 -->
+            <StackPanel Grid.IsSharedSizeScope="True">
                 <!-- 일반 -->
                 <Border Style="{StaticResource SectionCard}">
                     <StackPanel>
@@ -137,43 +138,51 @@
                             />
                         <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetLowUsageDesc}" />
                         <!-- 테마: Windows 의 설정 따라가기 · 밝게 · 어둡게 -->
-                        <DockPanel Margin="0 14 0 0" LastChildFill="False">
+                        <Grid Margin="0 14 0 0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" SharedSizeGroup="SettingLabel" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
                             <TextBlock
                                 Text="{loc:Loc SetThemeHeader}"
                                 VerticalAlignment="Center"
                                 Margin="0 0 12 0"
                                 Foreground="{DynamicResource WhiteBrush}"
                                 />
-                            <Border Style="{DynamicResource SegmentedPanelStyle}">
+                            <Border Grid.Column="1" Style="{DynamicResource SegmentedPanelStyle}">
                                 <StackPanel Orientation="Horizontal">
                                     <RadioButton GroupName="Theme" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetThemeSystem}" IsChecked="{Binding ThemeSystem, Mode=TwoWay}" />
                                     <RadioButton GroupName="Theme" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetThemeLight}" IsChecked="{Binding ThemeLight, Mode=TwoWay}" />
                                     <RadioButton GroupName="Theme" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetThemeDark}" IsChecked="{Binding ThemeDark, Mode=TwoWay}" />
                                 </StackPanel>
                             </Border>
-                        </DockPanel>
+                        </Grid>
                         <!-- 창 배경: 불투명 · 은은하게(바탕 화면의 색이 배어난다) · 유리(뒤가 흐리게 비친다). Windows 11 에서만 -->
                         <StackPanel Visibility="{Binding GlassSupported, Converter={StaticResource BoolToVisibility}}">
-                            <DockPanel Margin="0 14 0 0" LastChildFill="False">
+                            <Grid Margin="0 14 0 0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="SettingLabel" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
                                 <TextBlock
                                     Text="{loc:Loc SetGlassHeader}"
                                     VerticalAlignment="Center"
                                     Margin="0 0 12 0"
                                     Foreground="{DynamicResource WhiteBrush}"
                                     />
-                                <Border Style="{DynamicResource SegmentedPanelStyle}">
+                                <Border Grid.Column="1" Style="{DynamicResource SegmentedPanelStyle}">
                                     <StackPanel Orientation="Horizontal">
                                         <RadioButton GroupName="Glass" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetGlassNone}" IsChecked="{Binding GlassNone, Mode=TwoWay}" />
                                         <RadioButton GroupName="Glass" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetGlassMica}" IsChecked="{Binding GlassMica, Mode=TwoWay}" />
                                         <RadioButton GroupName="Glass" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetGlassAcrylic}" IsChecked="{Binding GlassAcrylic, Mode=TwoWay}" />
                                     </StackPanel>
                                 </Border>
-                            </DockPanel>
+                            </Grid>
                             <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetGlassDesc}" />
                         </StackPanel>
                         <Grid Margin="0 14 0 0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" SharedSizeGroup="SettingLabel" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <TextBlock
@@ -246,7 +255,7 @@
                         <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetApproveDesc}" />
                         <Grid Margin="0 12 0 0" IsEnabled="{Binding OpenInApp}">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" SharedSizeGroup="SettingLabel" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <TextBlock
@@ -387,7 +396,7 @@
                         <TextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetHistoryDesc}" />
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" SharedSizeGroup="SettingLabel" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <TextBlock

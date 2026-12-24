@@ -516,7 +516,7 @@
   "TermWorktree": "Thẻ mới trong worktree",
   "TermWorktreeTip": "Mở trong thư mục làm việc riêng của cùng kho mã để hai cuộc trò chuyện không ghi đè tệp của nhau.",
   "TermWorktreeName": "{0} · worktree",
-  "TermRunCommands": "Chạy lệnh ({0}) ▾",
+  "TermRunCommands": "Chạy lệnh ({0})",
   "TermRunCommandsTip": "Chạy ngay các lệnh Claude viết trong câu trả lời mà không cần sao chép",
   "TermRunLines": "{0} dòng",
   "TermRunTitle": "Chạy lệnh này?",

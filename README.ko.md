@@ -7,7 +7,7 @@
 [![Release](https://img.shields.io/github/v/release/akon47/claude-account-switcher-windows?logo=github)](https://github.com/akon47/claude-account-switcher-windows/releases/latest)
 [![winget](https://img.shields.io/winget/v/akon47.ClaudeAccountSwitcher?label=winget)](https://github.com/microsoft/winget-pkgs/tree/master/manifests/a/akon47/ClaudeAccountSwitcher)
 [![Downloads](https://img.shields.io/github/downloads/akon47/claude-account-switcher-windows/total?color=brightgreen)](https://github.com/akon47/claude-account-switcher-windows/releases)
-![.NET](https://img.shields.io/badge/.NET%209-WPF-512BD4)
+![.NET](https://img.shields.io/badge/.NET%2010-WPF-512BD4)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 <p align="center">
@@ -44,8 +44,10 @@ Claude Code는 로그인 정보를 `~/.claude/.credentials.json`(OAuth 토큰)�
 
 ## 기능
 
-- 시스템 트레이 상주, 다크 테마 UI, 커스텀 타이틀바(Windows 11 스냅 레이아웃·둥근 모서리), 모니터별 DPI,
+- 시스템 트레이 상주, 밝은·어두운 테마, 커스텀 타이틀바(Windows 11 스냅 레이아웃·둥근 모서리), 모니터별 DPI,
   단일 인스턴스(다시 실행하면 기존 창이 앞으로), 창 위치·크기 기억.
+- **밝게 · 어둡게 · 시스템 설정 따라가기** — 기본은 Windows 설정을 따라가고, **설정 → 일반**에서 직접 고를 수도 있습니다.
+  Windows 11(22H2 이상)에서는 창 배경을 은은하게 또는 유리처럼 비치게 할 수 있습니다.
 - 이 PC에 로그인된 계정 가져오기, 새 계정 추가(격리 로그인), 전환, 이름 바꾸기(F2), 삭제.
   묻는 창을 줄였습니다: 계정 이름은 로그인한 계정 정보로 자동으로 붙고, 전환·삭제는 확인 없이 바로 하되 토스트의
   **[되돌리기]**로 취소할 수 있습니다(지운 계정 폴더는 30일 동안 보관). 이 PC의 로그인이 목록에 없으면 안내 띠에서 한 번에 추가합니다.
@@ -62,6 +64,11 @@ Claude Code는 로그인 정보를 `~/.claude/.credentials.json`(OAuth 토큰)�
     한도를 다 쓰면 그 자리에서 **다른 계정으로 이어하기**를 고를 수 있습니다.
   - **앱이 꺼져도 대화는 계속**: 창을 닫아도, 앱을 종료하거나 업데이트해도 탭의 Claude 는 계속 일합니다. 앱을 다시 켜면 탭과 배치가
     그대로 돌아옵니다. 대화를 끝내려면 탭을 닫으면 됩니다.
+  - **PC 를 껐다 켜도 탭이 돌아옴**: PC 를 끄거나 다시 시작해도 열어 두었던 탭이 같은 자리에 다시 열리고 하던 대화를 이어 갑니다(끌 수 있음).
+  - **작은 창**: 대화 창을 닫으면 화면 구석에 작은 창이 남아 어느 대화가 일하는 중인지, 끝났는지, 답을 기다리는지 보여 줍니다.
+    마우스를 올리면 모든 탭이 펼쳐지고, 누르면 그 대화가 열리고, 끌어서 옮길 수 있습니다(끌 수 있음).
+  - **경로를 눌러 열기**: Claude 의 답에 적힌 파일·폴더 경로를 누르면 열립니다. 문서·그림·소스 파일은 기본 프로그램으로 열고,
+    프로그램과 스크립트는 실행하지 않고 탐색기에서 위치만 보여 줍니다.
   - **알림**: 보고 있지 않은 탭에서 Claude 가 일을 마쳤는지, 권한 확인이나 질문의 답을 기다리는지 가려서 알려 줍니다(탭의 점,
     트레이 메뉴의 "답을 기다려요", 작업 표시줄 깜빡임). 한도를 다 썼을 때도 알려 줍니다. 원하면 Claude 가 일하는 동안 PC 가 잠들지 않게 할 수 있습니다.
   - **파일·그림 넣기**: 파일이나 폴더를 탭에 끌어다 놓으면 경로가 들어가고, 캡처한 그림은 Ctrl+V 로 바로 붙여넣습니다.
@@ -71,12 +78,12 @@ Claude Code는 로그인 정보를 `~/.claude/.credentials.json`(OAuth 토큰)�
     고르면 내용을 확인한 뒤 아래 칸의 셸에서 돌아갑니다 — 끌어서 복사하고 붙여 넣을 필요가 없습니다.
   - **권한 확인에 바로 답하기**: 보고 있지 않은 탭이 권한을 물으면 화면 구석의 작은 창에 실행할 내용이 뜨고, 거기서 허용하거나 거절합니다.
   - **worktree 로 새 탭**: 같은 저장소의 별도 작업 폴더에서 열어 두 대화가 서로의 파일을 덮지 않습니다.
+  - 링크는 클릭으로 열리고, 여러 줄을 붙여넣어도 한 덩어리로 들어가며, 글을 선택하고 누른 Ctrl+C 는 작업을 끊지 않고 복사만 합니다.
+    글자 크기는 Ctrl + 휠. 관리자 권한 실행은 새 창으로 열립니다.
 - **모든 계정에 같은 설정** — `~/.claude` 의 CLAUDE.md·스킬·에이전트·명령·규칙·MCP 서버를 모든 계정에서 씁니다. 계정에 따로 만들어 둔
   것은 건드리지 않고, 끄면 넣은 것만 걷어 냅니다.
 - **폴더별 계정** — 폴더에 계정을 정해 두면 다른 계정으로 열 때 묻습니다. **계정 알아서 고르기**는 그 계정이나 한도가 가장 여유 있는 계정으로 엽니다.
 - **한도 알림과 추이** — 한도가 10% 아래로 떨어지면 언제 다시 차는지와 여유 있는 계정을 알려 주고, **사용량 추이**에서 7일·30일 변화를 봅니다.
-  - 링크는 클릭으로 열리고, 여러 줄을 붙여넣어도 한 덩어리로 들어가며, 글을 선택하고 누른 Ctrl+C 는 작업을 끊지 않고 복사만 합니다.
-    글자 크기는 Ctrl + 휠. 관리자 권한 실행은 새 창으로 열립니다.
 - **실행할 때 항상 최신 버전** — 새 창을 열거나 세션을 이어하기 직전에 업데이트 채널을 확인해 새 Claude Code 가 있으면
   `claude update` 를 먼저 돌립니다. 세션이 최신 버전으로 열리므로 잠시 뒤 *"업데이트를 설치했습니다. 다시 시작하면 적용됩니다"*
   안내가 뜨지 않습니다. 기본 켜짐이며 **설정 → Claude Code** 에서 끄거나 직접 확인할 수 있습니다(네이티브 설치만 — npm·winget
@@ -129,11 +136,28 @@ Claude Code는 로그인 정보를 `~/.claude/.credentials.json`(OAuth 토큰)�
   업데이트는 손댈 것 없이 진행됩니다 — 설치 창은 진행 막대만 보이고([다음]을 누를 필요 없음) 끝나면 앱을 다시 켜고 바뀐 버전을 알려 줍니다.
   업데이트는 **서명을 확인**합니다: 릴리스마다 서명된 설명서가 함께 올라오고, 앱은 자기 안의 공개키로 그 서명을 확인한 뒤 파일의 크기와
   SHA-256 이 맞는 설치 파일만 실행합니다. 서명이 없거나 바뀐 파일은 실행하지 않고 지웁니다.
+  **자동으로 업데이트**를 켜 두면(새로 설치하면 기본으로 켜짐) 새 버전을 백그라운드에서 받아 두었다가 앱이 다음에 켜질 때 설치합니다.
 - **14개 UI 언어** — Windows 표시 언어에 맞춰 자동 선택(English, 한국어, 日本語, 简体中文, 繁體中文,
   Español, Français, Deutsch, Português, Русский, Italiano, Türkçe, Tiếng Việt, Bahasa Indonesia).
   각 언어는 런타임에 탐색되는 `Localization/<culture>.json` 한 파일 — JSON만 추가하면 언어 확장.
 
 ## 스크린샷
+
+<p align="center">
+  <img src="docs/images/chat-window.png" alt="세 칸으로 나눈 대화 창 — 탭마다 다른 계정" width="860">
+</p>
+
+<p align="center">
+  <img src="docs/images/mini-window.png" alt="모든 대화의 상태를 보여 주는 작은 창" width="420">
+  &nbsp;&nbsp;
+  <img src="docs/images/usage-history.png" alt="사용량 추이 — 5시간·주간 한도의 7일 변화" width="420">
+</p>
+
+<p align="center">
+  <img src="docs/images/main-window-light.png" alt="밝은 테마의 계정 관리 창" width="860">
+</p>
+
+<p align="center"><sub>대화 창(탭마다 다른 계정, 상태 막대에 남은 한도) · 작은 창 · 사용량 추이 · 밝은 테마</sub></p>
 
 탐색기에서 폴더를 우클릭 → **Claude로 실행** → 계정 선택. 전환 없이 그 폴더에서 선택한 계정으로
 `claude`가 실행되는 새 터미널이 열립니다:
@@ -190,7 +214,7 @@ powershell Installer\build-installer.ps1                 # 인스톨러 빌드 -
 
 - .NET 10 / WPF (Windows 전용), MVVM(`Microsoft.Extensions.DependencyInjection` +
   `CommunityToolkit.Mvvm`).
-- 자체 디자인 다크 테마; 시스템 트레이는 `H.NotifyIcon.Wpf`.
+- 자체 디자인 밝은·어두운 테마; 앱 안의 탭은 Windows Terminal 과 같은 엔진 + ConPTY; 시스템 트레이는 `H.NotifyIcon.Wpf`.
 
 ## 보안 참고
 

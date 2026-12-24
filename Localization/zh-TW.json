@@ -516,7 +516,7 @@
   "TermWorktree": "在 worktree 中開新分頁",
   "TermWorktreeTip": "在同一儲存庫的獨立工作資料夾中開啟，兩個對話不會互相覆寫檔案。",
   "TermWorktreeName": "{0} · worktree",
-  "TermRunCommands": "執行指令 ({0}) ▾",
+  "TermRunCommands": "執行指令 ({0})",
   "TermRunCommandsTip": "直接執行 Claude 在回答中寫的指令，不必複製",
   "TermRunLines": "{0} 行",
   "TermRunTitle": "要執行此指令嗎？",

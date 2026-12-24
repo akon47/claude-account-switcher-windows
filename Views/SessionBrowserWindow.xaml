@@ -102,7 +102,7 @@
                 >
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="{loc:Loc SessImportMenu}" VerticalAlignment="Center" />
-                    <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" Margin="6 1 0 0" VerticalAlignment="Center" />
+                    <Path Style="{DynamicResource ChevronGlyphStyle}" Margin="6 0 0 0" />
                 </StackPanel>
                 <Button.ContextMenu>
                     <ContextMenu>
@@ -287,7 +287,7 @@
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="&#xEDE1;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0 0 7 0" />
                     <TextBlock Text="{loc:Loc SessExportTitle}" VerticalAlignment="Center" />
-                    <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" Margin="6 1 0 0" VerticalAlignment="Center" />
+                    <Path Style="{DynamicResource ChevronGlyphStyle}" Margin="6 0 0 0" />
                 </StackPanel>
                 <Button.ContextMenu>
                     <ContextMenu>

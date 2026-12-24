@@ -29,7 +29,7 @@
         </Border>
         <TextBlock
             Text="{Binding ModeDescription}"
-            Margin="2 10 0 0"
+            Margin="0 10 0 0"
             TextWrapping="Wrap"
             LineHeight="19"
             Foreground="{DynamicResource SageMistBrush}"

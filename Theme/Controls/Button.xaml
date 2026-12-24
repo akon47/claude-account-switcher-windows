@@ -475,4 +475,28 @@
     <Setter Property="SnapsToDevicePixels" Value="True" />
     <Setter Property="Background" Value="{DynamicResource DimGrayBrushOpacity30}" />
 </Style>
+
+<!-- ===================================================================
+     작은 기호(KEYED, Path) - 버튼 안의 + 와 펼침 ▾. 아이콘 글꼴로 이 크기(9~11px)를 그리면 획이 픽셀 사이에 걸려
+     + 의 가로·세로 굵기가 달라 보이고 ▾ 의 뾰족한 끝이 뭉개진다 → 픽셀에 맞춘 선으로 그린다. 색은 버튼의 글자색을 따른다.
+     ==================================================================== -->
+<Style x:Key="PlusGlyphStyle" TargetType="{x:Type Path}">
+    <Setter Property="Width" Value="11" />
+    <Setter Property="Height" Value="11" />
+    <Setter Property="Data" Value="M5,0 H6 V5 H11 V6 H6 V11 H5 V6 H0 V5 H5 Z" />
+    <Setter Property="Fill" Value="{Binding (TextElement.Foreground), RelativeSource={RelativeSource Self}}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="SnapsToDevicePixels" Value="True" />
+    <Setter Property="UseLayoutRounding" Value="True" />
+</Style>
+<!-- 위아래로 1px 씩 비워 둔다: 상자가 그림에 꼭 맞으면 선 두께만큼 나온 뾰족한 끝이 잘린다. -->
+<Style x:Key="ChevronGlyphStyle" TargetType="{x:Type Path}">
+    <Setter Property="Width" Value="9" />
+    <Setter Property="Height" Value="7" />
+    <Setter Property="Data" Value="M0.5,1.5 L4.5,5.5 L8.5,1.5" />
+    <Setter Property="Stroke" Value="{Binding (TextElement.Foreground), RelativeSource={RelativeSource Self}}" />
+    <Setter Property="StrokeThickness" Value="1.2" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="UseLayoutRounding" Value="True" />
+</Style>
 </ResourceDictionary>

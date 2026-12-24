@@ -516,7 +516,7 @@
   "TermWorktree": "Новая вкладка в worktree",
   "TermWorktreeTip": "Открывает отдельную рабочую папку того же репозитория, чтобы два чата не перезаписывали файлы друг друга.",
   "TermWorktreeName": "{0} · worktree",
-  "TermRunCommands": "Выполнить команду ({0}) ▾",
+  "TermRunCommands": "Выполнить команду ({0})",
   "TermRunCommandsTip": "Выполнить команды из ответа Claude без копирования",
   "TermRunLines": "Строк: {0}",
   "TermRunTitle": "Выполнить эту команду?",

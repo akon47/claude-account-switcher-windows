@@ -516,7 +516,7 @@
   "TermWorktree": "Pestaña nueva en un worktree",
   "TermWorktreeTip": "Se abre en otra carpeta de trabajo del mismo repositorio para que los dos chats no se sobrescriban los archivos.",
   "TermWorktreeName": "{0} · worktree",
-  "TermRunCommands": "Ejecutar comando ({0}) ▾",
+  "TermRunCommands": "Ejecutar comando ({0})",
   "TermRunCommandsTip": "Ejecuta los comandos que Claude escribió en su respuesta sin copiarlos",
   "TermRunLines": "{0} líneas",
   "TermRunTitle": "¿Ejecutar este comando?",

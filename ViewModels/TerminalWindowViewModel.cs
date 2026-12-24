@@ -324,6 +324,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         FolderAccountText = L.Tr("TermFolderAccount", s.Profile.Name);
         IsFolderAccountSet = FolderAccounts.Exact(Workspace.Store.Data, s.WorkingDirectory)?.ProfileId == s.Profile.Id;
         CanOpenWorktree = s.Kind == TerminalKind.Chat && GitFolder.IsRepository(s.WorkingDirectory);
+        LoadContinueMenu(s); // 하위 메뉴가 열릴 때 채우면 늦다 — 빈 항목은 하위 메뉴로 치지 않아 열리지 않는다
     }
 
     /// <summary>이 탭의 폴더에 이 탭의 계정을 정해 둔다(이미 그렇게 돼 있으면 푼다).</summary>

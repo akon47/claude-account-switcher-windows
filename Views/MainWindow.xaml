@@ -41,7 +41,8 @@
 
         <!-- 행 메뉴(우클릭 · ⋯ 버튼). DataContext 는 행(ProfileItemViewModel); 명령은 Owner(MainViewModel)에 위임한다.
              ⋯ 버튼과 행이 각자 한 벌씩 갖도록 x:Shared="False". 단축키는 메뉴 오른쪽에 보여 준다. -->
-        <ContextMenu x:Key="RowMenu" x:Shared="False">
+        <!-- 최근 대화는 메뉴가 열릴 때 채운다. 하위 메뉴가 열릴 때 채우면 안 된다 — 빈 항목은 하위 메뉴로 치지 않아 열리지 않는다. -->
+        <ContextMenu x:Key="RowMenu" x:Shared="False" b:MenuBehaviors.OpenedCommand="{Binding LoadRecentSessionsCommand}">
             <MenuItem
                 Header="{loc:Loc CtxSwitch}"
                 FontWeight="SemiBold"
@@ -60,7 +61,6 @@
                 IsEnabled="{Binding HasCredentials}"
                 ItemsSource="{Binding RecentSessions}"
                 ItemContainerStyle="{StaticResource SessionMenuItemStyle}"
-                b:MenuBehaviors.SubmenuOpenedCommand="{Binding LoadRecentSessionsCommand}"
                 />
             <Separator />
             <MenuItem
@@ -747,7 +747,7 @@
                                                 >
                                                 <StackPanel Orientation="Horizontal">
                                                     <TextBlock Text="{Binding Owner.LaunchButtonText}" VerticalAlignment="Center" />
-                                                    <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" Margin="6 1 0 0" VerticalAlignment="Center" />
+                                                    <Path Style="{DynamicResource ChevronGlyphStyle}" Margin="6 0 0 0" />
                                                 </StackPanel>
                                                 <Button.ContextMenu>
                                                     <ContextMenu
@@ -997,7 +997,7 @@
                 Command="{Binding AddNewCommand}"
                 >
                 <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0 0 7 0" />
+                    <Path Style="{DynamicResource PlusGlyphStyle}" Margin="0 0 7 0" />
                     <TextBlock Text="{loc:Loc BtnAdd}" VerticalAlignment="Center" />
                 </StackPanel>
             </Button>
@@ -1012,7 +1012,7 @@
                 ContextMenu="{StaticResource AddMenu}"
                 b:MenuBehaviors.IsDropDown="True"
                 >
-                <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" VerticalAlignment="Center" />
+                <Path Style="{DynamicResource ChevronGlyphStyle}" />
             </Button>
         </Grid>
     </Grid>

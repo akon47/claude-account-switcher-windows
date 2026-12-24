@@ -516,7 +516,7 @@
   "TermWorktree": "Nova aba em um worktree",
   "TermWorktreeTip": "Abre em uma pasta de trabalho separada do mesmo repositório, para que as duas conversas não sobrescrevam arquivos.",
   "TermWorktreeName": "{0} · worktree",
-  "TermRunCommands": "Executar comando ({0}) ▾",
+  "TermRunCommands": "Executar comando ({0})",
   "TermRunCommandsTip": "Execute os comandos que o Claude escreveu na resposta sem copiar",
   "TermRunLines": "{0} linhas",
   "TermRunTitle": "Executar este comando?",

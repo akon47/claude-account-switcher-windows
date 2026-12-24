@@ -516,7 +516,7 @@
   "TermWorktree": "worktree で新しいタブ",
   "TermWorktreeTip": "同じリポジトリの別の作業フォルダーで開きます。2 つの会話が互いのファイルを上書きしません。",
   "TermWorktreeName": "{0} · worktree",
-  "TermRunCommands": "コマンドを実行 ({0}) ▾",
+  "TermRunCommands": "コマンドを実行 ({0})",
   "TermRunCommandsTip": "Claude が回答に書いたコマンドを、コピーせずにそのまま実行します",
   "TermRunLines": "{0} 行",
   "TermRunTitle": "このコマンドを実行しますか？",

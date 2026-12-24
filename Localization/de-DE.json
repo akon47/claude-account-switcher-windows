@@ -516,7 +516,7 @@
   "TermWorktree": "Neuer Tab im Worktree",
   "TermWorktreeTip": "Öffnet einen eigenen Arbeitsordner desselben Repositorys, damit sich die Chats keine Dateien überschreiben.",
   "TermWorktreeName": "{0} · worktree",
-  "TermRunCommands": "Befehl ausführen ({0}) ▾",
+  "TermRunCommands": "Befehl ausführen ({0})",
   "TermRunCommandsTip": "Befehle aus Claudes Antwort direkt ausführen, ohne sie zu kopieren",
   "TermRunLines": "{0} Zeilen",
   "TermRunTitle": "Diesen Befehl ausführen?",

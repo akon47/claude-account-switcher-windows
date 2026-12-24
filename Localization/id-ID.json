@@ -516,7 +516,7 @@
   "TermWorktree": "Tab baru di worktree",
   "TermWorktreeTip": "Dibuka di folder kerja terpisah dari repositori yang sama agar kedua obrolan tidak saling menimpa berkas.",
   "TermWorktreeName": "{0} · worktree",
-  "TermRunCommands": "Jalankan perintah ({0}) ▾",
+  "TermRunCommands": "Jalankan perintah ({0})",
   "TermRunCommandsTip": "Jalankan perintah yang ditulis Claude di jawabannya tanpa menyalin",
   "TermRunLines": "{0} baris",
   "TermRunTitle": "Jalankan perintah ini?",

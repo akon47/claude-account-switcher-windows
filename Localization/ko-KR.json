@@ -516,7 +516,7 @@
   "TermWorktree": "worktree로 새 탭",
   "TermWorktreeTip": "같은 저장소의 별도 작업 폴더에서 열어요. 두 대화가 서로의 파일을 덮어쓰지 않아요.",
   "TermWorktreeName": "{0} · worktree",
-  "TermRunCommands": "명령 실행 ({0}) ▾",
+  "TermRunCommands": "명령 실행 ({0})",
   "TermRunCommandsTip": "Claude가 답에 적어 준 명령을 복사하지 않고 바로 실행해요",
   "TermRunLines": "{0}줄",
   "TermRunTitle": "이 명령을 실행할까요?",
