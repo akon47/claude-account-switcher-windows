@@ -12,7 +12,7 @@
   <a href="https://github.com/akon47/claude-account-switcher-windows/releases/latest"><img src="https://img.shields.io/github/v/release/akon47/claude-account-switcher-windows?logo=github" alt="Release"></a>
   <a href="https://github.com/microsoft/winget-pkgs/tree/master/manifests/a/akon47/ClaudeAccountSwitcher"><img src="https://img.shields.io/winget/v/akon47.ClaudeAccountSwitcher?label=winget" alt="winget"></a>
   <a href="https://github.com/akon47/claude-account-switcher-windows/releases"><img src="https://img.shields.io/github/downloads/akon47/claude-account-switcher-windows/total?color=brightgreen" alt="Downloads"></a>
-  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10 | 11">
+  <img src="https://img.shields.io/badge/Windows-11-0078D4" alt="Windows 11">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT"></a>
 </p>
 
@@ -39,7 +39,7 @@ winget install akon47.ClaudeAccountSwitcher
 
 또는 [최신 릴리스](https://github.com/akon47/claude-account-switcher-windows/releases/latest)에서 설치 파일을 받아 실행하세요.
 
-- **Windows 11 또는 Windows 10, x64.** 현재 사용자에게만 설치합니다 — 관리자 권한도, 따로 깔 것도 없습니다(약 45MB).
+- **Windows 11, x64**(Windows 10 에서도 돌게 만들었지만 시험해 보지는 않았습니다). 현재 사용자에게만 설치합니다 — 관리자 권한도, 따로 깔 것도 없습니다(약 45MB).
 - **Claude Code 가 아직 없어도 됩니다.** 처음 계정을 추가할 때 공식 빌드 설치를 제안합니다.
 - **스스로 업데이트**하고, 서명을 확인한 업데이트만 실행합니다.
 

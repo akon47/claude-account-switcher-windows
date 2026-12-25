@@ -203,6 +203,18 @@ public sealed partial class UpdateCoordinator : ObservableObject
         finally { _busy = false; }
     }
 
+    /// <summary>
+    /// 찾아 둔 새 버전이 지금도 가장 새것인지 다시 확인한다. 찾아 둔 것은 길게는 여섯 시간 전의 소식이라, 그 사이에 더 새 버전이 나왔으면
+    /// 한 단계 낮은 버전을 받게 되고 업데이트를 한 번 더 해야 한다(0.24.0 까지 그랬다 — 릴리스가 이어 나온 날 사용자가 겪었다).
+    /// </summary>
+    /// <returns>가장 새 버전. 확인하지 못했으면 <paramref name="known"/> 그대로, 이제는 새 버전이 없으면 null</returns>
+    public async Task<UpdateInfo?> LatestAsync(UpdateInfo known, CancellationToken ct = default)
+    {
+        if (AppPaths.IsReadOnly) return known; // 화면 확인은 서버에 묻지 않는다
+        try { return await CheckAsync(ct); }
+        catch (Exception) when (!ct.IsCancellationRequested) { return known; }
+    }
+
     /// <summary>서명을 확인하고 설치 파일을 내려받는다. 확인하지 못하면 <see cref="UpdateVerificationException"/>.</summary>
     /// <returns>확인을 마친 설치 파일(실행할 때까지 쥐고 있는다)</returns>
     public async Task<VerifiedInstaller> DownloadAsync(UpdateInfo info, IProgress<UpdateProgress> progress, CancellationToken ct)

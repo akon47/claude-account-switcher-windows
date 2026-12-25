@@ -105,11 +105,23 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
         _ => L["SetClose"],
     };
 
-    /// <summary>창이 열린 뒤 부른다. 찾아 둔 새 버전이 있으면 그 안내에서 시작하고, 아니면 새로 확인한다.</summary>
+    /// <summary>
+    /// 창이 열린 뒤 부른다. 찾아 둔 새 버전이 있으면 그 안내에서 시작하고, 아니면 새로 확인한다.
+    /// 찾아 둔 것을 보여 주는 동안에도 조용히 다시 확인해서, 그 뒤에 더 새 버전이 나왔으면 그것으로 바꾼다.
+    /// </summary>
     public async Task StartAsync()
     {
-        if (updates.Available is { } known) ShowAvailable(known);
-        else await CheckAsync();
+        if (updates.Available is not { } known)
+        {
+            await CheckAsync();
+            return;
+        }
+
+        ShowAvailable(known);
+        var latest = await updates.LatestAsync(known);
+        if (Stage != UpdateStage.Available || !ReferenceEquals(_release, known)) return; // 기다리는 사이 사용자가 받기 시작했다 — 받기 직전에 다시 확인한다
+        if (latest is null) ShowUpToDate();
+        else if (latest.Tag != known.Tag) ShowAvailable(latest);
     }
 
     /// <summary>창이 닫힐 때 부른다. 받는 중이면 취소하고, 관리 창의 안내 띠는 배지로 접는다.</summary>
@@ -158,38 +170,45 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
             var info = await updates.CheckAsync(_cancellation.Token);
             await Task.Delay(300, _cancellation.Token); // 창이 깜빡이지 않게 아주 짧게는 보여 둔다
             if (info is not null) ShowAvailable(info);
-            else
-            {
-                TaskbarState = TaskbarItemProgressState.None;
-                Show(UpdateStage.UpToDate, L["UpdNone"], $"{CurrentVersionText}  ·  {L["UpdLatestBody"]}");
-            }
+            else ShowUpToDate();
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested) { CloseRequested?.Invoke(); }
         catch (Exception ex) { ShowError(L["UpdCheckFailed"], ex); }
     }
 
+    private void ShowUpToDate()
+    {
+        TaskbarState = TaskbarItemProgressState.None;
+        Show(UpdateStage.UpToDate, L["UpdNone"], $"{CurrentVersionText}  ·  {L["UpdLatestBody"]}");
+    }
+
     private void ShowAvailable(UpdateInfo info)
+    {
+        SetRelease(info);
+        TaskbarState = TaskbarItemProgressState.None;
+        Show(UpdateStage.Available, L["UpdNewTitle"], L["UpdBannerBody"]);
+    }
+
+    private void SetRelease(UpdateInfo info)
     {
         _release = info;
         NewVersionText = UpdateCoordinator.VersionText(info);
         SizeText = info.Size > 0 ? ByteFormatter.FormatBytes(info.Size) : "";
         ReleaseNotes = Services.ReleaseNotes.Format(info.Notes);
-        TaskbarState = TaskbarItemProgressState.None;
-        Show(UpdateStage.Available, L["UpdNewTitle"], L["UpdBannerBody"]);
     }
 
     [RelayCommand(CanExecute = nameof(HasPrimary))]
     private async Task Primary()
     {
-        if (Stage == UpdateStage.Error)
+        if (Stage == UpdateStage.Error && !_isDownloadFailed)
         {
-            // 받다가 실패했으면 최신 버전을 다시 확인한 뒤 이어서 받는다(그 사이 더 새 버전이 나왔을 수 있다).
-            bool resumesDownload = _isDownloadFailed;
-            _isDownloadFailed = false;
-            await CheckAsync();
-            if (!resumesDownload) return;
+            await CheckAsync(); // 확인하지 못했던 것 — 다시 확인한다
+            return;
         }
-        if (Stage == UpdateStage.Available && _release is { } info && updates.ConfirmStart()) await DownloadAsync(info);
+
+        // 받다가 실패했으면 이어서 받는다. 어느 쪽이든 받기 직전에 최신 버전을 다시 확인한다.
+        _isDownloadFailed = false;
+        if (_release is { } info && updates.ConfirmStart()) await DownloadAsync(info);
     }
 
     private async Task DownloadAsync(UpdateInfo info)
@@ -205,6 +224,14 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
         _cancellation = new CancellationTokenSource();
         try
         {
+            // 찾아 둔 뒤에 더 새 버전이 나왔으면 그것을 받는다 — 안 그러면 한 단계 낮은 버전이 깔려 업데이트를 또 해야 한다.
+            if (await updates.LatestAsync(info, _cancellation.Token) is not { } latest)
+            {
+                ShowUpToDate();
+                return;
+            }
+
+            if (latest.Tag != info.Tag) SetRelease(info = latest);
             var installer = await updates.DownloadAsync(info, this, _cancellation.Token);
 
             ProgressDetail = "";

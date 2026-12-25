@@ -12,7 +12,7 @@
   <a href="https://github.com/akon47/claude-account-switcher-windows/releases/latest"><img src="https://img.shields.io/github/v/release/akon47/claude-account-switcher-windows?logo=github" alt="Release"></a>
   <a href="https://github.com/microsoft/winget-pkgs/tree/master/manifests/a/akon47/ClaudeAccountSwitcher"><img src="https://img.shields.io/winget/v/akon47.ClaudeAccountSwitcher?label=winget" alt="winget"></a>
   <a href="https://github.com/akon47/claude-account-switcher-windows/releases"><img src="https://img.shields.io/github/downloads/akon47/claude-account-switcher-windows/total?color=brightgreen" alt="Downloads"></a>
-  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10 | 11">
+  <img src="https://img.shields.io/badge/Windows-11-0078D4" alt="Windows 11">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License: MIT"></a>
 </p>
 
@@ -39,7 +39,7 @@ winget install akon47.ClaudeAccountSwitcher
 
 Or download the installer from the [latest release](https://github.com/akon47/claude-account-switcher-windows/releases/latest) and run it.
 
-- **Windows 11 or Windows 10, x64.** Installs for the current user — no administrator rights, nothing else to install (about 45 MB).
+- **Windows 11, x64** (built to run on Windows 10 too, but not tested there). Installs for the current user — no administrator rights, nothing else to install (about 45 MB).
 - **No Claude Code yet?** The app offers to install the official build the first time you add an account.
 - **Keeps itself up to date**, and runs an update only after checking its signature.
 
