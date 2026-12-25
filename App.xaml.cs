@@ -1085,7 +1085,11 @@ public partial class App : Application
         AppPaths.DataOverride = Option("--data");
         string? demoDir = args.Contains("--demo") ? DemoData.Redirect() : null;
         _store.Load();
-        if (demoDir is not null) DemoData.Fill(_store, _services.GetRequiredService<UsageService>());
+        if (demoDir is not null)
+        {
+            string? Arg(string name) => Array.IndexOf(args, name) is >= 0 and var at && at + 1 < args.Length ? args[at + 1] : null;
+            DemoData.Fill(_store, _services.GetRequiredService<UsageService>(), Arg("--demo-api"), Arg("--dir"));
+        }
         // --theme light|dark|system: 저장된 설정과 상관없이 그 테마로 그린다.
         Theming.ThemeManager.Apply(Array.IndexOf(args, "--theme") is >= 0 and var ti && ti + 1 < args.Length && Enum.TryParse(args[ti + 1], ignoreCase: true, out Theming.AppTheme asked)
             ? asked : _store.Data.Theme);
@@ -1301,9 +1305,11 @@ public partial class App : Application
         {
             System.Windows.Media.LinearGradientBrush sky = new(System.Windows.Media.Color.FromRgb(0x1B, 0x3A, 0x8F), System.Windows.Media.Color.FromRgb(0xE8, 0x6A, 0x4C), 35);
             dc.DrawRectangle(sky, null, new Rect(0, 0, width, height));
-            dc.DrawEllipse(new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xD3, 0x5C)), null, new Point(width - 110, height - 90), 70, 70);
-            dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new Rect(40, height - 150, 200, 110));
-            for (int i = 0; i < 6; i++)
+            // 보여 주려고 찍는 그림(--area)에는 색 띠만 둔다 — 아래는 유리 위 글자의 읽기 쉬움을 보는 무늬다.
+            bool plain = Environment.GetCommandLineArgs().Contains("--area");
+            if (!plain) dc.DrawEllipse(new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0xD3, 0x5C)), null, new Point(width - 110, height - 90), 70, 70);
+            if (!plain) dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new Rect(40, height - 150, 200, 110));
+            for (int i = 0; i < 6 && !plain; i++)
                 dc.DrawRectangle(System.Windows.Media.Brushes.Black, null, new Rect(52, height - 138 + i * 16, 120 + (i * 37 % 60), 6));
         }
         RenderTargetBitmap bitmap = new(width, height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
@@ -1321,6 +1327,10 @@ public partial class App : Application
         if (!Controls.NativeMethods.GetWindowRect(hwnd, out var rect)) return;
         const int around = 28;
         int x = rect.Left - around, y = rect.Top - around, width = rect.Right - rect.Left + around * 2, height = rect.Bottom - rect.Top + around * 2;
+        // --area <너비>x<높이>: 창의 크기와 상관없이 그 크기만큼 찍는다(상태마다 크기가 다른 창을 같은 틀로 찍어 움직이는 그림으로 이을 때 — ci\demo).
+        string[] cli = Environment.GetCommandLineArgs();
+        if (Array.IndexOf(cli, "--area") is >= 0 and var ai && ai + 1 < cli.Length && cli[ai + 1].Split('x') is [var aw, var ah] && int.TryParse(aw, out int areaWidth) && int.TryParse(ah, out int areaHeight))
+            (x, y, width, height) = (x + 14, y + 14, areaWidth, areaHeight); // 깔아 둔 그림의 안쪽에서 시작한다
 
         nint screen = Controls.NativeMethods.GetDC(0);
         nint memory = Controls.NativeMethods.CreateCompatibleDC(screen);
@@ -1467,13 +1477,33 @@ public partial class App : Application
                 string.Join(" / ", w.Root.Groups.Select(g => string.Join(",", g.Tabs.Select(t => sessions.IndexOf(t))))))));
             await File.WriteAllLinesAsync(output + ".drop.txt", results);
         }
-        if (type is not null && _terminals.Sessions.FirstOrDefault() is { } session)
+        if (type is not null && _terminals.Sessions.Count > 0)
         {
-            // \p 로 나눈 토막마다 잠깐 쉬었다 보낸다(화면이 바뀌기를 기다려야 하는 입력).
-            foreach (string step in type.Split("\\p"))
+            // \p 로 나눈 토막마다 잠깐 쉬었다 보낸다(화면이 바뀌기를 기다려야 하는 입력). 토막 앞에 차례로: "+" 는 보낸 뒤 쉬지 않고,
+            // "@2:" 는 둘째 탭에 보내고, "~" 는 사람이 치듯 한 글자씩 보낸다(움직이는 그림을 찍을 때 — ci\demo).
+            foreach (string raw in type.Split("\\p"))
             {
-                session.Connection.SendInput(step.Replace("\\r", "\r").Replace("\\e", "\u001b"));
-                await Task.Delay(1500);
+                string step = raw;
+                var session = _terminals.Sessions[0];
+                bool noRest = step.StartsWith('+');
+                if (noRest) step = step[1..];
+                if (step.Length > 2 && step[0] == '@' && char.IsAsciiDigit(step[1]) && step[2] == ':')
+                {
+                    session = _terminals.Sessions.ElementAtOrDefault(step[1] - '1') ?? session;
+                    step = step[3..];
+                }
+                bool typed = step.StartsWith('~');
+                step = (typed ? step[1..] : step).Replace("\\r", "\r").Replace("\\e", "\u001b");
+                if (typed)
+                {
+                    foreach (char c in step)
+                    {
+                        session.Connection.SendInput(c.ToString());
+                        await Task.Delay(c == '\r' ? 300 : 50);
+                    }
+                }
+                else session.Connection.SendInput(step);
+                if (!noRest) await Task.Delay(1500);
             }
         }
 

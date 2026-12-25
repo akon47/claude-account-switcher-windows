@@ -913,7 +913,11 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   `--home <폴더> --data <폴더>` 는 사용자 홈·앱 데이터 폴더를 꾸며 놓은 폴더로 돌린다(`AppPaths.HomeOverride/DataOverride`) —
   실제 계정을 건드리지 않고 API 키 계정 같은 화면을 볼 수 있다(`--row <n>` = rowmenu 가 열 행, `--edit` = apikey 수정 화면).
   같은 두 속성을 켠 콘솔 하니스로 추가·전환·수정·삭제·되돌리기가 파일에 맞게 반영되는지도 확인했다.
-  **README 스크린샷은 `--demo`** 로 찍는다(`Services/DemoData.cs`: 임시 폴더에 예시 계정 다섯 개 — 구독 셋 + API 키 둘 — 와 꾸민 사용량.
+  **README 의 그림·움직이는 그림은 `powershell ci\demo\record.ps1` 한 번으로 다시 찍는다**(explorer-context-menu.png 만 손으로). 대화 창은 예시 계정의 탭 셋에서
+  진짜 claude 가 로컬 응답 서버(`ci\demo\server.cs`, 정해 둔 답을 흘려보낸다)와 대화하는 것을 `ci\demo\record.cs` 가 60ms 마다 찍어 GIF 로 만든다
+  (같은 색 256개 + 바뀐 곳만 담아 17초가 190KB). 화면 확인 옵션: `--demo-api <주소>`(구독 예시 계정이 그 서버와 대화) · `--type` 의 토막 앞머리
+  `+`(쉬지 않음) `@2:`(둘째 탭) `~`(한 글자씩) · `--area <너비>x<높이>`(작은 창을 같은 틀로). 파일 하나짜리 .NET 앱은 `dotnet run --file`·`dotnet build <파일>` 로
+  돌린다(저장소 폴더에서 `dotnet run <파일>` 이라고 하면 앱 프로젝트가 돈다). 바탕은 `--demo`(`Services/DemoData.cs`: 임시 폴더에 예시 계정 다섯 개 — 구독 셋 + API 키 둘 — 와 꾸민 사용량.
   실제 계정·이메일이 들어가지 않고 서버에 묻지 않는다). `--page main|tray|settings|apikey --demo --lang en-US` 결과를
   `docs/images/` 의 main-window(+-light)·tray-menu·settings·api-key-account·usage-history(`--page usage`)·mini-window(`--page pill --expand`,
   작업 표시줄이 안 나오게 자른다).png 로 쓴다. chat-window.png 는 예시 계정의 탭 셋(`--tabs 3 --split grid`)에서 진짜 claude 를 로컬 가짜 응답

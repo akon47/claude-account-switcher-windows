@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/chat-window.png" alt="Chat window split into three panes, each tab using a different account" width="880">
+  <img src="docs/images/chat-demo.gif" alt="Three chats in one window, each tab using a different account: a question is typed into each pane and the answers stream in side by side" width="880">
 </p>
 
 <p align="center"><sub>Three chats, three accounts, one window — model, context and remaining limits in the status bar.</sub></p>
@@ -66,7 +66,7 @@ Plan, remaining limit, sign-in state and expiry for each account, side by side. 
 </td>
 </tr>
 <tr>
-<td><img src="docs/images/mini-window.png" alt="Mini window listing the state of every chat"></td>
+<td><img src="docs/images/mini-window.gif" alt="Mini window: working, waiting for permission, the list of every chat, finished"></td>
 <td>
 <h3>Know which chat needs you</h3>
 Close the chat window and a small window stays in a corner of the screen: working, done, or waiting for your answer. When a chat asks for permission, a card shows exactly what would run, with <b>Allow</b> and <b>Deny</b> — no hunting for the right tab.

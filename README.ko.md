@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/chat-window.png" alt="세 칸으로 나눈 대화 창 — 탭마다 다른 계정" width="880">
+  <img src="docs/images/chat-demo.ko.gif" alt="한 창의 대화 셋, 탭마다 다른 계정 — 칸마다 질문을 치면 답이 나란히 흘러나옵니다" width="880">
 </p>
 
 <p align="center"><sub>대화 셋, 계정 셋, 창 하나 — 상태 막대에 모델·컨텍스트·남은 한도가 보입니다.</sub></p>
@@ -66,7 +66,7 @@ Claude Code 가 앱의 대화 창에 탭으로 열립니다. Windows Terminal �
 </td>
 </tr>
 <tr>
-<td><img src="docs/images/mini-window.png" alt="모든 대화의 상태를 보여 주는 작은 창"></td>
+<td><img src="docs/images/mini-window.ko.gif" alt="작은 창 — 일하는 중, 권한 확인을 기다림, 모든 대화의 목록, 끝남"></td>
 <td>
 <h3>어느 대화가 나를 기다리는지</h3>
 대화 창을 닫으면 화면 구석에 작은 창이 남아 일하는 중인지, 끝났는지, 답을 기다리는지 보여 줍니다. 대화가 권한을 물으면 실행할 내용이 그대로 뜨고 그 자리에서 <b>허용</b>·<b>거절</b>로 답합니다 — 탭을 찾아갈 필요가 없습니다.
