@@ -701,7 +701,9 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   일하는 탭의 계정이 10% 아래면 주황 글자 "한도 7% 남음"을 덧붙인다. 순서는 답을 기다림 > 끝남 > 일하는 중 > 한도 > 쉬는 중.
   **버그** ⑩ **추천 글(회색) 위에서 한글을 치면 조합 밑줄이 길게 그려지던 것**(사용자가 겪음 — 아래 함정).
   시험 172개. 화면 확인: `--page pill --state limit|low`, 설정. 전체 시험(`ci/vm-test.ps1`)에 "custom folder" 단계(다른 파일이 든 폴더에
-  설치 → 제거해도 원래 파일이 남는지)를 더했다. **이번에 못 해 본 것**: `ci/vm-test.ps1` 전체 시험(이 PC 에 NSIS · C++ 빌드 도구 · Sandbox 가 없었다) ·
+  설치 → 제거해도 원래 파일이 남는지)를 더했다. **릴리스 워크플로도 만든 설치 파일을 러너에서 실제로 돌려 본다**("Smoke-test the installer": 설치 ·
+  덮어 설치 · 다른 파일이 든 폴더 · 제거 — 어긋나면 서명도 릴리스도 하지 않는다). 설치 폴더 보호 함수는 NSIS 3.10 으로 함수만 떼어 열 가지 경우를 돌려 봤다.
+  **이번에 못 해 본 것**: `ci/vm-test.ps1` 전체 시험(이 PC 에 NSIS · C++ 빌드 도구 · Sandbox 가 없었다) ·
   진짜 입력기로 claude 의 추천 글 위에서 한글 치기(커서 폭 정규화는 화면으로 확인) · 진짜 계정에서 두 사본이 맞춰지는 것과 자동 전환(규칙은 시험).
 
 ## 남은 일 / 다음 후보
@@ -1005,6 +1007,9 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   `projects` 가 전부 없는 폴더(plugins/ 만 남은 껍데기)만 지운다. 데이터가 있는 폴더는 절대 건드리지 않는다.
 - **`--show` 인자**: 트레이 토스트 대신 관리 창을 바로 연다(바로가기/UI 자동화용). `--autostart` 는 토스트 억제.
 - 설치 후엔 자동실행/탐색기메뉴 토글을 껐다 켜서 레지스트리가 설치된 exe 경로를 가리키게.
+- **이 PC 의 GitHub 권한**: git 은 GitHub CLI(`C:\Program Files\GitHub CLI\gh.exe` — PATH 에는 없다)의 로그인을 쓴다. 워크플로 파일(`.github/workflows/*`)을
+  고쳐 푸시하려면 그 로그인에 `workflow` 권한이 있어야 한다(없으면 "refusing to allow an OAuth App to create or update workflow"로 거절된다 —
+  2026-12-25 에 `gh auth refresh -h github.com -s workflow` 로 더했다. 사용자가 브라우저에서 승인해야 한다).
 - 커밋 작성자는 이 repo 의 로컬 git config 에 설정된 값을 그대로 쓴다(바꾸거나 문서에 적지 말 것).
 - 외부 프로젝트명/브랜드는 코드·주석·식별자·경로 어디에도 넣지 말 것(사용자 요청).
 - 작업 방식: 모호하면 먼저 묻고, 큰 변경은 작은 마일스톤으로 나눠 진행(사용자 선호).

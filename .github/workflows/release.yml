@@ -125,6 +125,58 @@ jobs:
             throw '서명 인증서가 있는데 스파스 패키지가 만들어지지 않았습니다.'
           }
 
+      # 만든 설치 파일을 러너(깨끗한 Windows)에서 실제로 돌려 본다. 하나라도 어긋나면 서명도 릴리스도 하지 않는다.
+      #  ① 조용히 설치 → 파일·버전·제거 정보 ② 그 위에 다시 설치(자동 업데이트가 지나는 길: 옛 제거 프로그램 → 새로 깔기)
+      #  ③ 다른 파일이 든 폴더를 설치 폴더로 주면(/D=, winget --location) 그 안에 앱 폴더를 만들고 원래 있던 파일을 건드리지 않는지
+      #  ④ 제거한 뒤에도 그 파일이 남는지(Setup.nsi 의 GuardInstallDir — 없으면 고른 폴더가 통째로 지워진다)
+      - name: Smoke-test the installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = @(Get-ChildItem dist/Claude-Account-Switcher-Setup_v*-x64.exe)[0].FullName
+          $version = $setup -replace '^.*Setup_v([\d.]+)-x64\.exe$', '$1'
+          $exe = 'Claude-Account-Switcher.exe'
+          function Invoke-Setup([string]$file, [string]$arguments) {
+            $p = Start-Process -FilePath $file -ArgumentList $arguments -PassThru
+            if (-not $p.WaitForExit(300000)) { $p.Kill(); throw "끝나지 않았습니다: $file $arguments" }
+            if ($p.ExitCode -ne 0) { throw "종료 코드 $($p.ExitCode): $file $arguments" }
+          }
+          # 파일·제거 정보에는 버전이 네 자리(0.1.2.0)로 적힌다.
+          function Test-Version([string]$value) { $value -eq $version -or "$value".StartsWith("$version.") }
+          function Assert-Installed([string]$dir) {
+            foreach ($name in @($exe, 'uninst.exe', 'locale\ko-KR.json', 'locale\en-US.json', 'terminal-host\Claude-Account-Switcher.TerminalHost.exe')) {
+              if (-not (Test-Path (Join-Path $dir $name))) { throw "설치된 파일이 없습니다: $dir\$name" }
+            }
+            $installed = (Get-Item (Join-Path $dir $exe)).VersionInfo.FileVersion
+            if (-not (Test-Version $installed)) { throw "버전이 다릅니다: $installed (기대 $version)" }
+            $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Claude Account Switcher'
+            if ($entry.InstallLocation -ne $dir -or -not (Test-Version $entry.DisplayVersion)) {
+              throw "제거 정보가 맞지 않습니다: $($entry.InstallLocation) / $($entry.DisplayVersion)"
+            }
+          }
+
+          $default = Join-Path $env:LOCALAPPDATA 'Programs\Claude Account Switcher'
+          Invoke-Setup $setup '/S'
+          Assert-Installed $default
+          Invoke-Setup $setup '/S'
+          Assert-Installed $default
+          Write-Host "기본 자리 설치 · 덮어 설치: $version"
+
+          $busy = Join-Path $env:RUNNER_TEMP 'busy folder'
+          New-Item -ItemType Directory -Force (Join-Path $busy 'sub') | Out-Null
+          Set-Content (Join-Path $busy 'keep.txt') 'mine'
+          Set-Content (Join-Path $busy 'sub\keep.txt') 'mine'
+          Invoke-Setup $setup "/S /D=$busy"
+          $nested = Join-Path $busy 'Claude Account Switcher'
+          if (Test-Path (Join-Path $busy $exe)) { throw '다른 파일이 든 폴더에 그대로 설치했습니다.' }
+          Assert-Installed $nested
+          Invoke-Setup (Join-Path $nested 'uninst.exe') "/S _?=$nested"
+          if (Test-Path (Join-Path $nested $exe)) { throw '제거한 뒤에도 앱이 남아 있습니다.' }
+          foreach ($kept in @('keep.txt', 'sub\keep.txt')) {
+            if (-not (Test-Path (Join-Path $busy $kept))) { throw "설치·제거가 원래 있던 파일을 지웠습니다: $kept" }
+          }
+          Write-Host '다른 파일이 든 폴더: 하위 폴더에 설치하고 원래 파일을 남겼습니다.'
+
       # 자동 업데이트용 서명. 개인키는 이 단계에만 넘긴다(MSIX 서명 키와는 다른 키다 — Installer/new-update-key.ps1 로 만든다).
       # 스크립트가 서명한 뒤 앱에 든 공개키로 다시 확인하므로, 시크릿의 키가 앱이 아는 키가 아니면 여기서 멈춘다.
       # 태그 릴리스에서 키가 없으면 실패한다(서명 없는 릴리스는 내보내지 않는다). 수동 실행은 키가 있을 때만 서명해 본다.
