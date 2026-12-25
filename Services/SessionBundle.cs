@@ -223,7 +223,7 @@ public static class SessionBundle
         HashSet<string> workdirFolders = new(StringComparer.OrdinalIgnoreCase);
         foreach (var w in manifest.Workdirs ?? [])
         {
-            if (string.IsNullOrEmpty(w.ProjectFolder)) continue;
+            if (!ProjectFolderEncoder.IsFolderName(w.ProjectFolder)) continue;
             string dir = Path.Combine(extractRoot, WorkdirsRoot, w.ProjectFolder);
             if (Directory.Exists(dir)) workdirFolders.Add(w.ProjectFolder);
         }
@@ -231,7 +231,9 @@ public static class SessionBundle
         List<SessionEntry> result = [];
         foreach (var ms in manifest.Sessions ?? [])
         {
-            if (string.IsNullOrEmpty(ms.Id) || string.IsNullOrEmpty(ms.ProjectFolder)) continue;
+            // 번들은 남에게서 받은 파일일 수 있다. 대화 ID 는 claude 의 명령줄(--resume)에, 폴더 이름은 계정 폴더 안의 경로에 그대로 쓰이므로
+            // claude 가 만드는 꼴(GUID · 영숫자와 '-')이 아니면 받지 않는다 — 셸 명령이나 "..\" 를 끼워 넣지 못하게.
+            if (!ProjectFolderEncoder.IsSessionId(ms.Id) || !ProjectFolderEncoder.IsFolderName(ms.ProjectFolder)) continue;
 
             string file = Path.Combine(extractRoot, ProjectsRoot, ms.ProjectFolder, ms.Id + ".jsonl");
             if (!File.Exists(file)) continue;

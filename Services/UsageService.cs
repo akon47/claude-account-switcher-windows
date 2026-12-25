@@ -213,27 +213,36 @@ public sealed class UsageService
     /// </summary>
     private static async Task<UsageResult> FetchFirstUsableAsync(IReadOnlyList<string> paths)
     {
+        // 같은 로그인의 사본(~/.claude 와 계정 폴더)이 어긋나 있으면 먼저 맞춘다 — 한쪽에서 갱신하면 다른 쪽은 죽은 토큰을 쥐고 있다.
+        CredentialsSync.Sync(paths);
+
         var last = UsageResult.Unauthorized;
         foreach (string path in paths)
         {
-            last = await FetchWithRefreshAsync(path);
+            last = await FetchWithRefreshAsync(path, paths);
             if (last.State is UsageState.Ok or UsageState.Unavailable) return last;
         }
         return last;
     }
 
-    private static async Task<UsageResult> FetchWithRefreshAsync(string credentialsPath)
+    /// <param name="siblings">같은 계정의 자격증명 사본들(이 경로 포함) — 갱신한 토큰을 함께 적고, 어느 사본에서든 claude 가 돌고 있는지 본다.</param>
+    private static async Task<UsageResult> FetchWithRefreshAsync(string credentialsPath, IReadOnlyList<string> siblings)
     {
         try
         {
             if (!File.Exists(credentialsPath)) return UsageResult.Unauthorized;
+
+            // 지난번에 갱신해 놓고 파일에 적지 못한 토큰이 있으면 먼저 적는다. 아직도 못 적으면 파일의 토큰은 죽은 옛것이다 —
+            // 그것으로 물으면 거부당해 멀쩡한 계정이 "다시 로그인 필요"로 보인다.
+            if (!AppPaths.IsReadOnly && !CredentialsSync.FlushUnsaved(credentialsPath)) return UsageResult.Unavailable;
 
             var (token, refresh, expiresAt) = ReadTokens(credentialsPath);
             if (token is null) return UsageResult.Unauthorized; // 자격증명 파일에 토큰이 없다
 
             // 이 로그인을 쓰는 claude 가 돌고 있으면 갱신은 그쪽에 맡긴다 — 같은 리프레시 토큰으로 동시에 갱신하면
             // 한쪽이 거부돼 멀쩡한 계정이 "다시 로그인 필요"로 보이거나, 더 새 토큰을 덮어쓸 수 있다.
-            bool claudeOwnsRefresh = AppPaths.IsReadOnly || Path.GetDirectoryName(credentialsPath) is { } configDir && ClaudeSessions.LiveCount(configDir) > 0;
+            // 같은 토큰을 쥔 다른 사본의 폴더에서 도는 claude 도 마찬가지다(기본 계정의 탭은 계정 폴더에서 돈다).
+            bool claudeOwnsRefresh = AppPaths.IsReadOnly || CredentialsSync.SharedWithLiveClaude(credentialsPath, refresh, siblings);
 
             // 만료(또는 임박)면 먼저 갱신
             bool nearExpiry = expiresAt is null || expiresAt <= DateTimeOffset.UtcNow.AddMinutes(1);
@@ -246,7 +255,7 @@ public sealed class UsageService
                 if (tokens is { } r1)
                 {
                     token = r1.Access;
-                    WriteTokens(credentialsPath, r1);
+                    CredentialsSync.StoreRefreshed(credentialsPath, siblings, refresh, r1.Access, r1.Refresh, r1.ExpiresAtMs);
                 }
                 else if (rejected)
                 {
@@ -267,7 +276,7 @@ public sealed class UsageService
             var (retry, retryRejected) = await TryRefreshAsync(refresh);
             if (retry is not { } r2) return retryRejected ? UsageResult.Unauthorized : UsageResult.Unavailable;
 
-            WriteTokens(credentialsPath, r2);
+            CredentialsSync.StoreRefreshed(credentialsPath, siblings, refresh, r2.Access, r2.Refresh, r2.ExpiresAtMs);
             var (usage2, unauthorized2) = await FetchUsageAsync(r2.Access);
             if (usage2 is not null) return new(usage2, UsageState.Ok, await FetchPlanAsync(r2.Access));
             return unauthorized2 ? UsageResult.Unauthorized : UsageResult.Unavailable;
@@ -478,23 +487,5 @@ public sealed class UsageService
             return (t, r, exp);
         }
         catch { return (null, null, null); }
-    }
-
-    /// <summary>구조를 유지한 채 claudeAiOauth 의 토큰 3개 필드만 갱신해 되돌려 쓴다.</summary>
-    private static void WriteTokens(string path, RefreshedTokens tokens)
-    {
-        try
-        {
-            if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject root) return;
-            if (root["claudeAiOauth"] is not JsonObject o) return;
-            o["accessToken"] = tokens.Access;
-            o["refreshToken"] = tokens.Refresh;
-            o["expiresAt"] = tokens.ExpiresAtMs;
-            // 임시 파일에 쓴 뒤 바꿔 끼운다(claude 와 같은 방식) — 쓰는 도중에 claude 가 읽어 반쪽 파일을 보지 않게.
-            string tmp = path + ".cas-tmp";
-            File.WriteAllText(tmp, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-            File.Replace(tmp, path, null, ignoreMetadataErrors: true);
-        }
-        catch { /* best effort: 실패해도 화면 표시만 영향 */ }
     }
 }

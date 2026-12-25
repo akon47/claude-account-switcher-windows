@@ -137,6 +137,12 @@
                             IsChecked="{Binding LowUsageAlerts, Mode=TwoWay}"
                             />
                         <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetLowUsageDesc}" />
+                        <CheckBox
+                            Style="{StaticResource ToggleRow}"
+                            Content="{loc:Loc SetAutoSwitch}"
+                            IsChecked="{Binding AutoSwitchDefault, Mode=TwoWay}"
+                            />
+                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetAutoSwitchDesc}" />
                         <!-- 테마: Windows 의 설정 따라가기 · 밝게 · 어둡게 -->
                         <Grid Margin="0 14 0 0">
                             <Grid.ColumnDefinitions>

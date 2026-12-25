@@ -39,8 +39,6 @@ public class TerminalPathTests
     [InlineData(@"open C:\Program Files\My App\read me.txt and look", "My App", @"C:\Program Files\My App\read me.txt")]
     [InlineData(@"open C:\Program Files\My App\read me.txt and look", "me.txt", @"C:\Program Files\My App\read me.txt")]
     [InlineData(@"the folder C:\Program Files is big", "Program", @"C:\Program Files")]
-    // 네트워크 경로
-    [InlineData(@"see \\nas\share\report.pdf", "report", @"\\nas\share\report.pdf")]
     // 작업 폴더 기준의 상대 경로, 줄 번호가 붙은 것, 도구 이름의 괄호 안
     [InlineData("  Views/Main.xaml:120 — the binding", "Main", @"C:\work\shop\Views\Main.xaml")]
     [InlineData("● Update(Views\\Main.xaml)", "Views", @"C:\work\shop\Views\Main.xaml")]
@@ -54,6 +52,7 @@ public class TerminalPathTests
     [InlineData("the src folder holds the code", "src")]                    // 폴더 이름과 같을 뿐인 낱말
     [InlineData(@"open C:\Program Files\My App\read me.txt and look", "look")] // 경로 뒤의 다른 낱말
     [InlineData("go to https://example.com/README.md now", "README")]       // 웹 주소의 한 토막
+    [InlineData(@"see \\nas\share\report.pdf", "report")]              // 쓰고 있지 않은 네트워크 경로: 있는지 묻는 것만으로 그 서버에 로그인 정보를 내민다
     [InlineData("plain words only", "words")]
     public void A_click_elsewhere_finds_nothing(string line, string clicked) =>
         Assert.Null(Find(line, clicked));

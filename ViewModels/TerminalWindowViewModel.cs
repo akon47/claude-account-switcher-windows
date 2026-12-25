@@ -375,7 +375,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     private void OpenFolder(TerminalSession? session)
     {
         if (Target(session) is not { } s || !Directory.Exists(s.WorkingDirectory)) return;
-        try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{s.WorkingDirectory}\"") { UseShellExecute = true }); }
+        try { Process.Start(new ProcessStartInfo(SystemTools.Explorer, $"\"{s.WorkingDirectory}\"") { UseShellExecute = true }); }
         catch { /* 탐색기를 못 열어도 탭은 그대로 */ }
     }
 

@@ -55,6 +55,8 @@ public static partial class Launcher
         // 특정 세션 이어하기(--resume <id>): 세션 파일은 호출 측에서 이 프로필 폴더로 복사해 둔다.
         if (!string.IsNullOrEmpty(resumeSessionId))
         {
+            // 명령줄에 그대로 들어간다: 대화 ID 의 꼴(GUID)이 아니면 띄우지 않는다(남에게 받은 번들·손댄 기록의 값이 셸 명령이 되지 않게).
+            if (!ProjectFolderEncoder.IsSessionId(resumeSessionId)) throw new ArgumentException("Not a session id.", nameof(resumeSessionId));
             command += " --resume " + resumeSessionId;
             if (allowAccountSwitch) command += " --allow-account-switch";
         }
@@ -124,15 +126,17 @@ public static partial class Launcher
         // 일반 실행은 PATH 를 시작 정보의 환경 변수로 넘긴다(명령줄에 %PATH% 를 펼치면 따옴표가 섞인 PATH·8191자 제한에 깨질 수 있다).
         // 관리자 승격(ShellExecute)은 환경 변수를 넘길 수 없으므로 그때만 셸 명령 안에서 붙인다.
         string? pathInCommand = runAsAdmin ? binDir : null;
+        title = CleanTitle(title);
 
+        // 셸은 전체 경로로 띄운다 — 이름만 주면 Windows 가 작업 폴더에서 먼저 찾는다(SystemTools).
         return shell switch
         {
-            ShellKind.Cmd => new("cmd.exe",
+            ShellKind.Cmd => new(SystemTools.Cmd,
                 $"/K set \"CLAUDE_CONFIG_DIR={configDir}\""
                 + (pathInCommand is null ? "" : $" & set \"PATH={pathInCommand};%PATH%\"")
                 + $" & title {EscapeCmdTitle(title)} & {command}",
                 cwd, runAsAdmin ? null : binDir),
-            _ => new("powershell.exe",
+            _ => new(SystemTools.PowerShell,
                 $"-NoExit -Command \"$env:CLAUDE_CONFIG_DIR='{PsQuote(configDir)}'; "
                 + (pathInCommand is null ? "" : $"$env:Path='{PsQuote(pathInCommand)};'+$env:Path; ")
                 + $"$Host.UI.RawUI.WindowTitle='{PsQuote(title)}'; {command}\"",
@@ -191,6 +195,25 @@ public static partial class Launcher
     private static string EscapeCmdTitle(string s) =>
         s.Replace("^", "^^").Replace("&", "^&").Replace("<", "^<").Replace(">", "^>").Replace("|", "^|");
 
-    /// <summary>PowerShell 작은따옴표 리터럴에 넣도록 작은따옴표를 이중화한다.</summary>
-    private static string PsQuote(string s) => s.Replace("'", "''");
+    /// <summary>
+    /// 창 제목(계정 이름이 들어간다)을 셸 명령에 실어도 되게 다듬는다: 큰따옴표는 명령줄의 인자를 끊고 cmd 의 따옴표 상태를 뒤집어
+    /// 뒤의 <c>&amp; claude</c> 가 실행되지 않게 만들므로 작은따옴표로 바꾸고, 줄바꿈 같은 제어 문자는 뺀다.
+    /// </summary>
+    internal static string CleanTitle(string title) =>
+        new(title.Replace('"', '\'').Where(c => !char.IsControl(c)).ToArray());
+
+    /// <summary>
+    /// PowerShell 작은따옴표 리터럴에 넣도록 작은따옴표를 이중화한다. PowerShell 은 굽은 따옴표(‘ ’ ‚ ‛)도 작은따옴표로 읽으므로
+    /// 그것들도 함께 — 안 그러면 "Kim’s" 같은 이름에서 글이 끊겨 뒤가 명령으로 읽힌다.
+    /// </summary>
+    internal static string PsQuote(string s)
+    {
+        System.Text.StringBuilder quoted = new(s.Length + 8);
+        foreach (char c in s)
+        {
+            quoted.Append(c);
+            if (c is '\'' or '\u2018' or '\u2019' or '\u201A' or '\u201B') quoted.Append(c);
+        }
+        return quoted.ToString();
+    }
 }

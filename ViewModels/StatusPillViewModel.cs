@@ -19,6 +19,12 @@ public enum PillState
     /// <summary>쉬는 중.</summary>
     Idle,
 
+    /// <summary>
+    /// 그 계정의 한도를 다 써서 멈춰 있다. 한도가 풀릴 때까지 몇 시간이고 이어지는 상태라 일하는 중·끝남보다 뒤에 둔다 —
+    /// 다른 탭의 소식을 가리지 않고, 달리 알릴 것이 없을 때 "쉬는 중" 대신 이것을 말한다.
+    /// </summary>
+    Limited,
+
     /// <summary>일하는 중.</summary>
     Working,
 
@@ -40,6 +46,10 @@ public sealed partial class StatusPillRow(TerminalSession session) : ObservableO
     /// <summary>오른쪽에 붙는 짧은 말: "권한 확인" · "끝났어요" · "3분" · "쉬는 중".</summary>
     [ObservableProperty]
     private string _stateText = "";
+
+    /// <summary>그 계정의 한도가 얼마 남지 않았을 때만: "한도 8% 남음". 넉넉하면 null.</summary>
+    [ObservableProperty]
+    private string? _limitNote;
 }
 
 /// <summary>
@@ -100,6 +110,10 @@ public sealed partial class StatusPillViewModel : ObservableObject
     [ObservableProperty]
     private string? _elapsed;
 
+    /// <summary>일하는 탭의 계정이 한도를 거의 다 썼을 때만: "한도 8% 남음"(자리를 비운 사이 멈출 수 있다). 아니면 null.</summary>
+    [ObservableProperty]
+    private string? _limitNote;
+
     /// <summary>마우스가 창 위에 있는지(화면이 알려 준다). 잠깐 머물면 탭 목록을 펼치고, 떠나면 잠깐 뒤 접는다.</summary>
     [ObservableProperty]
     private bool _isHovered;
@@ -159,9 +173,12 @@ public sealed partial class StatusPillViewModel : ObservableObject
     [RelayCommand]
     private void Dismiss() => DismissRequested?.Invoke();
 
-    /// <summary>창을 누르면 열릴 탭(답을 기다리는 탭 → 방금 끝난 탭). 없으면 null.</summary>
+    /// <summary>
+    /// 창을 누르면 열릴 탭(답을 기다리는 탭 → 방금 끝난 탭 → 달리 알릴 것이 없으면 한도를 다 쓴 탭: 거기서 다른 계정으로 이어할 수 있다). 없으면 null.
+    /// </summary>
     public TerminalSession? Target =>
-        (Rows.FirstOrDefault(r => r.State == PillState.Waiting) ?? Rows.FirstOrDefault(r => r.State == PillState.Done))?.Session;
+        (Rows.FirstOrDefault(r => r.State == PillState.Waiting) ?? Rows.FirstOrDefault(r => r.State == PillState.Done)
+            ?? (State == PillState.Limited ? Rows.FirstOrDefault(r => r.State == PillState.Limited) : null))?.Session;
 
     partial void OnIsHoveredChanged(bool value)
     {
@@ -195,7 +212,7 @@ public sealed partial class StatusPillViewModel : ObservableObject
     /// <summary>탭들의 지금 상태로 내용을 다시 맞춘다(탭의 상태가 바뀔 때 스스로 부르고, 흐른 시간을 고치려고 App 이 주기적으로도 부른다).</summary>
     public void Refresh()
     {
-        var now = DateTime.Now;
+        var now = DateTimeOffset.Now;
         var sessions = _terminals.Sessions;
         for (int i = Rows.Count - 1; i >= 0; i--)
         {
@@ -209,8 +226,9 @@ public sealed partial class StatusPillViewModel : ObservableObject
         }
         foreach (var row in Rows)
         {
-            row.State = StateOf(row.Session);
+            row.State = StateOf(row.Session, now);
             row.StateText = RowText(row, now);
+            row.LimitNote = LowLimitText(row, now);
         }
 
         if (Dots.Count != Math.Min(Rows.Count, MaxDots) || !Dots.SequenceEqual(Rows.Take(MaxDots))) Dots = [.. Rows.Take(MaxDots)];
@@ -220,17 +238,39 @@ public sealed partial class StatusPillViewModel : ObservableObject
         OnPropertyChanged(nameof(Target));
     }
 
-    /// <summary>탭의 상태. 답을 기다리는 것이 끝난 것보다, 끝난 것이 일하는 것보다 먼저다.</summary>
-    public static PillState StateOf(TerminalSession session) => session switch
+    /// <summary>
+    /// 탭의 상태. 답을 기다리는 것이 끝난 것보다, 끝난 것이 일하는 것보다 먼저다. 일하지 않는 탭의 계정이 한도를 다 썼으면 "끝났어요"·"쉬는 중"이
+    /// 아니라 한도 때문에 멈춘 것이다 — 한도를 다 써서 멈춘 일은 claude 에게는 그냥 끝난 일이라, 가리지 않으면 "작업이 끝났어요"로 보인다.
+    /// </summary>
+    public static PillState StateOf(TerminalSession session, DateTimeOffset now) => session switch
     {
         { IsExited: true } => PillState.Ended,
         { NeedsAttention: true } => PillState.Waiting,
+        { IsBusy: false } when Headroom(session, now) <= 0 => PillState.Limited,
         { HasUnread: true } => PillState.Done,
         { IsBusy: true } => PillState.Working,
         _ => PillState.Idle,
     };
 
-    private void Summarize(DateTime now)
+    /// <summary>그 탭의 계정에 남은 한도(%). 구독 계정의 대화 탭이고 남은 양을 알 때만.</summary>
+    private static double? Headroom(TerminalSession session, DateTimeOffset now) =>
+        session is { Kind: TerminalKind.Chat, Profile: { IsApiKey: false, LastUsage: { } usage } } ? AccountAdvisor.Headroom(usage, now) : null;
+
+    /// <summary>다 쓴 한도가 풀리는 때(5시간·주간을 둘 다 썼으면 더 늦은 쪽 — 그때까지 쓸 수 없다). 모르면 null.</summary>
+    private static DateTimeOffset? LimitResetsAt(TerminalSession session, DateTimeOffset now) =>
+        session.Profile.LastUsage is { } usage
+            ? new[] { usage.Session, usage.Weekly }.Where(w => w is { RemainingPercent: <= 0, ResetsAt: { } at } && at > now).Max(w => w!.ResetsAt)
+            : null;
+
+    private static string? LowLimitText(StatusPillRow row, DateTimeOffset now) =>
+        row.State is not (PillState.Ended or PillState.Limited) && Headroom(row.Session, now) is > 0 and <= UsageMonitor.LowPercent and var left
+            ? L.Tr("PillLowLimit", left.ToString("0"))
+            : null;
+
+    private static string? ResetText(DateTimeOffset? at, DateTimeOffset now) =>
+        at is { } reset && reset > now ? L.Tr("PillLimitIn", UsageFormatter.Remaining(reset - now)) : null;
+
+    private void Summarize(DateTimeOffset now)
     {
         State = Rows.Count == 0 ? PillState.Idle : Rows.Max(r => r.State);
         var top = Rows.Where(r => r.State == State).ToList();
@@ -250,13 +290,22 @@ public sealed partial class StatusPillViewModel : ObservableObject
             PillState.Done => (L["PillDone"], where, null),
             PillState.Working when top.Count > 1 => (L.Tr("PillWorkingCount", top.Count), null, null),
             PillState.Working => (L["PillWorking"], where, ElapsedText(first!.Session, now)),
+            PillState.Limited when top.Count > 1 => (L.Tr("PillLimitCount", top.Count), null, ResetText(top.Min(r => LimitResetsAt(r.Session, now)), now)),
+            PillState.Limited => (L["PillLimit"], where, ResetText(LimitResetsAt(first!.Session, now), now)),
             PillState.Idle => (L["PillIdle"], Rows.Count > 1 ? L.Tr("PillTabs", Rows.Count) : where, null),
             _ => (L["PillEnded"], Rows.Count > 1 ? L.Tr("PillTabs", Rows.Count) : where, (string?)null),
         };
+        // 일하는 탭의 계정이 한도를 거의 다 썼으면 그것도 말한다(여럿이면 가장 적게 남은 것).
+        LimitNote = State == PillState.Working
+            ? top.Where(r => r.LimitNote is not null).MinBy(r => Headroom(r.Session, now))?.LimitNote
+            : null;
     }
 
-    private static string RowText(StatusPillRow row, DateTime now) => row.State switch
+    private static string RowText(StatusPillRow row, DateTimeOffset now) => row.State switch
     {
+        PillState.Limited => LimitResetsAt(row.Session, now) is { } reset
+            ? L.Tr("PillRowLimitReset", UsageFormatter.Remaining(reset - now))
+            : L["PillLimit"],
         PillState.Waiting => row.Session.Program switch
         {
             { Kind: ProgramStatus.Permission } => L["PillRowPermission"],
@@ -274,6 +323,6 @@ public sealed partial class StatusPillViewModel : ObservableObject
         $"{session.Profile.Name} · {(session is { Kind: TerminalKind.Chat, CustomName: null } ? session.FolderName : session.TabDetail)}";
 
     // 1분이 안 됐으면 말하지 않는다(짧은 일마다 숫자가 깜빡이지 않게).
-    private static string? ElapsedText(TerminalSession session, DateTime now) =>
-        session.WorkingSince is { } since && now - since >= TimeSpan.FromMinutes(1) ? UsageFormatter.Remaining(now - since) : null;
+    private static string? ElapsedText(TerminalSession session, DateTimeOffset now) =>
+        session.WorkingSince is { } since && now.LocalDateTime - since >= TimeSpan.FromMinutes(1) ? UsageFormatter.Remaining(now.LocalDateTime - since) : null;
 }

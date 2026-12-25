@@ -161,9 +161,7 @@ public static class ClaudeConfig
             string text = exists ? File.ReadAllText(path) : "";
             if ((exists ? JsonNode.Parse(text) : new JsonObject()) is not JsonObject root) return false;
             if (!mutate(root)) return true;
-            string temp = path + ".cas-tmp";
-            SavePreservingStyle(temp, root, text);
-            File.Move(temp, path, overwrite: true);
+            SavePreservingStyle(path, root, text);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return false; }
@@ -175,14 +173,18 @@ public static class ClaudeConfig
         {
             Directory.CreateDirectory(AppPaths.BackupsDir);
             File.Copy(path, Path.Combine(AppPaths.BackupsDir, $"{prefix}-{DateTime.Now:yyyyMMdd-HHmmss}.bak"), overwrite: true);
+            // 계정을 바꿀 때마다 하나씩 생긴다 — 새것 스무 개만 둔다(이름의 날짜 자리를 맞춰 다른 머리말의 백업과 섞이지 않게).
+            SafeFile.Prune(AppPaths.BackupsDir, $"{prefix}-????????-??????.bak", BackupsToKeep);
         }
         catch { /* best effort */ }
     }
 
-    /// <summary>원본이 들여쓰기 형식이면 최대한 유지해서 저장한다.</summary>
+    private const int BackupsToKeep = 20;
+
+    /// <summary>원본이 들여쓰기 형식이면 최대한 유지해서 저장한다(임시 파일에 적어 바꿔 끼운다 — 반쯤 적힌 파일이 남지 않게).</summary>
     private static void SavePreservingStyle(string path, JsonObject root, string original)
     {
         bool indented = original.Contains("\n  \"") || original.Contains("\n    \"");
-        File.WriteAllText(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = indented }));
+        SafeFile.WriteAllText(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = indented }));
     }
 }

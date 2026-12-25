@@ -75,7 +75,7 @@ public sealed class SessionStore
                 candidates.AddRange(Directory.EnumerateFiles(projects, "*.jsonl", SearchOption.AllDirectories)
                     // 대화 본문은 파일 이름이 세션 id(GUID)다. 서브에이전트(agent-*.jsonl)·정리 중 남은 사본
                     // (<id>.orphaned-….jsonl)·사이드카 폴더 안의 파일은 이어할 대화가 아니므로 뺀다.
-                    .Where(f => Guid.TryParse(Path.GetFileNameWithoutExtension(f), out _)
+                    .Where(f => ProjectFolderEncoder.IsSessionId(Path.GetFileNameWithoutExtension(f))
                                 && string.Equals(Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(f))), ProjectsFolder, StringComparison.OrdinalIgnoreCase))
                     .Select(f => (f, File.GetLastWriteTime(f))));
             }
@@ -143,6 +143,9 @@ public sealed class SessionStore
     public string ImportInto(SessionEntry s, Profile dest, string? overrideProjectFolder = null, SessionConflictResolver? onConflict = null)
     {
         string projectFolder = string.IsNullOrEmpty(overrideProjectFolder) ? s.ProjectFolder : overrideProjectFolder;
+        // 대화 ID 와 폴더 이름은 경로와 명령줄에 그대로 쓰인다. 목록에서 온 것은 늘 이 꼴이고, 아니면 밖에서 꾸며 넣은 것이다.
+        if (!ProjectFolderEncoder.IsSessionId(s.SessionId) || !ProjectFolderEncoder.IsFolderName(projectFolder))
+            throw new InvalidDataException("Not a Claude Code session: unexpected session id or project folder name.");
         string destProjects = Path.Combine(dest.ConfigDir, ProjectsFolder, projectFolder);
         Directory.CreateDirectory(destProjects);
         string destFile = Path.Combine(destProjects, s.SessionId + ".jsonl");

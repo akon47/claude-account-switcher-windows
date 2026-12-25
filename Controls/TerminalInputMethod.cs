@@ -39,6 +39,7 @@ internal sealed class TerminalInputMethod
 
     private readonly FrameworkElement _owner;
     private readonly Action<string> _send;
+    private readonly Func<int> _columns;
     private readonly Popup _preview;
     private readonly FrameworkElement _gap;
     private readonly StackPanel _sentCells;
@@ -66,10 +67,12 @@ internal sealed class TerminalInputMethod
 
     /// <param name="owner">터미널을 품은 요소(조합 글자의 자리를 이 요소 기준으로 잡는다).</param>
     /// <param name="send">확정된 글자를 프로그램에 보낸다.</param>
-    public TerminalInputMethod(FrameworkElement owner, Action<string> send, Color background, Color foreground)
+    /// <param name="columns">터미널의 지금 열 수(아직 모르면 0) — 한 칸의 너비를 구하는 데 쓴다.</param>
+    public TerminalInputMethod(FrameworkElement owner, Action<string> send, Func<int> columns, Color background, Color foreground)
     {
         _owner = owner;
         _send = send;
+        _columns = columns;
         _foreground = new SolidColorBrush(foreground);
         _background = new SolidColorBrush(background);
         _gap = new FrameworkElement();
@@ -228,10 +231,24 @@ internal sealed class TerminalInputMethod
         Task.Run(() => TerminalScreenReader.CursorRect(hwnd)).ContinueWith(task =>
         {
             _locating = false;
-            if (task.Status != TaskStatus.RanToCompletion || task.Result is not { } rect || _window == 0) return;
+            if (task.Status != TaskStatus.RanToCompletion || task.Result is not { } read || _window == 0) return;
+            Rect rect = SingleCell(read, hwnd, _columns());
             OnCursor(rect);
             PlaceImeWindows(hwnd, rect);
         }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    /// <summary>
+    /// 읽은 커서 네모를 한 칸짜리로 다듬는다. UI 자동화가 주는 것은 "커서가 놓인 글자"의 네모라서, 커서가 글의 끝(빈칸)이 아니라 글자 위에 있고
+    /// 그 글자가 한글처럼 넓으면 두세 칸짜리가 온다 — claude 가 입력 자리에 흐린 추천 글을 띄워 둔 때가 그렇다(커서가 추천 글의 첫 글자 위에
+    /// 있다). 그 너비를 한 칸으로 믿으면 조합 글자와 밑줄이 몇 배로 길게 그려진다(사용자가 겪음). 왼쪽·위·높이는 맞으므로 너비만 고친다:
+    /// 한 칸의 너비 = 터미널 창의 너비 ÷ 열 수(칸은 정수 픽셀이고, 남는 폭은 한 칸보다 작다).
+    /// </summary>
+    internal static Rect SingleCell(Rect cursor, nint hwnd, int columns)
+    {
+        if (columns <= 0 || !NativeMethods.GetWindowRect(hwnd, out var window)) return cursor;
+        int cell = (window.Right - window.Left) / columns;
+        return cell > 0 ? new Rect(cursor.Left, cursor.Top, cell, cursor.Height) : cursor;
     }
 
     private void OnCursor(Rect cursor)

@@ -26,7 +26,7 @@ public static partial class TerminalPaths
     // 상대 경로의 낱말을 끊는 글자(빈칸 포함).
     private static readonly char[] Breaks = [.. Stops, ' ', '(', ')', '[', ']', '{', '}', ',', '='];
 
-    // 절대 경로의 머리: 드라이브(C:\ · C:/) · 네트워크(\\서버\) · 홈(~\ · ~/).
+    // 절대 경로의 머리: 드라이브(C:\ · C:/) · 네트워크(\\서버\ — 물어봐도 되는 곳만: MayProbe) · 홈(~\ · ~/).
     [GeneratedRegex(@"(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\\\\[^\\/\s]+[\\/]|(?<![A-Za-z0-9\\/])~[\\/]")]
     private static partial Regex RootRegex();
 
@@ -81,7 +81,7 @@ public static partial class TerminalPaths
             foreach (string candidate in Shorter(raw))
             {
                 if (root.Index + candidate.Length <= index) break; // 누른 자리가 경로 밖이다
-                if (Resolve(Expand(candidate), probe, ref budget) is { } found) return found;
+                if (Resolve(Expand(candidate), workingDirectory, probe, ref budget) is { } found) return found;
                 if (budget <= 0) return null;
             }
         }
@@ -97,7 +97,7 @@ public static partial class TerminalPaths
         string[] tries = bare.Length > 2 && bare[1] == '/' && bare[0] is 'a' or 'b' ? [bare, bare[2..]] : [bare];
         foreach (string relative in tries)
         {
-            if (Resolve(Path.Combine(workingDirectory, relative), probe, ref budget) is { } found) return found;
+            if (Resolve(Path.Combine(workingDirectory, relative), workingDirectory, probe, ref budget) is { } found) return found;
         }
         return null;
     }
@@ -122,7 +122,7 @@ public static partial class TerminalPaths
     private static string Expand(string path) =>
         path.Length >= 2 && path[0] == '~' && path[1] is '\\' or '/' ? Path.Combine(AppPaths.UserHome, path[2..]) : path;
 
-    private static TerminalPath? Resolve(string path, Func<string, bool?> probe, ref int budget)
+    private static TerminalPath? Resolve(string path, string workingDirectory, Func<string, bool?> probe, ref int budget)
     {
         foreach (string candidate in (string[])[path, LineSuffixRegex().Replace(path, "")])
         {
@@ -130,10 +130,28 @@ public static partial class TerminalPaths
             string full;
             try { full = Path.GetFullPath(candidate.Replace('/', '\\')); }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
+            if (!MayProbe(full, workingDirectory)) return null;
             if (probe(full) is { } isDirectory) return new TerminalPath(full, isDirectory);
             if (!LineSuffixRegex().IsMatch(path)) break;
         }
         return null;
+    }
+
+    /// <summary>
+    /// 그 경로가 있는지 물어봐도 되는지. 화면의 글자는 누가 썼는지 모르는 글이다(읽은 웹 페이지·파일·도구 출력이 그대로 비친다) —
+    /// <c>\\어떤서버\공유</c> 가 있는지 묻는 것만으로 Windows 는 그 서버에 접속해 <b>사용자의 로그인 정보(NTLM)</b>를 내민다. 마우스를 올리기만 해도
+    /// 묻게 되므로, 네트워크 경로는 사용자가 이미 쓰고 있는 곳(그 탭의 작업 폴더와 같은 공유)과 이 PC 안의 WSL 만 본다.
+    /// 장치 경로(<c>\\.\</c> · <c>\\?\</c>)는 보지 않는다.
+    /// </summary>
+    public static bool MayProbe(string fullPath, string workingDirectory)
+    {
+        if (!fullPath.StartsWith(@"\\", StringComparison.Ordinal)) return true;
+        string[] parts = fullPath.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2 || parts[0] is "." or "?") return false;
+        if (parts[0].Equals("wsl$", StringComparison.OrdinalIgnoreCase) || parts[0].Equals("wsl.localhost", StringComparison.OrdinalIgnoreCase)) return true;
+        string share = $@"\\{parts[0]}\{parts[1]}";
+        return workingDirectory.Equals(share, StringComparison.OrdinalIgnoreCase)
+            || workingDirectory.StartsWith(share + @"\", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool? Probe(string path)
@@ -173,7 +191,7 @@ public static partial class TerminalPaths
         }
         try
         {
-            if (path.IsDirectory) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path.FullPath}\"") { UseShellExecute = false });
+            if (path.IsDirectory) Process.Start(new ProcessStartInfo(SystemTools.Explorer, $"\"{path.FullPath}\"") { UseShellExecute = false });
             else Process.Start(new ProcessStartInfo(path.FullPath) { UseShellExecute = true });
             return true;
         }
@@ -193,7 +211,7 @@ public static partial class TerminalPaths
         }
         try
         {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path.FullPath}\"") { UseShellExecute = false });
+            Process.Start(new ProcessStartInfo(SystemTools.Explorer, $"/select,\"{path.FullPath}\"") { UseShellExecute = false });
             return true;
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }

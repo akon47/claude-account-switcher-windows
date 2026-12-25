@@ -117,7 +117,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
 
     private TerminalSession? FindIdleShell(TerminalSession source) => terminals.Sessions.FirstOrDefault(s =>
         s is { Kind: TerminalKind.Shell, IsExited: false } && s.Profile.Id == source.Profile.Id && s.WorkingDirectory == source.WorkingDirectory
-        && s.Command.FileName == "powershell.exe" && s.ProgramTitle is { } title && title != Launcher.CommandRunningTitle);
+        && SystemTools.IsPowerShell(s.Command.FileName) && s.ProgramTitle is { } title && title != Launcher.CommandRunningTitle);
 
     /// <summary>스킵 권한 값을 결정한다. 기억값이 있으면 그대로, 없으면 다이얼로그로 묻는다. 취소 시 null.</summary>
     public bool? ResolveSkipPermissions(string profileName)
@@ -317,7 +317,8 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     /// <summary>작업 폴더 이름(cwd 의 마지막 구성요소). 복원 시 상위 폴더 아래 이 이름으로 만든다.</summary>
     private static string FolderNameOf(string cwd)
     {
-        string n = Path.GetFileName(cwd.TrimEnd('\\', '/'));
-        return string.IsNullOrEmpty(n) ? "project" : n;
+        // 번들에 적힌 경로는 남이 쓴 글일 수 있다 — 폴더 이름으로 쓸 수 없는 것(".." · 금지 문자)이면 기본 이름을 쓴다.
+        string n = Path.GetFileName(cwd.TrimEnd('\\', '/')).Trim().TrimEnd('.');
+        return n.Length == 0 || n.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ? "project" : n;
     }
 }

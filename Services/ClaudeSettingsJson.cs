@@ -58,7 +58,7 @@ internal static class ClaudeSettingsJson
 
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             bool indented = !exists || text.Contains('\n');
-            File.WriteAllText(path, root.ToJsonString(indented ? IndentedRelaxed : CompactRelaxed));
+            SafeFile.WriteAllText(path, root.ToJsonString(indented ? IndentedRelaxed : CompactRelaxed));
             return true;
         }
         catch { return false; } // best effort — 설정을 못 써도 앱 동작은 계속

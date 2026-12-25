@@ -132,4 +132,72 @@ public class StatusPillTests : IDisposable
         ended.IsExited = true;
         Assert.Equal(PillState.Idle, _pill.State);
     }
+
+    private static SessionUsage Usage(double session, double weekly = 60) =>
+        new(new UsageWindow(session, DateTimeOffset.Now.AddMinutes(80)), new UsageWindow(weekly, DateTimeOffset.Now.AddDays(3)), []);
+
+    [Fact]
+    public void A_tab_stopped_by_its_limit_says_so_instead_of_finished()
+    {
+        var a = Add("a");
+        a.HasUnread = true; // 한도를 다 써서 멈춘 일은 claude 에게는 그냥 끝난 일이다
+        a.Profile.LastUsage = Usage(0);
+        _pill.Refresh();
+
+        Assert.Equal(PillState.Limited, _pill.State);
+        Assert.Equal(PillState.Limited, Assert.Single(_pill.Rows).State);
+        Assert.NotNull(_pill.Elapsed); // 언제 다시 차는지
+        Assert.Same(a, _pill.Target);  // 누르면 그 탭 — 거기서 다른 계정으로 이어할 수 있다
+
+        a.Profile.LastUsage = Usage(100); // 다시 찼다
+        _pill.Refresh();
+        Assert.Equal(PillState.Done, _pill.State);
+    }
+
+    [Fact]
+    public void A_spent_limit_ranks_below_work_and_answers_but_above_idle()
+    {
+        var limited = Add("a");
+        limited.Profile.LastUsage = Usage(60, 0); // 주간을 다 썼다
+        Add("b");
+        _pill.Refresh();
+        Assert.Equal(PillState.Limited, _pill.State);
+
+        var working = Add("c");
+        working.IsBusy = true;
+        Assert.Equal(PillState.Working, _pill.State);
+        Assert.Null(_pill.Target);
+
+        var done = Add("d");
+        done.HasUnread = true;
+        Assert.Same(done, _pill.Target);
+    }
+
+    [Fact]
+    public void Working_on_an_almost_spent_account_is_pointed_out()
+    {
+        var a = Add("a");
+        a.IsBusy = true;
+        Assert.Null(_pill.LimitNote);
+
+        a.Profile.LastUsage = Usage(7);
+        _pill.Refresh();
+        Assert.Equal(PillState.Working, _pill.State);
+        Assert.Contains("7", _pill.LimitNote);
+        Assert.Contains("7", _pill.Rows[0].LimitNote);
+
+        a.Profile.LastUsage = Usage(40);
+        _pill.Refresh();
+        Assert.Null(_pill.LimitNote);
+    }
+
+    [Fact]
+    public void An_api_key_account_has_no_limit_to_report()
+    {
+        TerminalSession session = new(new Profile { Name = "k", Kind = AccountKind.ApiKey, LastUsage = Usage(0) },
+            new ShellCommand("cmd.exe", "", Path.GetTempPath(), null), TerminalKind.Chat);
+        _terminals.Sessions.Add(session);
+
+        Assert.Equal(PillState.Idle, _pill.State);
+    }
 }

@@ -155,6 +155,12 @@ public sealed class AppData
     /// <summary>한도가 얼마 남지 않았을 때 미리 알릴지. 기본 켜짐.</summary>
     public bool LowUsageAlerts { get; set; } = true;
 
+    /// <summary>
+    /// 기본 계정의 한도가 거의 바닥나면 가장 여유 있는 구독 계정을 기본 계정으로 바꿀지(<c>AccountAdvisor.SwitchTarget</c>). 기본은 꺼짐 —
+    /// 계정을 스스로 바꾸는 일이라 사용자가 켰을 때만 한다. 앱 안의 탭은 탭마다 계정이 정해져 있어 영향을 받지 않는다.
+    /// </summary>
+    public bool AutoSwitchDefault { get; set; }
+
     /// <summary>보고 있지 않은 탭의 권한 확인을 화면 구석의 창에서 바로 답할 수 있게 할지. 기본 켜짐.</summary>
     public bool ApproveFromPopup { get; set; } = true;
 

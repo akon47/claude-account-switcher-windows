@@ -396,7 +396,12 @@ public sealed class ProfileStore
     public void RefreshLoginFromHome(Profile p)
     {
         if (p.IsApiKey || AppPaths.IsReadOnly || p.Id != Data.ActiveProfileId || !File.Exists(AppPaths.ClaudeCredentials) || !HomeBelongsTo(p)) return;
-        try { PullHomeLogin(p); }
+        try
+        {
+            // 어느 쪽이든 나중에 갱신된 로그인으로 둘을 맞춘다(같은 계정으로 확인될 때). 예전 로그인 파일은 계정을 알 수 없어 아래의 한 방향 길로 간다.
+            CredentialsSync.Sync([AppPaths.ClaudeCredentials, p.CredentialsPath]);
+            PullHomeLogin(p);
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 쓰는 중 — 있던 것으로 띄운다 */ }
     }
 

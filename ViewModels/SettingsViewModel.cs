@@ -179,6 +179,13 @@ public sealed partial class SettingsViewModel : ObservableObject
         FolderRows.Remove(row);
     }
 
+    /// <summary>기본 계정의 한도가 바닥나면 가장 여유 있는 계정을 기본 계정으로 바꿀지.</summary>
+    public bool AutoSwitchDefault
+    {
+        get => _store.Data.AutoSwitchDefault;
+        set { _store.Data.AutoSwitchDefault = value; _store.Save(); OnPropertyChanged(); }
+    }
+
     public bool LowUsageAlerts
     {
         get => _store.Data.LowUsageAlerts;
@@ -531,7 +538,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             Directory.CreateDirectory(AppPaths.AppDataDir);
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.AppDataDir}\"") { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(SystemTools.Explorer, $"\"{AppPaths.AppDataDir}\"") { UseShellExecute = true });
         }
         catch { /* best effort */ }
     }

@@ -98,7 +98,9 @@ Profile data lives in `%APPDATA%\ClaudeAccountSwitcher\` (not committed to the r
 - **Account per folder** — assign an account to a folder and you're asked before opening it with another one. **Pick the
   account for me** uses that account, or the one with the most limit left.
 - **Limit alerts and history** — when a limit drops below 10% you're told when it refills and which account has room, and
-  **Usage history** shows the last 7 or 30 days.
+  **Usage history** shows the last 7 or 30 days. Optionally, **when the default account runs out the app makes the
+  account with the most room the default** (off by default; you're told and can undo it). The mini window also shows
+  chats that have hit their limit and when it refills, and chats working on an account that is almost out.
 - **Up to date at launch** — right before opening a new window or resuming a session, the app checks your update
   channel and, if a newer Claude Code is out, runs `claude update` first. The session opens on the latest version
   instead of showing *"update installed — restart to apply"* a moment later. On by default; toggle it (or check

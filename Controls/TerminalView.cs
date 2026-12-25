@@ -87,7 +87,7 @@ public sealed class TerminalView : Border
     public TerminalView(TerminalSession session)
     {
         _session = session;
-        _inputMethod = new TerminalInputMethod(this, session.Connection.SendInput, Background0, Foreground0);
+        _inputMethod = new TerminalInputMethod(this, session.Connection.SendInput, () => Columns, Background0, Foreground0);
         DataContext = session;
         Background = new SolidColorBrush(Background0);
         Padding = new Thickness(8, 6, 2, 4);
@@ -189,6 +189,9 @@ public sealed class TerminalView : Border
     {
         if (_terminal is { Rows: > 0, Columns: > 0 } terminal && !_released) _session.Connection.ReportSize(terminal.Columns, terminal.Rows);
     });
+
+    /// <summary>터미널의 지금 열 수(아직 자리를 잡지 않았으면 0).</summary>
+    internal int Columns => _released ? 0 : _terminal?.Columns ?? 0;
 
     private void OnLayoutUpdated(object? sender, EventArgs e) => TryConnect();
 

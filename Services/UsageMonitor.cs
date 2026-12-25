@@ -77,10 +77,30 @@ public sealed class UsageMonitor
     /// </summary>
     public void Observe(Profile p, SessionUsage usage)
     {
+        CheckAutoSwitch(p, usage, DateTimeOffset.Now);
         bool weekly = Crossed(p.Id, true, usage.Weekly), session = Crossed(p.Id, false, usage.Session);
         if (!weekly && !session) return;
         var window = weekly ? usage.Weekly! : usage.Session!; // 둘 다면 더 오래 막히는 주간을 말한다
         RunningLow?.Invoke(new LowUsageAlert(p, weekly, window, AccountAdvisor.Best(_store.Data.Profiles, DateTimeOffset.Now, p.Id)));
+    }
+
+    /// <summary>
+    /// 기본 계정의 한도가 바닥났고 넉넉히 남은 다른 계정이 있다 — 기본 계정을 그 계정으로 바꿀 때다(설정 "기본 계정의 한도를 다 쓰면 …"을
+    /// 켰을 때만 온다). 바꾸는 일은 듣는 쪽이 한다.
+    /// </summary>
+    public event Action<Profile, Profile>? AutoSwitchDue;
+
+    /// <summary>한 번 바꾸자고 한 뒤에는 이 시간 동안 다시 하지 않는다(사용자가 되돌렸을 때 곧바로 또 바꾸지 않게).</summary>
+    internal static readonly TimeSpan AutoSwitchCooldown = TimeSpan.FromMinutes(30);
+
+    private DateTimeOffset _autoSwitchedAt = DateTimeOffset.MinValue;
+
+    internal void CheckAutoSwitch(Profile p, SessionUsage usage, DateTimeOffset now)
+    {
+        if (!_store.Data.AutoSwitchDefault || p.Id != _store.Data.ActiveProfileId || now - _autoSwitchedAt < AutoSwitchCooldown) return;
+        if (AccountAdvisor.SwitchTarget(p, usage, _store.Data.Profiles, now) is not { } target || !_store.HasCredentials(target)) return;
+        _autoSwitchedAt = now;
+        AutoSwitchDue?.Invoke(p, target);
     }
 
     private bool Crossed(string id, bool weekly, UsageWindow? window)

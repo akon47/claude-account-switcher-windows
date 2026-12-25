@@ -135,7 +135,35 @@ Function .onInstSuccess
   ${EndIf}
 FunctionEnd
 
+; 설치 폴더를 직접 준 경우(/D=<폴더> — winget 의 --location 도 이렇게 넘긴다) 그 폴더가 이미 다른 것이 든 폴더일 수 있다.
+; 제거 프로그램은 설치 폴더를 통째로 지우고(RMDir /r), 덮어 설치할 때는 옛 제거 프로그램이 새 설치 폴더를 먼저 비운다 —
+; 그대로 두면 "문서" 같은 폴더를 골랐을 때 그 안의 파일이 모두 사라진다. 우리 것으로 볼 수 없는 폴더(앱 exe 가 없고, 폴더 이름이
+; 앱 이름도 아니고, 비어 있지도 않다)면 그 안에 앱 이름의 폴더를 만들어 거기에 설치한다(대부분의 설치 프로그램이 하는 방식).
+; 이름으로도 보는 까닭: 업데이트가 중간에 끊기면 기본 설치 폴더에 앱 exe 없이 찌꺼기만 남는다 — 그때 다시 설치해도 같은 자리여야 한다.
+Function GuardInstallDir
+  IfFileExists "$INSTDIR\${APP_EXE}" guardDone
+  ${GetFileName} "$INSTDIR" $R1
+  StrCmp $R1 "${PRODUCT_NAME}" guardDone
+  IfFileExists "$INSTDIR\*.*" 0 guardDone
+  ClearErrors
+  FindFirst $R0 $R1 "$INSTDIR\*.*"
+  guardLoop:
+    StrCmp $R1 "" guardEmpty
+    StrCmp $R1 "." guardNext
+    StrCmp $R1 ".." guardNext
+    FindClose $R0
+    StrCpy $INSTDIR "$INSTDIR\${PRODUCT_NAME}"
+    Goto guardDone
+  guardNext:
+    FindNext $R0 $R1
+    Goto guardLoop
+  guardEmpty:
+    FindClose $R0
+  guardDone:
+FunctionEnd
+
 Function .onInit
+  Call GuardInstallDir
   ${GetParameters} $R9
   ClearErrors
   ${GetOptions} $R9 "/UPDATE" $R8

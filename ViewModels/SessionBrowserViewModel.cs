@@ -295,7 +295,7 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
                 (progress, ct) => Task.Run(() => { n = SessionBundle.Export(toExport, dest, AppVersion(), includeWorkdirs, progress, ct); }, ct));
             if (ok && _dialogs.Confirm(L["SessExportTitle"], L.Tr("SessExportDone", n, dest), L["SessExportOpenFolder"], L["SessClose"]))
             {
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{dest}\"") { UseShellExecute = true }); }
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(SystemTools.Explorer, $"/select,\"{dest}\"") { UseShellExecute = true }); }
                 catch { /* best effort */ }
             }
         }

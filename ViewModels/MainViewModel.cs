@@ -713,6 +713,29 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanSwitch))]
     private void Switch(ProfileItemViewModel? item) => DoSwitch(Target(item)?.Profile);
 
+    /// <summary>
+    /// 기본 계정의 한도가 바닥나 앱이 스스로 바꾼다(설정에서 켰을 때 — <c>UsageMonitor.AutoSwitchDue</c>). 묻지 않고 바꾸되 무엇을 왜 바꿨는지 말하고
+    /// 되돌리기를 준다. 바꿨으면 알릴 글, 못 바꿨으면 null(창이 숨어 있으면 App 이 그 글을 트레이 알림으로 보인다).
+    /// </summary>
+    public string? AutoSwitch(Profile from, Profile to)
+    {
+        if (_store.Data.ActiveProfileId != from.Id || !_store.HasCredentials(to)) return null;
+        try
+        {
+            _store.SwitchTo(to);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            return null; // 다음에 다시 — 스스로 하는 일이라 오류 창을 띄우지 않는다
+        }
+        ReloadFromStore();
+        Changed?.Invoke();
+        string room = to.LastUsage is { } usage ? AccountAdvisor.Headroom(usage, DateTimeOffset.Now).ToString("0") : "?";
+        string text = L.Tr("AutoSwitched", from.Name, to.Name, room);
+        ShowToast(text, ToastKind.Info, L["ToastUndo"], new RelayCommand(() => DoSwitch(from)), ToastWithActionDuration);
+        return text;
+    }
+
     /// <summary>지정 프로필로 전환. 트레이 빠른 전환에서도 호출된다. 성공하면 true.</summary>
     public bool DoSwitch(Profile? p)
     {
@@ -846,7 +869,7 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             Directory.CreateDirectory(p.ConfigDir);
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{p.ConfigDir}\"") { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(SystemTools.Explorer, $"\"{p.ConfigDir}\"") { UseShellExecute = true });
         }
         catch (Exception ex) { _dialogs.ShowError(ex.Message); }
     }

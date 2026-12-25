@@ -87,7 +87,7 @@ public sealed partial class ClaudeCliService : ObservableObject
     public void OpenFolder()
     {
         if (Path is null) return;
-        try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{Path}\"") { UseShellExecute = true }); }
+        try { Process.Start(new ProcessStartInfo(SystemTools.Explorer, $"/select,\"{Path}\"") { UseShellExecute = true }); }
         catch (Exception ex) { _dialogs.ShowError(ex.Message); }
     }
 
@@ -301,7 +301,7 @@ public sealed partial class ClaudeCliService : ObservableObject
             {
                 Process.Start(new ProcessStartInfo
                 {
-                    FileName = "powershell.exe",
+                    FileName = SystemTools.PowerShell,
                     Arguments = $"-NoProfile -NoExit -Command \"& '{winget.Replace("'", "''")}' install --id Git.Git -e --source winget --accept-package-agreements --accept-source-agreements\"",
                     UseShellExecute = true,
                 });

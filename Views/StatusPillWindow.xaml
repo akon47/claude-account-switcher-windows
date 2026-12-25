@@ -65,6 +65,10 @@
                 <DataTrigger Binding="{Binding State}" Value="Ended">
                     <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource VermilionBrush}" />
                 </DataTrigger>
+                <!-- 한도를 다 쓴 계정의 탭: 목록에서 남은 한도 0% 를 칠하는 색과 같다 -->
+                <DataTrigger Binding="{Binding State}" Value="Limited">
+                    <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource VermilionBrush}" />
+                </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
 
@@ -176,6 +180,16 @@
                                         Foreground="{DynamicResource SageMistBrush}"
                                         Text="{Binding StateText}"
                                         />
+                                    <!-- 그 계정의 한도가 얼마 안 남았을 때만 -->
+                                    <TextBlock
+                                        DockPanel.Dock="Right"
+                                        Margin="12 0 0 0"
+                                        VerticalAlignment="Center"
+                                        FontSize="12"
+                                        Foreground="{DynamicResource AmberBrush}"
+                                        Style="{StaticResource HideWhenEmpty}"
+                                        Text="{Binding LimitNote}"
+                                        />
                                     <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Foreground="{DynamicResource WhiteBrush}" Text="{Binding Session.Profile.Name}" />
                                     <TextBlock
                                         Margin="7 0 0 0"
@@ -192,6 +206,9 @@
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding State}" Value="Done">
                                     <Setter TargetName="StateText" Property="Foreground" Value="{DynamicResource EmeraldBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding State}" Value="Limited">
+                                    <Setter TargetName="StateText" Property="Foreground" Value="{DynamicResource VermilionBrush}" />
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
@@ -232,6 +249,16 @@
                             Foreground="{DynamicResource SageMistBrush}"
                             Style="{StaticResource HideWhenEmpty}"
                             Text="{Binding Elapsed}"
+                            />
+                        <!-- 일하는 탭의 계정이 한도를 거의 다 썼을 때만: 자리를 비운 사이 멈출 수 있다 -->
+                        <TextBlock
+                            DockPanel.Dock="Right"
+                            Margin="12 0 0 0"
+                            VerticalAlignment="Center"
+                            FontSize="12"
+                            Foreground="{DynamicResource AmberBrush}"
+                            Style="{StaticResource HideWhenEmpty}"
+                            Text="{Binding LimitNote}"
                             />
                         <TextBlock
                             DockPanel.Dock="Left"

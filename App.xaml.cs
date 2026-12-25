@@ -47,6 +47,15 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // 탐색기 메뉴로 뜨면 작업 폴더가 사용자가 우클릭한 폴더다(내려받은 저장소일 수 있다). Windows 는 이름만으로 띄우는 프로그램과 DLL 을
+        // 작업 폴더에서도 찾으므로, 거기 놓인 파일이 대신 실행되지 않게 곧바로 시스템 폴더로 옮긴다. 폴더는 늘 인자(--dir)의 전체 경로로 받는다.
+        // 화면 확인·시험 실행(--screenshot · --sandbox)은 상대 경로 인자를 받으므로 그대로 둔다.
+        if (!e.Args.Contains("--screenshot") && !e.Args.Contains("--sandbox"))
+        {
+            try { Environment.CurrentDirectory = Environment.SystemDirectory; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { /* 그대로 간다 */ }
+        }
+
         // 관리자 권한으로 다시 띄워진 경우(새 메뉴 옵션을 처음 켤 때 1회): 패키지 서명 인증서만 신뢰 등록하고 끝낸다.
         if (e.Args.Contains(ShellPackage.TrustCertificateArgument)) { Shutdown(ShellPackage.TrustCertificateElevated()); return; }
 
@@ -120,6 +129,11 @@ public partial class App : Application
         // 남은 한도 살피기: 조회와 탭이 알려 준 값을 함께 본다.
         var monitor = _services.GetRequiredService<UsageMonitor>();
         monitor.RunningLow += OnRunningLow;
+        // 기본 계정의 한도가 바닥났다(설정에서 켰을 때만 온다): 바꾸고, 관리 창이 안 보이면 트레이로도 알린다(누르면 관리 창 — 거기 되돌리기가 있다).
+        monitor.AutoSwitchDue += (from, to) =>
+        {
+            if (_mainVm.AutoSwitch(from, to) is { } text && _window is not { IsVisible: true }) Notify(L["AutoSwitchedTitle"], text, ShowWindow);
+        };
         // 탭으로 열지 못하면(가상 콘솔·터미널 컨트롤이 이 PC 에서 안 될 때) 예전처럼 새 창으로 연다.
         _terminals.StartFailed += (session, _) => _services.GetRequiredService<LaunchService>().FallBackToWindow(session);
         TerminalAppearance.FontSize = _store.Data.TerminalFontSize ?? TerminalAppearance.DefaultFontSize;
@@ -1216,7 +1230,7 @@ public partial class App : Application
 
     /// <summary>
     /// 작은 창을 꾸민 탭들로 띄운다(화면 확인용 — 프로그램은 띄우지 않는다). <paramref name="state"/>: mixed(일하는 중·권한 확인·끝남·쉬는 중) ·
-    /// working · waiting · question · done · idle · ended. <paramref name="corner"/>: 붙일 구석(tl · tr · bl · br, 기본 br).
+    /// working · waiting · question · done · idle · ended · limit(한도를 다 씀) · low(한도가 얼마 안 남음). <paramref name="corner"/>: 붙일 구석(tl · tr · bl · br, 기본 br).
     /// 유리 배경은 뒤에 무엇이 있느냐에 따라 달라 보이므로, 그림을 깐 창을 그 구석에 먼저 띄워 그 위에서 찍는다.
     /// </summary>
     private Window SamplePill(string state, int tabs, bool expand, string? corner)
@@ -1247,6 +1261,15 @@ public partial class App : Application
                     break;
                 case "ended":
                     session.IsExited = true;
+                    break;
+                case "limit": // 한도를 다 쓴 계정(그 계정의 다른 탭도 함께 그렇게 보인다)
+                    p.LastUsage = new SessionUsage(new UsageWindow(0, DateTimeOffset.Now.AddMinutes(80)), new UsageWindow(46, DateTimeOffset.Now.AddDays(3)), []);
+                    session.HasUnread = true; // claude 에게는 그냥 끝난 일이다 — "끝났어요"가 아니라 한도로 보여야 한다
+                    break;
+                case "low": // 한도가 얼마 안 남은 계정에서 일하는 중
+                    p.LastUsage = new SessionUsage(new UsageWindow(7, DateTimeOffset.Now.AddMinutes(50)), new UsageWindow(46, DateTimeOffset.Now.AddDays(3)), []);
+                    session.IsBusy = true;
+                    session.WorkingSince = DateTime.Now.AddMinutes(-12);
                     break;
             }
             _terminals.Sessions.Add(session);
@@ -1501,8 +1524,12 @@ public partial class App : Application
             nint terminal = host.Handle;
             if (await Task.Run(() => TerminalScreenReader.VisibleText(terminal)) is { } text) await File.WriteAllTextAsync(output + ".screen.txt", text);
             // 커서 자리(조합 중인 글자를 그릴 곳)를 읽는 길도 확인한다 — 화면 픽셀: 왼쪽,위,너비,높이.
+            // cell = 조합 글자를 그릴 때 쓰는 한 칸의 너비(커서가 넓은 글자 위에 있어도 한 칸이어야 한다).
             if (await Task.Run(() => TerminalScreenReader.CursorRect(terminal)) is { } cursor)
-                await File.AppendAllTextAsync(output + ".state.txt", FormattableString.Invariant($"cursor={cursor.X},{cursor.Y},{cursor.Width},{cursor.Height}") + Environment.NewLine);
+            {
+                double cell = Controls.TerminalInputMethod.SingleCell(cursor, terminal, FindDescendant<Controls.TerminalView>(window)?.Columns ?? 0).Width;
+                await File.AppendAllTextAsync(output + ".state.txt", FormattableString.Invariant($"cursor={cursor.X},{cursor.Y},{cursor.Width},{cursor.Height} cell={cell}") + Environment.NewLine);
+            }
         }
 
         nint hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;

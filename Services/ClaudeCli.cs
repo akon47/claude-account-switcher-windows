@@ -147,7 +147,7 @@ public static partial class ClaudeCli
         bool isScript = !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
         return new ProcessStartInfo
         {
-            FileName = isScript ? "cmd.exe" : path,
+            FileName = isScript ? SystemTools.Cmd : path,
             Arguments = isScript ? $"/d /s /c \"\"{path}\" {arguments}\"" : arguments,
             UseShellExecute = false,
             CreateNoWindow = true,

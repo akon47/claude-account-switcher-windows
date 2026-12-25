@@ -16,6 +16,7 @@
     5. screens     설치된 exe 로 모든 화면(--page) x 한국어·영어, 기본 화면 x 14개 언어를 PNG 로(예시 계정, 임시 홈)
                    + 대화 창(앱 안 탭)에 cmd 를 띄워 터미널이 그린 글자까지 확인
     6. uninstall   조용히 제거 → 파일·등록 정보가 남지 않았는지
+    7. custom folder  다른 파일이 든 폴더를 설치 폴더로 주면(/D=) 그 안에 앱 폴더를 만들고, 제거해도 원래 파일이 남는지
 
   결과: <Out>\result.json (단계별 ok·초·메모), <Out>\screens\*.png, <Out>\*.log
   이 스크립트는 사용자의 실제 ~/.claude 를 건드리지 않는다(시험은 임시 폴더, 설치·제거는 이 PC 의 현재 사용자에).
@@ -192,6 +193,30 @@ Step 'uninstall' {
   if (Test-Path $uninstKey) { $left += 'uninstall key' }
   if ($left) { throw "left behind: $($left -join ', ')" }
   'clean'
+}
+
+# 설치 폴더를 직접 준 경우(/D= — winget 의 --location): 다른 파일이 든 폴더면 그 안에 앱 폴더를 만들어야 하고, 설치·제거가 원래 있던
+# 파일을 건드리면 안 된다(Setup.nsi 의 GuardInstallDir — 없으면 제거할 때 고른 폴더가 통째로 지워진다).
+Step 'custom folder' {
+  Stop-App
+  $busy = Join-Path $Out 'busy folder'
+  New-Item -ItemType Directory -Force (Join-Path $busy 'sub') | Out-Null
+  Set-Content (Join-Path $busy 'keep.txt') 'mine'
+  Set-Content (Join-Path $busy 'sub\keep.txt') 'mine'
+  Run-Setup $setup.FullName @("/D=$busy")
+  $nested = Join-Path $busy 'Claude Account Switcher'
+  if (Test-Path (Join-Path $busy 'Claude-Account-Switcher.exe')) { throw 'installed straight into a folder that holds other files' }
+  if (-not (Test-Path (Join-Path $nested 'Claude-Account-Switcher.exe'))) { throw "not installed in $nested" }
+  if ((Get-ItemProperty $uninstKey).InstallLocation -ne $nested) { throw "InstallLocation $((Get-ItemProperty $uninstKey).InstallLocation)" }
+  $p = Wait-Exit (Join-Path $nested 'uninst.exe') @('/S', "_?=$nested")
+  if ($p.ExitCode -ne 0) { throw "uninst exit $($p.ExitCode)" }
+  Start-Sleep 2
+  foreach ($kept in 'keep.txt', 'sub\keep.txt') {
+    if (-not (Test-Path (Join-Path $busy $kept))) { throw "install or uninstall removed $kept" }
+  }
+  if (Test-Path (Join-Path $nested 'Claude-Account-Switcher.exe')) { throw 'app left behind' }
+  if (Test-Path $uninstKey) { throw 'uninstall key left behind' }
+  'kept the folder''s own files'
 }
 
 # 앱이 죽었으면(종료 코드 -1073741819 등) Windows 가 남긴 기록에서 어디서 죽었는지(예외 · 스택 · 모듈)를 결과에 담는다.
