@@ -917,7 +917,7 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   실제 계정·이메일이 들어가지 않고 서버에 묻지 않는다). `--page main|tray|settings|apikey --demo --lang en-US` 결과를
   `docs/images/` 의 main-window(+-light)·tray-menu·settings·api-key-account·usage-history(`--page usage`)·mini-window(`--page pill --expand`,
   작업 표시줄이 안 나오게 자른다).png 로 쓴다. chat-window.png 는 예시 계정의 탭 셋(`--tabs 3 --split grid`)에서 진짜 claude 를 로컬 가짜 응답
-  서버에 붙여 찍는다 — 폴더에 사용자 이름이 보이지 않게 `subst` 드라이브를 작업 폴더로 쓴다. explorer-context-menu.png 만 탐색기 실제 화면이라 손으로 찍는다.
+  서버에 붙여 찍는다 — 폴더에 사용자 이름이 보이지 않게 `subst` 드라이브를 작업 폴더로 쓴다. explorer-context-menu.png 만 탐색기 실제 화면이라 손으로 찍는다. social-preview.png(1280×640)은 README 가 아니라 저장소 설정의 Social preview 에 올리는 그림이다.
 - **끝까지 가는 시험은 `--sandbox <폴더>`**: 사용자 홈과 앱 데이터를 그 폴더(`home\`·`data\`)로 돌리고 평소처럼 트레이에 뜬다.
   레지스트리(자동 실행·탐색기 메뉴)·업데이트 확인·세션 유지는 하지 않고, 쓰고 있는 앱과 단일 인스턴스·탐색기 넘겨받기 통로도 따로 쓴다.
   `--sandbox S --launch <id> --dir <폴더>` 로 탭을 열 수 있다(탐색기 메뉴와 같은 길). 호스트·다시 붙기·배치 복원을 이렇게 확인했다:
