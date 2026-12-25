@@ -193,6 +193,11 @@ public sealed class TerminalView : Border
     /// <summary>터미널의 지금 열 수(아직 자리를 잡지 않았으면 0).</summary>
     internal int Columns => _released ? 0 : _terminal?.Columns ?? 0;
 
+    /// <summary>화면 확인(<c>--compose</c>)용: 조합 중인 글자를 띄워 보고, 그려진 것을 돌려준다(<see cref="TerminalInputMethod.Simulate"/>).</summary>
+    internal void SimulateComposition(string composing) => _inputMethod.Simulate(composing);
+
+    internal (FrameworkElement Content, Rect Box)? ShownComposition => _inputMethod.Shown;
+
     private void OnLayoutUpdated(object? sender, EventArgs e) => TryConnect();
 
     private void OnSessionChanged(object? sender, PropertyChangedEventArgs e)

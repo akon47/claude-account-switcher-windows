@@ -148,8 +148,7 @@ internal sealed class TerminalInputMethod
                 return true;
 
             case NativeMethods.WmImeStartComposition:
-                if (!_preview.IsOpen) _origin = null; // 지난번 자리에 그리지 않는다 — 커서를 다시 읽은 뒤에 보인다
-                LocateCursor();
+                Begin();
                 return true;
 
             case NativeMethods.WmImeComposition:
@@ -194,15 +193,42 @@ internal sealed class TerminalInputMethod
                 }
             }
 
-            _composing = (flags & NativeMethods.GcsCompStr) != 0 ? Read(context, NativeMethods.GcsCompStr) : "";
-            Render();
-            if (_composing.Length > 0) LocateCursor();
+            Show((flags & NativeMethods.GcsCompStr) != 0 ? Read(context, NativeMethods.GcsCompStr) : "");
         }
         finally
         {
             NativeMethods.ImmReleaseContext(hwnd, context);
         }
     }
+
+    private void Begin()
+    {
+        if (!_preview.IsOpen) _origin = null; // 지난번 자리에 그리지 않는다 — 커서를 다시 읽은 뒤에 보인다
+        LocateCursor();
+    }
+
+    private void Show(string composing)
+    {
+        _composing = composing;
+        Render();
+        if (_composing.Length > 0) LocateCursor();
+    }
+
+    /// <summary>
+    /// 화면 확인(<c>--compose</c>)용: 입력기 없이 조합 중인 글자를 띄운다 — 입력기가 조합을 시작해 이 글자를 알려 왔을 때와 같은 길
+    /// (커서 읽기 → 자리·칸 너비 → 그리기)을 탄다. 입력기에서 글자를 받는 부분만 건너뛴다.
+    /// </summary>
+    internal void Simulate(string composing)
+    {
+        Begin();
+        Show(composing);
+    }
+
+    /// <summary>조합 표시가 떠 있으면 그 내용과, 밑줄을 친 조합 글자의 네모(화면 픽셀). 화면 확인에서 그 너비를 잰다.</summary>
+    internal (FrameworkElement Content, Rect Box)? Shown =>
+        _preview is { IsOpen: true, Child: FrameworkElement content } && _composingBox.IsVisible
+            ? (content, new Rect(_composingBox.PointToScreen(default), _composingBox.PointToScreen(new Point(_composingBox.ActualWidth, _composingBox.ActualHeight))))
+            : null;
 
     private static string Read(nint context, int what)
     {

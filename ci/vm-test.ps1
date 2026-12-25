@@ -168,6 +168,12 @@ Step 'screens' {
   $p = Wait-Exit $instExe @('--screenshot', "`"$png`"", '--page', 'terminal', '--lang', 'ko-KR', '--demo', '--run', '"echo C:\Windows\System32"', '--clickpath', '"C:\Windows\System32"', '--wait', '3000') 60
   $paths = if (Test-Path "$png.paths.txt") { Get-Content "$png.paths.txt" -Raw } else { '' }
   if ($p.ExitCode -ne 0 -or $paths -notmatch 'hand cursor=True' -or $paths -notmatch 'open C:\\Windows\\System32') { $bad += "terminal path exit=$($p.ExitCode) [$(($paths -replace '\s+', ' ').Trim())]" }
+  # 한글 조합 글자의 밑줄: claude 가 입력 자리에 흐린 추천 글을 띄워 둔 화면(커서가 한글 위에 있다)에서도 한 글자는 두 칸이어야 한다 —
+  # 0.23.2 까지는 커서 칸을 세 칸으로 읽어 여섯 칸짜리 밑줄이 그려졌다. 입력기 없이 조합 표시만 띄워 그 폭을 잰다.
+  $png = Join-Path "$Out\screens" 'ko-KR-terminal-compose.png'
+  $p = Wait-Exit $instExe @('--screenshot', "`"$png`"", '--page', 'terminal', '--lang', 'ko-KR', '--demo', '--run', "`"$root\ci\fixtures\ghost-suggestion.cmd`"", '--compose', ([string][char]0x3147), '--wait', '3000') 60
+  $state = if (Test-Path "$png.state.txt") { Get-Content "$png.state.txt" -Raw } else { '' }
+  if ($p.ExitCode -ne 0 -or $state -notmatch 'composing=\S+ cells=2 ') { $bad += "composing underline exit=$($p.ExitCode) [$(($state -split "`r?`n" | Select-String 'composing=|cursor=') -join ' ')]" }
   # 떼어 낸 창을 X 로 닫기: 탭이 대화 창으로 돌아오고 창이 닫혀야 한다(0.21.0 까지는 여기서 예외가 났다 — 창의 닫기 처리는
   # 앱에 있어 단위 시험으로는 못 잡는다).
   $png = Join-Path "$Out\screens" 'ko-KR-terminal-detach-close.png'
@@ -177,7 +183,7 @@ Step 'screens' {
   # 터미널 호스트(앱이 꺼져도 탭의 대화를 살려 두는 exe)가 설치 폴더에 들어 있어야 한다 — 없으면 탭이 앱과 함께 꺼진다.
   if (-not (Test-Path "$instDir\terminal-host\Claude-Account-Switcher.TerminalHost.exe")) { $bad += 'terminal host exe missing' }
   if ($bad) { throw "screens failed: $($bad -join ', ')" }
-  "$($jobs.Count + 4) screens"
+  "$($jobs.Count + 5) screens"
 }
 
 Step 'uninstall' {

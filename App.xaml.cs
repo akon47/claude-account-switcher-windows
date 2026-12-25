@@ -1180,7 +1180,7 @@ public partial class App : Application
                     ShowSampleStage(update, stage);
                     await Task.Delay(600);
                 }
-                if (page == "terminal") await RenderTerminalAsync(window, output, int.TryParse(Option("--wait"), out int wait) ? wait : 3000, Option("--type"), Option("--drop"), Option("--dropfiles"), Option("--answer"), args.Contains("--runcommand"), args.Contains("--tabmenu"), Option("--clickpath"));
+                if (page == "terminal") await RenderTerminalAsync(window, output, int.TryParse(Option("--wait"), out int wait) ? wait : 3000, Option("--type"), Option("--drop"), Option("--dropfiles"), Option("--answer"), args.Contains("--runcommand"), args.Contains("--tabmenu"), Option("--clickpath"), Option("--compose"));
                 else if (page == "rowmenu") await RenderRowMenuAsync(window, output, int.TryParse(Option("--row"), out int row) ? row : 0);
                 else if (page == "tray") await RenderTrayMenuAsync(window, output);
                 else if (page == "pill") RenderFromScreen(window, output);
@@ -1423,14 +1423,14 @@ public partial class App : Application
 
     /// <summary>
     /// 대화 창을 찍는다. 터미널은 DirectX 로 그리는 자식 창이라 WPF 렌더(RenderTargetBitmap)에는 비어 나온다 —
-    /// 창을 통째로 그려 주는 PrintWindow 로 찍는다. 찍기 전에 <paramref name="type"/> 을 입력해 볼 수 있다.
+    /// 창을 통째로 그려 주는 PrintWindow 로 찍는다. 찍기 전에 <paramref name="type"/> 을 입력해 볼 수 있고, <paramref name="compose"/> 로 조합 중인 글자를 띄워 볼 수 있다.
     /// </summary>
 
     /// <param name="drop">
     /// 탭을 끌어다 놓은 것처럼 해 본다: <c>탭번호:x,y</c>(창 안의 자리, DIP)를 <c>;</c> 로 이어 적는다. <c>탭번호:out</c> 은 창 밖(떼어 내기).
     /// 마우스를 움직이지 않고, 놓았을 때 일어나는 일(어느 칸의 어디인지 찾기 → 옮기기·나누기·떼기)만 실제 창을 상대로 돌린다.
     /// </param>
-    private async Task RenderTerminalAsync(Window window, string output, int waitMs, string? type, string? drop, string? dropFiles, string? answer, bool runCommand, bool tabMenu, string? clickPath)
+    private async Task RenderTerminalAsync(Window window, string output, int waitMs, string? type, string? drop, string? dropFiles, string? answer, bool runCommand, bool tabMenu, string? clickPath, string? compose)
     {
         await Task.Delay(waitMs);
         if (clickPath is not null) await ClickPathsAsync(window, output, clickPath);
@@ -1511,6 +1511,14 @@ public partial class App : Application
             menu.IsOpen = false;
         }
 
+        // --compose "<글>": 입력기 없이 조합 중인 글자를 띄워 본다(입력기가 그 글자를 알려 온 것과 같은 길). 그려진 네모는 아래에서 남긴다.
+        var composingView = compose is null ? null : FindDescendant<Controls.TerminalView>(window);
+        if (composingView is not null)
+        {
+            composingView.SimulateComposition(compose!);
+            await Task.Delay(900); // 커서를 읽고(백그라운드) 그릴 때까지
+        }
+
         // 탭의 상태(일하는 중 · 확인 필요 · 무엇을 기다리는지)도 남긴다. 첫 줄은 탭 줄에 놓인 순서(끌어서 바꾼 순서를 확인할 때 본다).
         await File.WriteAllLinesAsync(output + ".state.txt", _terminals.Sessions.Select(s =>
             "order=" + string.Join(",", _workspace.Main.Root.Groups.SelectMany(g => g.Tabs).Select(t => t.Profile.Name))).Take(1).Concat(_terminals.Sessions.Select(s =>
@@ -1530,6 +1538,13 @@ public partial class App : Application
                 double cell = Controls.TerminalInputMethod.SingleCell(cursor, terminal, FindDescendant<Controls.TerminalView>(window)?.Columns ?? 0).Width;
                 await File.AppendAllTextAsync(output + ".state.txt", FormattableString.Invariant($"cursor={cursor.X},{cursor.Y},{cursor.Width},{cursor.Height} cell={cell}") + Environment.NewLine);
             }
+            // 조합 글자의 네모(화면 픽셀)와 그것이 몇 칸인지 — 한글 한 글자면 두 칸이어야 한다.
+            if (composingView?.ShownComposition is { } shown && await Task.Run(() => TerminalScreenReader.CursorRect(terminal)) is { } at)
+            {
+                double cell = Controls.TerminalInputMethod.SingleCell(at, terminal, composingView.Columns).Width;
+                await File.AppendAllTextAsync(output + ".state.txt", FormattableString.Invariant(
+                    $"composing={shown.Box.X},{shown.Box.Y},{shown.Box.Width},{shown.Box.Height} cells={shown.Box.Width / cell} cursorCells={at.Width / cell}") + Environment.NewLine);
+            }
         }
 
         nint hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
@@ -1544,7 +1559,25 @@ public partial class App : Application
         {
             Controls.NativeMethods.PrintWindow(hwnd, memory, Controls.NativeMethods.PwRenderFullContent);
             Controls.NativeMethods.SelectObject(memory, previous);
-            var source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(bitmap, 0, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            BitmapSource source = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(bitmap, 0, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            if (composingView?.ShownComposition is { } overlay)
+            {
+                // 조합 표시는 따로 뜬 창이라 위에서 찍히지 않는다 — 그 내용을 제자리(화면 픽셀 기준)에 얹어 한 장으로 만든다.
+                var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(overlay.Content);
+                RenderTargetBitmap content = new((int)Math.Ceiling(overlay.Content.ActualWidth * dpi.DpiScaleX), (int)Math.Ceiling(overlay.Content.ActualHeight * dpi.DpiScaleY),
+                    dpi.PixelsPerInchX, dpi.PixelsPerInchY, System.Windows.Media.PixelFormats.Pbgra32);
+                content.Render(overlay.Content);
+                Point corner = overlay.Content.PointToScreen(default);
+                System.Windows.Media.DrawingVisual merged = new();
+                using (var drawing = merged.RenderOpen())
+                {
+                    drawing.DrawImage(source, new Rect(0, 0, width, height));
+                    drawing.DrawImage(content, new Rect(corner.X - rect.Left, corner.Y - rect.Top, content.PixelWidth, content.PixelHeight));
+                }
+                RenderTargetBitmap all = new(width, height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                all.Render(merged);
+                source = all;
+            }
             PngBitmapEncoder encoder = new();
             encoder.Frames.Add(BitmapFrame.Create(source));
             using var fs = File.Create(output);
