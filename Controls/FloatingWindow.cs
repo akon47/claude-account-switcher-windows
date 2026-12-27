@@ -24,7 +24,6 @@ public class FloatingWindow : Window
     private const double EdgeGap = 8;       // 작업 영역 가장자리에서 적어도 이만큼(DIP)
     private const int DragThreshold = 5;    // 이만큼(px) 움직여야 끌기로 친다
     private const int SpiSetWorkArea = 0x002F;
-    private const int WmDpiChanged = 0x02E0;
 
     private static readonly DependencyPropertyKey HasGlassKey = DependencyProperty.RegisterReadOnly(
         nameof(HasGlass), typeof(bool), typeof(FloatingWindow), new PropertyMetadata(false));
@@ -87,9 +86,16 @@ public class FloatingWindow : Window
     /// <summary>사용자가 창을 끌어 옮겼다.</summary>
     public event Action<FloatingPlacement>? PlacementChanged;
 
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        TextClarity.Apply(this, newDpi);
+    }
+
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        TextClarity.Apply(this, VisualTreeHelper.GetDpi(this));
         _hwnd = new WindowInteropHelper(this).Handle;
         NativeMethods.SetWindowLongPtr(_hwnd, NativeMethods.GwlExStyle,
             NativeMethods.GetWindowLongPtr(_hwnd, NativeMethods.GwlExStyle) | NativeMethods.WsExNoActivate | NativeMethods.WsExToolWindow);
@@ -177,7 +183,7 @@ public class FloatingWindow : Window
             // 해상도·작업 표시줄·배율이 바뀌었다: 같은 구석에 다시 붙인다.
             case NativeMethods.WmDisplayChange:
             case NativeMethods.WmSettingChange when wParam == SpiSetWorkArea:
-            case WmDpiChanged when !IsDragging:
+            case NativeMethods.WmDpiChanged when !IsDragging:
                 Dispatcher.BeginInvoke(Reanchor);
                 break;
         }

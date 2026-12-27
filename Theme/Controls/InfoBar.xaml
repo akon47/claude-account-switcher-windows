@@ -48,16 +48,14 @@
                                    Foreground="{DynamicResource AzureMistBrush}"
                                    Text="&#xE946;" />
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <TextBlock x:Name="Ib_Title"
-                                       FontWeight="SemiBold"
-                                       Foreground="{TemplateBinding Foreground}"
-                                       Text="{TemplateBinding Title}"
-                                       TextWrapping="Wrap" />
-                            <TextBlock x:Name="Ib_Message"
-                                       Margin="0,2,0,0"
-                                       Foreground="{DynamicResource SoftAshBrush}"
-                                       Text="{TemplateBinding Message}"
-                                       TextWrapping="Wrap" />
+                            <ctrl:WordWrapTextBlock x:Name="Ib_Title"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{TemplateBinding Foreground}"
+                                                    Text="{TemplateBinding Title}" />
+                            <ctrl:WordWrapTextBlock x:Name="Ib_Message"
+                                                    Margin="0,2,0,0"
+                                                    Foreground="{DynamicResource SoftAshBrush}"
+                                                    Text="{TemplateBinding Message}" />
                         </StackPanel>
                         <ContentPresenter Grid.Column="2"
                                           Margin="14,0,0,0"
@@ -86,7 +84,11 @@
                     <Trigger Property="Severity" Value="Update">
                         <Setter TargetName="Ib_Icon" Property="Text" Value="&#xE896;" />
                     </Trigger>
+                    <!-- 설명이 없으면 빈 줄을 남기지 않는다 -->
                     <Trigger Property="Message" Value="{x:Null}">
+                        <Setter TargetName="Ib_Message" Property="Visibility" Value="Collapsed" />
+                    </Trigger>
+                    <Trigger Property="Message" Value="">
                         <Setter TargetName="Ib_Message" Property="Visibility" Value="Collapsed" />
                     </Trigger>
                     <Trigger Property="IsVisible" Value="True">

@@ -17,10 +17,9 @@
     <ctrl:ThemedWindow.InputBindings>
         <KeyBinding Key="Escape" Command="{Binding CancelCommand}" />
     </ctrl:ThemedWindow.InputBindings>
-    <StackPanel Margin="22 20">
-        <TextBlock
+    <StackPanel Margin="24 20">
+        <ctrl:WordWrapTextBlock
             Text="{Binding Status}"
-            TextWrapping="Wrap"
             Foreground="{DynamicResource WhiteBrush}"
             />
         <ProgressBar

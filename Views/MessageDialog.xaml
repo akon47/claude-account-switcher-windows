@@ -12,8 +12,8 @@
                    b:DialogResultBehavior.Result="{Binding DialogResult}">
     <ctrl:ThemedWindow.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
-        <Style x:Key="SelectableText" TargetType="TextBox">
-            <Setter Property="IsReadOnly" Value="True" />
+        <Style x:Key="SelectableText" TargetType="ctrl:WordWrapTextBox">
+            <Setter Property="MinHeight" Value="0" />
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
@@ -23,7 +23,7 @@
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="TextBox">
+                    <ControlTemplate TargetType="ctrl:WordWrapTextBox">
                         <ScrollViewer x:Name="PART_ContentHost" Focusable="False" />
                     </ControlTemplate>
                 </Setter.Value>
@@ -31,7 +31,7 @@
         </Style>
     </ctrl:ThemedWindow.Resources>
     <StackPanel>
-        <Grid Margin="22,22,22,24">
+        <Grid Margin="24,22,24,24">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -55,11 +55,11 @@
                     </Style>
                 </TextBlock.Style>
             </TextBlock>
-            <!-- 제목(첫 문단, 굵게) + 본문(흐리게). 둘 다 선택해 복사할 수 있게(오류 문구·수동 설치 명령) 읽기 전용 TextBox 를 글처럼 쓴다 -->
+            <!-- 제목(첫 문단, 굵게) + 본문(흐리게). 둘 다 선택해 복사할 수 있게(오류 문구·수동 설치 명령) 읽기 전용 글 칸을 쓴다 -->
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                <TextBox Text="{Binding Heading, Mode=OneWay}" Style="{StaticResource SelectableText}"
+                <ctrl:WordWrapTextBox Source="{Binding Heading, Mode=OneWay}" Style="{StaticResource SelectableText}"
                          FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource WhiteBrush}" />
-                <TextBox Text="{Binding Body, Mode=OneWay}" Style="{StaticResource SelectableText}" Margin="0,6,0,0"
+                <ctrl:WordWrapTextBox Source="{Binding Body, Mode=OneWay}" Style="{StaticResource SelectableText}" Margin="0,6,0,0"
                          Foreground="{DynamicResource SageMistBrush}"
                          Visibility="{Binding HasBody, Converter={StaticResource BoolToVisibility}}" />
             </StackPanel>

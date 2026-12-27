@@ -65,21 +65,19 @@
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <TextBlock
+        <ctrl:WordWrapTextBlock
             Grid.Row="1"
             MaxWidth="380"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
             TextAlignment="Center"
-            TextWrapping="Wrap"
             Foreground="{DynamicResource SageMistBrush}"
             Text="{loc:Loc UsageHistoryEmpty}"
             Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}"
             />
-        <TextBlock
+        <ctrl:WordWrapTextBlock
             Grid.Row="2"
             FontSize="11"
-            TextWrapping="Wrap"
             Foreground="{DynamicResource SageMistBrush}"
             Text="{loc:Loc UsageHistoryNote}"
             />

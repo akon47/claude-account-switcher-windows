@@ -12,24 +12,24 @@
                    Style="{DynamicResource ThemedWindowStyle}"
                    b:DialogResultBehavior.Result="{Binding DialogResult}">
     <StackPanel>
-    <StackPanel Margin="22,20,22,22">
-        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,0,0,10"
+    <StackPanel Margin="24,20,24,22">
+        <ctrl:WordWrapTextBlock Text="{Binding Message}" Margin="0,0,0,10"
                    Foreground="{DynamicResource WhiteBrush}" />
         <TextBox FontSize="14"
                  b:FocusOnLoadBehavior.IsEnabled="True"
                  Text="{Binding Input, UpdateSourceTrigger=PropertyChanged}" />
-        <TextBlock Text="{Binding Hint}" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
+        <ctrl:WordWrapTextBlock Text="{Binding Hint}" Margin="0,6,0,0" FontSize="11"
                    Foreground="{DynamicResource SageMistBrush}">
-            <TextBlock.Style>
-                <Style TargetType="TextBlock">
+            <ctrl:WordWrapTextBlock.Style>
+                <Style TargetType="ctrl:WordWrapTextBlock">
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding Hint}" Value="">
                             <Setter Property="Visibility" Value="Collapsed" />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
-            </TextBlock.Style>
-        </TextBlock>
+            </ctrl:WordWrapTextBlock.Style>
+        </ctrl:WordWrapTextBlock>
     </StackPanel>
     <Border Style="{DynamicResource DialogFooterStyle}">
         <StackPanel Style="{DynamicResource DialogButtonsPanelStyle}">

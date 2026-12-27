@@ -23,7 +23,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ctrl:EditableTextBlock}">
                     <Grid Background="Transparent">
-                        <Border Padding="3,1" BorderThickness="{Binding BorderThickness, ElementName=PART_TextBox, Mode=OneWay}">
+                        <Border Padding="2,1" BorderThickness="{Binding BorderThickness, ElementName=PART_TextBox, Mode=OneWay}">
                             <TextBlock x:Name="PART_TextBlock"
                                        Margin="0,2"
                                        Cursor="Hand"
@@ -34,8 +34,9 @@
                         </Border>
 
                         <TextBox x:Name="PART_TextBox"
+                                 MinHeight="0"
                                  Margin="0"
-                                 Padding="0,1"
+                                 Padding="0,2"
                                  Foreground="{DynamicResource BlackBrush}"
                                  Background="{DynamicResource OnAccentBrush}"
                                  FontSize="{TemplateBinding FontSize}"

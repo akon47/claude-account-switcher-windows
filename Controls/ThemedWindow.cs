@@ -62,6 +62,8 @@ public class ThemedWindow : Window
     private Button? _restoreButton;
     private Button? _snapHovered;
 
+    static ThemedWindow() => TextClarity.RegisterPopups();
+
     public ThemedWindow()
     {
         CommandBindings.Add(new CommandBinding(SystemCommands.MinimizeWindowCommand, (_, _) => SystemCommands.MinimizeWindow(this)));
@@ -87,6 +89,7 @@ public class ThemedWindow : Window
         HwndSource.FromHwnd(hwnd)?.AddHook(WndProc);
         ApplyDwmAttributes();
         Theming.ThemeManager.Changed += ApplyDwmAttributes; // 테마가 바뀌면 시스템이 그리는 프레임도 맞춘다
+        TextClarity.Apply(this, VisualTreeHelper.GetDpi(this));
         UpdateContentMargin();
     }
 
@@ -99,6 +102,7 @@ public class ThemedWindow : Window
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
         base.OnDpiChanged(oldDpi, newDpi);
+        TextClarity.Apply(this, newDpi);
         UpdateContentMargin();
     }
 

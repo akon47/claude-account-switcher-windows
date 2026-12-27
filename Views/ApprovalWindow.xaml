@@ -8,7 +8,6 @@
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False" Topmost="True"
         FontFamily="Segoe UI" FontSize="13"
-        TextOptions.TextFormattingMode="Display"
         b:CornerPopupBehavior.IsEnabled="True">
     <ItemsControl ItemsSource="{Binding Requests}" Focusable="False">
         <ItemsControl.ItemTemplate>

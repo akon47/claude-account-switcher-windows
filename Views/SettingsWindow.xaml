@@ -21,16 +21,12 @@
             <Setter Property="Margin" Value="0 0 0 12" />
         </Style>
         <Style x:Key="SectionTitle" TargetType="TextBlock" BasedOn="{StaticResource SectionTitleTextBlockStyle}" />
-        <Style x:Key="SectionDesc" TargetType="TextBlock">
+        <Style x:Key="SectionDesc" TargetType="ctrl:WordWrapTextBlock">
             <Setter Property="Margin" Value="0 2 0 10" />
-            <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
         </Style>
-        <Style x:Key="Hint" TargetType="TextBlock">
+        <Style x:Key="Hint" TargetType="ctrl:WordWrapTextBlock" BasedOn="{StaticResource DescriptionWordWrapStyle}">
             <Setter Property="Margin" Value="0 3 56 0" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
         </Style>
         <!-- 켜기/끄기 행: 글자 왼쪽 · 스위치 오른쪽 끝(Windows 11 설정 모양) -->
         <Style x:Key="ToggleRow" TargetType="CheckBox" BasedOn="{StaticResource ToggleSwitchStyle}">
@@ -54,7 +50,7 @@
         <ScrollViewer
             Grid.Row="0"
             VerticalScrollBarVisibility="Auto"
-            Padding="20 18 20 0"
+            Padding="24 18 24 0"
             >
             <!-- "이름 + 고르는 칸" 줄들은 이름 칸의 폭을 함께 써서(SettingLabel) 고르는 칸이 모두 같은 자리에서 시작한다 -->
             <StackPanel Grid.IsSharedSizeScope="True">
@@ -102,27 +98,26 @@
                                     IsChecked="{Binding ModernMenuEnabled, Mode=OneWay}"
                                     Command="{Binding ToggleModernMenuCommand}"
                                     />
-                                <TextBlock
+                                <ctrl:WordWrapTextBlock
                                     Style="{StaticResource Hint}"
                                     Text="{loc:Loc SetModernMenuDesc}"
                                     />
                                 <!-- 진행·결과 한 줄("적용 중…" → "등록했습니다"). 문구가 없으면 자리도 차지하지 않는다. -->
-                                <TextBlock
+                                <ctrl:WordWrapTextBlock
                                     Margin="0 6 0 0"
-                                    TextWrapping="Wrap"
                                     Foreground="{DynamicResource AzureMistBrush}"
                                     Text="{Binding ModernMenuStatus}"
                                     >
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
+                                    <ctrl:WordWrapTextBlock.Style>
+                                        <Style TargetType="ctrl:WordWrapTextBlock">
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding ModernMenuStatus}" Value="">
                                                     <Setter Property="Visibility" Value="Collapsed" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
+                                    </ctrl:WordWrapTextBlock.Style>
+                                </ctrl:WordWrapTextBlock>
                             </StackPanel>
                         </Border>
                         <CheckBox
@@ -130,19 +125,19 @@
                             Content="{loc:Loc SetStatusLine}"
                             IsChecked="{Binding StatusLineEnabled, Mode=TwoWay}"
                             />
-                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetStatusLineDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetStatusLineDesc}" />
                         <CheckBox
                             Style="{StaticResource ToggleRow}"
                             Content="{loc:Loc SetLowUsage}"
                             IsChecked="{Binding LowUsageAlerts, Mode=TwoWay}"
                             />
-                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetLowUsageDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetLowUsageDesc}" />
                         <CheckBox
                             Style="{StaticResource ToggleRow}"
                             Content="{loc:Loc SetAutoSwitch}"
                             IsChecked="{Binding AutoSwitchDefault, Mode=TwoWay}"
                             />
-                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetAutoSwitchDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetAutoSwitchDesc}" />
                         <!-- 테마: Windows 의 설정 따라가기 · 밝게 · 어둡게 -->
                         <Grid Margin="0 14 0 0">
                             <Grid.ColumnDefinitions>
@@ -184,7 +179,7 @@
                                     </StackPanel>
                                 </Border>
                             </Grid>
-                            <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetGlassDesc}" />
+                            <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetGlassDesc}" />
                         </StackPanel>
                         <Grid Margin="0 14 0 0">
                             <Grid.ColumnDefinitions>
@@ -221,8 +216,8 @@
                             Content="{loc:Loc SetOpenInApp}"
                             IsChecked="{Binding OpenInApp, Mode=TwoWay}"
                             />
-                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetOpenInAppDesc}" />
-                        <TextBlock
+                        <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetOpenInAppDesc}" />
+                        <ctrl:WordWrapTextBlock
                             Style="{StaticResource Hint}"
                             Foreground="{DynamicResource AmberBrush}"
                             Text="{loc:Loc SetOpenInAppAdmin}"
@@ -235,7 +230,7 @@
                             IsChecked="{Binding TerminalNotifications, Mode=TwoWay}"
                             IsEnabled="{Binding OpenInApp}"
                             />
-                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetTermNotifyDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetTermNotifyDesc}" />
                         <!-- PC 를 껐다 켜도 열어 둔 탭 다시 열기 -->
                         <CheckBox
                             Style="{StaticResource ToggleRow}"
@@ -243,7 +238,7 @@
                             IsChecked="{Binding RestoreTabs, Mode=TwoWay}"
                             IsEnabled="{Binding OpenInApp}"
                             />
-                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetRestoreTabsDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetRestoreTabsDesc}" />
                         <!-- 대화 창을 닫아 둔 동안 화면에 떠 있는 작은 창 -->
                         <CheckBox
                             Style="{StaticResource ToggleRow}"
@@ -251,14 +246,14 @@
                             IsChecked="{Binding StatusPill, Mode=TwoWay}"
                             IsEnabled="{Binding OpenInApp}"
                             />
-                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetPillDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetPillDesc}" />
                         <CheckBox
                             Style="{StaticResource ToggleRow}"
                             Content="{loc:Loc SetApprove}"
                             IsChecked="{Binding ApproveFromPopup, Mode=TwoWay}"
                             IsEnabled="{Binding OpenInApp}"
                             />
-                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetApproveDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetApproveDesc}" />
                         <Grid Margin="0 12 0 0" IsEnabled="{Binding OpenInApp}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" SharedSizeGroup="SettingLabel" />
@@ -279,15 +274,15 @@
                                 SelectedItem="{Binding SelectedTerminalFont, Mode=TwoWay}"
                                 />
                         </Grid>
-                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetTermFontDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetTermFontDesc}" />
                         <CheckBox
                             Style="{StaticResource ToggleRow}"
                             Content="{loc:Loc SetKeepAwake}"
                             IsChecked="{Binding KeepAwakeWhileWorking, Mode=TwoWay}"
                             IsEnabled="{Binding OpenInApp}"
                             />
-                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetKeepAwakeDesc}" />
-                        <TextBlock Style="{StaticResource SectionDesc}" Margin="0 16 0 10" Text="{loc:Loc SetShellDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetKeepAwakeDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource SectionDesc}" Margin="0 16 0 10" Text="{loc:Loc SetShellDesc}" />
                         <ComboBox
                             Width="220"
                             HorizontalAlignment="Left"
@@ -301,7 +296,7 @@
                             Content="{loc:Loc SetShellAdmin}"
                             IsChecked="{Binding RunAsAdmin, Mode=TwoWay}"
                             />
-                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetShellAdminDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetShellAdminDesc}" />
 
                         <!-- 권한 확인: 세 칸 중 하나(실행할 때 고르기 / 확인받기 / 확인 없이) -->
                         <Border
@@ -312,7 +307,7 @@
                             >
                             <StackPanel>
                                 <TextBlock Foreground="{DynamicResource WhiteBrush}" Text="{loc:Loc SetPermHeader}" />
-                                <TextBlock Style="{StaticResource Hint}" Margin="0 2 0 8" Text="--dangerously-skip-permissions" />
+                                <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Margin="0 2 0 8" Text="--dangerously-skip-permissions" />
                                 <Border Style="{DynamicResource SegmentedPanelStyle}">
                                     <StackPanel Orientation="Horizontal">
                                         <RadioButton GroupName="Perm" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetPermAsk}" IsChecked="{Binding PermAsk, Mode=TwoWay}" />
@@ -320,7 +315,7 @@
                                         <RadioButton GroupName="Perm" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc SetPermSkip}" IsChecked="{Binding PermSkip, Mode=TwoWay}" />
                                     </StackPanel>
                                 </Border>
-                                <TextBlock Style="{StaticResource Hint}" Margin="0 8 0 0" Text="{Binding PermDescription}" />
+                                <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Margin="0 8 0 0" Text="{Binding PermDescription}" />
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -335,18 +330,18 @@
                             Content="{loc:Loc SetShare}"
                             IsChecked="{Binding ShareConfig, Mode=TwoWay}"
                             />
-                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetShareDesc}" />
-                        <TextBlock Margin="0 6 0 0" TextWrapping="Wrap" Foreground="{DynamicResource AzureMistBrush}" Text="{Binding ShareStatus}">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
+                        <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetShareDesc}" />
+                        <ctrl:WordWrapTextBlock Margin="0 6 0 0" Foreground="{DynamicResource AzureMistBrush}" Text="{Binding ShareStatus}">
+                            <ctrl:WordWrapTextBlock.Style>
+                                <Style TargetType="ctrl:WordWrapTextBlock">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding ShareStatus}" Value="">
                                             <Setter Property="Visibility" Value="Collapsed" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                            </ctrl:WordWrapTextBlock.Style>
+                        </ctrl:WordWrapTextBlock>
                     </StackPanel>
                 </Border>
 
@@ -354,7 +349,7 @@
                 <Border Style="{StaticResource SectionCard}">
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetFoldersHeader}" />
-                        <TextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetFoldersDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetFoldersDesc}" />
                         <ItemsControl ItemsSource="{Binding FolderRows}" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -399,7 +394,7 @@
                 <Border Style="{StaticResource SectionCard}">
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetHistoryHeader}" />
-                        <TextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetHistoryDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetHistoryDesc}" />
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" SharedSizeGroup="SettingLabel" />
@@ -421,27 +416,26 @@
                                 SelectedItem="{Binding SelectedRetention, Mode=TwoWay}"
                                 />
                         </Grid>
-                        <TextBlock
+                        <ctrl:WordWrapTextBlock
                             Style="{StaticResource Hint}"
                             Margin="0 8 0 0"
                             Text="{loc:Loc SetHistoryHint}"
                             />
-                        <TextBlock
+                        <ctrl:WordWrapTextBlock
                             Margin="0 6 0 0"
-                            TextWrapping="Wrap"
                             Foreground="{DynamicResource AzureMistBrush}"
                             Text="{Binding RetentionStatus}"
                             >
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
+                            <ctrl:WordWrapTextBlock.Style>
+                                <Style TargetType="ctrl:WordWrapTextBlock">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding RetentionStatus}" Value="">
                                             <Setter Property="Visibility" Value="Collapsed" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
+                            </ctrl:WordWrapTextBlock.Style>
+                        </ctrl:WordWrapTextBlock>
                         <TextBlock
                             Margin="0 6 0 0"
                             FontSize="11"
@@ -455,7 +449,7 @@
                 <Border Style="{StaticResource SectionCard}">
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionTitle}" Text="{loc:Loc SetCliHeader}" />
-                        <TextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetCliDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource SectionDesc}" Text="{loc:Loc SetCliDesc}" />
                         <StackPanel Orientation="Horizontal">
                             <Ellipse>
                                 <Ellipse.Style>
@@ -523,7 +517,7 @@
                             Content="{loc:Loc SetCliAutoUpdate}"
                             IsChecked="{Binding Cli.AutoUpdateBeforeLaunch, Mode=TwoWay}"
                             />
-                        <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetCliAutoUpdateDesc}" />
+                        <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetCliAutoUpdateDesc}" />
 
                         <!-- Git for Windows: 선택 사항(없으면 claude 가 PowerShell 도구로 동작). 없을 때만 설치를 권한다. -->
                         <Border
@@ -564,10 +558,9 @@
                                             </TextBlock.Style>
                                         </TextBlock>
                                     </StackPanel>
-                                    <TextBlock
+                                    <ctrl:WordWrapTextBlock
                                         Margin="16 3 0 0"
                                         FontSize="11"
-                                        TextWrapping="Wrap"
                                         Foreground="{DynamicResource SageMistBrush}"
                                         Text="{loc:Loc SetGitDesc}"
                                         />
@@ -642,10 +635,9 @@
                                 IsChecked="{Binding AutoInstallUpdates, Mode=TwoWay}"
                                 IsEnabled="{Binding AutoUpdateCheck}"
                                 />
-                            <TextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetAutoInstallDesc}" />
-                            <TextBlock
+                            <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetAutoInstallDesc}" />
+                            <ctrl:WordWrapTextBlock
                                 Margin="0 12 0 6"
-                                TextWrapping="Wrap"
                                 Foreground="{DynamicResource SageMistBrush}"
                                 Text="{loc:Loc SetAboutDesc}"
                                 />

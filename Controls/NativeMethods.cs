@@ -298,6 +298,7 @@ internal static class NativeMethods
     public const int WmWindowPosChanging = 0x0046;
     public const int WmDisplayChange = 0x007E;
     public const int WmNcActivate = 0x0086;
+    public const int WmDpiChanged = 0x02E0;
     public const uint SwpNoMove = 0x0002;
     public const uint SwpNoZOrder = 0x0004;
     public const int MonitorDefaultToNearest = 2;

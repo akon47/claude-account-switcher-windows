@@ -34,7 +34,7 @@
         <Style x:Key="Placeholder" TargetType="TextBlock">
             <Setter Property="Visibility" Value="Collapsed" />
             <Setter Property="IsHitTestVisible" Value="False" />
-            <Setter Property="Margin" Value="15 0 9 0" />
+            <Setter Property="Margin" Value="11 0 9 0" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
@@ -47,18 +47,16 @@
         </Style>
 
         <!-- 칸 아래 도움말 -->
-        <Style x:Key="FieldHint" TargetType="TextBlock" BasedOn="{StaticResource DescriptionTextBlockStyle}">
-            <Setter Property="Margin" Value="1 6 0 0" />
-            <Setter Property="LineHeight" Value="16" />
+        <Style x:Key="FieldHint" TargetType="ctrl:WordWrapTextBlock" BasedOn="{StaticResource DescriptionWordWrapStyle}">
+            <Setter Property="Margin" Value="0 6 0 0" />
         </Style>
     </ctrl:ThemedWindow.Resources>
 
     <StackPanel>
-        <StackPanel Margin="22 20 22 22">
+        <StackPanel Margin="24 20 24 22">
             <!-- 이 창이 무엇을 하는지 한 문단(구독 로그인과 무엇이 다른지) -->
-            <TextBlock
+            <ctrl:WordWrapTextBlock
                 Text="{loc:Loc ApiDlgIntro}"
-                TextWrapping="Wrap"
                 LineHeight="19"
                 Foreground="{DynamicResource SageMistBrush}"
                 />
@@ -74,7 +72,7 @@
                     />
                 <TextBlock Text="{Binding KeyPlaceholder}" Tag="{Binding Text, ElementName=KeyBox}" Style="{StaticResource Placeholder}" />
             </Grid>
-            <TextBlock Text="{loc:Loc ApiKeyHint}" Style="{StaticResource FieldHint}" />
+            <ctrl:WordWrapTextBlock Text="{loc:Loc ApiKeyHint}" Style="{StaticResource FieldHint}" />
 
             <!-- 주소(선택): 비우면 Anthropic -->
             <StackPanel Orientation="Horizontal" Margin="0 16 0 0">
@@ -86,9 +84,9 @@
                 <TextBlock Text="{Binding BaseUrlPlaceholder}" Tag="{Binding Text, ElementName=UrlBox}" Style="{StaticResource Placeholder}" />
             </Grid>
             <!-- 평소엔 도움말, 주소 모양이 아니면 같은 자리에서 빨간 안내로 바뀐다(칸이 밀리지 않게) -->
-            <TextBlock>
-                <TextBlock.Style>
-                    <Style TargetType="TextBlock" BasedOn="{StaticResource FieldHint}">
+            <ctrl:WordWrapTextBlock>
+                <ctrl:WordWrapTextBlock.Style>
+                    <Style TargetType="ctrl:WordWrapTextBlock" BasedOn="{StaticResource FieldHint}">
                         <Setter Property="Text" Value="{loc:Loc ApiBaseUrlHint}" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding HasBaseUrlError}" Value="True">
@@ -97,8 +95,8 @@
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
-                </TextBlock.Style>
-            </TextBlock>
+                </ctrl:WordWrapTextBlock.Style>
+            </ctrl:WordWrapTextBlock>
 
             <!-- 모델(선택) -->
             <StackPanel Orientation="Horizontal" Margin="0 16 0 0">
@@ -118,7 +116,7 @@
                     <RadioButton GroupName="ApiAuth" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc ApiAuthToken}" IsChecked="{Binding IsBearer, Mode=TwoWay}" />
                 </StackPanel>
             </Border>
-            <TextBlock Text="{Binding AuthDescription}" Style="{StaticResource FieldHint}" />
+            <ctrl:WordWrapTextBlock Text="{Binding AuthDescription}" Style="{StaticResource FieldHint}" />
 
             <!-- 이름(선택): 비우면 연결 서버로 붙인다 -->
             <StackPanel Orientation="Horizontal" Margin="0 16 0 0">
@@ -136,7 +134,7 @@
                     Text="&#xE72E;"
                     FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                     FontSize="12"
-                    Margin="1 1 7 0"
+                    Margin="0 1 7 0"
                     VerticalAlignment="Center"
                     Foreground="{DynamicResource SageMistBrush}"
                     />

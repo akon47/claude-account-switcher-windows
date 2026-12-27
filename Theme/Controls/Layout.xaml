@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ctrl="clr-namespace:ClaudeAccountSwitcher.Controls"
                     xmlns:theming="clr-namespace:ClaudeAccountSwitcher.Theming">
     <ResourceDictionary.MergedDictionaries>
         <theming:SharedBrushes />
@@ -39,11 +40,18 @@
     <Setter Property="TextWrapping" Value="Wrap" />
 </Style>
 
-<!-- 대화 상자 아래 버튼 줄: 얇은 선 아래 높이 52. 안에는 DialogButtonsPanelStyle 을 놓고, 취소가 왼쪽·주 동작이 맨 오른쪽이다. -->
+<!-- 여러 줄이 될 수 있는 설명: 같은 모양이되 줄이 낱말 가운데에서 바뀌지 않는다 -->
+<Style x:Key="DescriptionWordWrapStyle" TargetType="{x:Type ctrl:WordWrapTextBlock}">
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />
+    <Setter Property="LineHeight" Value="16" />
+</Style>
+
+<!-- 대화 상자 아래 버튼 줄: 본문과 같은 좌우 여백(24), 얇은 선 아래 높이 52. 안에는 DialogButtonsPanelStyle 을 놓고, 취소가 왼쪽·주 동작이 맨 오른쪽이다. -->
 <Style x:Key="DialogFooterStyle" TargetType="{x:Type Border}">
     <Setter Property="BorderBrush" Value="{DynamicResource CharcoalAshBrush}" />
     <Setter Property="BorderThickness" Value="0,1,0,0" />
-    <Setter Property="Padding" Value="20,0" />
+    <Setter Property="Padding" Value="24,0" />
     <Setter Property="Height" Value="53" />
     <Setter Property="SnapsToDevicePixels" Value="True" />
 </Style>

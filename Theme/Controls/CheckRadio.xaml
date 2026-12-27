@@ -42,13 +42,14 @@
                             <Grid>
                                 <!-- Check glyph (checked) -->
                                 <Path x:Name="Chk_CheckMark"
-                                      Margin="3"
-                                      HorizontalAlignment="Center"
-                                      VerticalAlignment="Center"
-                                      Data="M9,20.42L2.79,14.21L5.62,11.38L9,14.77L18.88,4.88L21.71,7.71L9,20.42Z"
-                                      Fill="{DynamicResource OnAccentBrush}"
+                                      Data="M 3,7.25 L 5.75,10 L 11,4"
                                       Opacity="0"
-                                      Stretch="Uniform" />
+                                      Stretch="None"
+                                      Stroke="{DynamicResource OnAccentBrush}"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      StrokeStartLineCap="Round"
+                                      StrokeThickness="1.6" />
                                 <!-- Dash glyph (indeterminate) -->
                                 <Rectangle x:Name="Chk_Dash"
                                            Width="8"

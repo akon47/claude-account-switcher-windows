@@ -119,7 +119,7 @@
             Background="{DynamicResource ControlBackgroundBrush}"
             BorderBrush="{DynamicResource CharcoalAshBrush}"
             BorderThickness="1"
-            CornerRadius="6"
+            CornerRadius="8"
             SnapsToDevicePixels="True"
             >
             <Grid>
@@ -238,12 +238,12 @@
                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}"
                     />
 
-                <TextBlock
+                <ctrl:WordWrapTextBlock
                     Text="{Binding EmptyText}"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    TextWrapping="Wrap"
-                    MaxWidth="360"
+                    MaxWidth="420"
+                    LineHeight="19"
                     TextAlignment="Center"
                     Foreground="{DynamicResource SageMistBrush}"
                     Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}"
@@ -254,7 +254,7 @@
         <!-- 보관 기간 안내: Claude Code 가 오래된 대화를 지운다는 사실과, 기간을 늘리는 길을 목록 바로 아래에 둔다 -->
         <TextBlock
             Grid.Row="2"
-            Margin="2 8 0 0"
+            Margin="0 8 0 0"
             TextWrapping="Wrap"
             Foreground="{DynamicResource SageMistBrush}"
             Visibility="{Binding ShowRetentionHint, Converter={StaticResource BoolToVisibility}}"

@@ -8,7 +8,6 @@
                      Title="{loc:Loc TermWindowTitle}"
                      FontFamily="Segoe UI" FontSize="13"
                      Foreground="{DynamicResource SoftAshBrush}"
-                     TextOptions.TextFormattingMode="Display"
                      UseLayoutRounding="True"
                      IsDragging="{Binding IsDragging, Mode=OneWayToSource}"
                      b:HoverBehavior.IsHovered="{Binding IsHovered}">

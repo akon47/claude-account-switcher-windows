@@ -18,7 +18,7 @@
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     </ctrl:ThemedWindow.Resources>
     <StackPanel>
-    <StackPanel Margin="22 20 22 22">
+    <StackPanel Margin="24 20 24 22">
         <!-- 방식: 끄기 | 항상 | 시간표 — 고른 방식의 설명은 바로 아래 한 줄 -->
         <Border Style="{DynamicResource SegmentedPanelStyle}">
             <StackPanel Orientation="Horizontal">
@@ -27,10 +27,9 @@
                 <RadioButton GroupName="KeepAliveMode" Style="{DynamicResource SegmentedRadioStyle}" Content="{loc:Loc KaModeSchedule}" IsChecked="{Binding IsSchedule, Mode=TwoWay}" />
             </StackPanel>
         </Border>
-        <TextBlock
+        <ctrl:WordWrapTextBlock
             Text="{Binding ModeDescription}"
             Margin="0 10 0 0"
-            TextWrapping="Wrap"
             LineHeight="19"
             Foreground="{DynamicResource SageMistBrush}"
             />
@@ -116,21 +115,18 @@
                 </Grid>
             </Grid>
 
-            <TextBlock
+            <ctrl:WordWrapTextBlock
                 Text="{Binding Preview}"
                 Margin="0 10 0 0"
-                TextWrapping="Wrap"
                 FontWeight="SemiBold"
                 Foreground="{DynamicResource AzureMistBrush}"
                 />
         </StackPanel>
 
-        <TextBlock
+        <ctrl:WordWrapTextBlock
             Text="{loc:Loc KaNote}"
             Margin="0 18 0 0"
-            TextWrapping="Wrap"
-            FontSize="11"
-            Foreground="{DynamicResource SageMistBrush}"
+            Style="{DynamicResource DescriptionWordWrapStyle}"
             />
     </StackPanel>
     <Border Style="{DynamicResource DialogFooterStyle}">

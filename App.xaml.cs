@@ -1061,7 +1061,7 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu|tray|keepalive|skip|confirm|input|update|apikey|terminal] [--height &lt;DIP&gt;] [--no-cli] [--lang &lt;culture&gt;]
+    /// <c>--screenshot &lt;png&gt; [--page main|settings|sessions|rowmenu|tray|keepalive|skip|confirm|input|update|apikey|terminal] [--height &lt;DIP&gt;] [--dpi &lt;96|120|144…&gt;] [--no-cli] [--lang &lt;culture&gt;]
     /// [--update notice|badge] [--stage available|downloading|applying|uptodate|error] [--row &lt;n&gt;] [--edit] [--demo] [--home &lt;dir&gt;] [--data &lt;dir&gt;]
     /// [--run &lt;cmd&gt;] [--dir &lt;folder&gt;] [--tabs &lt;n&gt;] [--split right|down|grid|detach] [--drop &lt;tab:x,y;…&gt;] [--wait &lt;ms&gt;] [--type &lt;text&gt;]</c>: 해당 창을 띄워 렌더링한 뒤
     /// PNG 로 저장하고 종료한다. terminal 은 대화 창에 탭을 하나 열어 찍는다: --row 의 계정으로 claude 를 띄우거나(--dir 폴더에서),
@@ -1144,7 +1144,10 @@ public partial class App : Application
                 int.TryParse(Option("--tabs"), out int tabs) ? tabs : 1, Option("--split")),
             _ => _services.GetRequiredService<MainWindow>(),
         };
-        window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        // 창을 그려 달라고 해서 찍는 화면은 쓰고 있는 화면을 가리지 않게 화면 밖에 띄운다(화면을 그대로 뜨는 것 · 메뉴는 화면 안에 있어야 한다).
+        bool onScreen = Theming.ThemeManager.Glass != Theming.WindowGlass.None || page is "terminal" or "pill" or "rowmenu" or "tray" or "approval";
+        window.WindowStartupLocation = onScreen ? WindowStartupLocation.CenterScreen : WindowStartupLocation.Manual;
+        if (!onScreen) (window.Left, window.Top) = (-20000, 0);
         // --height <DIP>: 스크롤해야 보이는 아래쪽까지 한 장에 담고 싶을 때 창을 길게 띄운다.
         int hi = Array.IndexOf(args, "--height");
         if (hi >= 0 && hi + 1 < args.Length && double.TryParse(args[hi + 1], out double height)) window.Height = height;
@@ -1166,6 +1169,8 @@ public partial class App : Application
             window.Topmost = true;
         }
         window.Show();
+        // --dpi 120|144|…: 그 배율의 모니터에 있는 것처럼 그린다(시스템이 창을 다른 모니터로 옮겼을 때 보내는 것과 같은 신호를 준다).
+        if (int.TryParse(Option("--dpi"), out int askedDpi)) SimulateDpi(window, askedDpi);
 
         _ = Dispatcher.InvokeAsync(async () =>
         {
@@ -1759,6 +1764,23 @@ public partial class App : Application
             if (FindTab(System.Windows.Media.VisualTreeHelper.GetChild(root, i)) is { } inner) return inner;
         }
         return null;
+    }
+
+    /// <summary>창이 다른 배율의 모니터로 옮겨진 것처럼 알린다(모니터의 배율을 바꾸지 않고 125%·150% 화면을 찍으려고).</summary>
+    private static void SimulateDpi(Window window, int dpi)
+    {
+        nint hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        double scale = dpi / System.Windows.Media.VisualTreeHelper.GetDpi(window).PixelsPerInchX;
+        if (scale == 1 || !Controls.NativeMethods.GetWindowRect(hwnd, out var rect)) return;
+        rect.Right = rect.Left + (int)((rect.Right - rect.Left) * scale);
+        rect.Bottom = rect.Top + (int)((rect.Bottom - rect.Top) * scale);
+        nint suggested = System.Runtime.InteropServices.Marshal.AllocHGlobal(System.Runtime.InteropServices.Marshal.SizeOf(rect));
+        try
+        {
+            System.Runtime.InteropServices.Marshal.StructureToPtr(rect, suggested, fDeleteOld: false);
+            Controls.NativeMethods.SendMessage(hwnd, Controls.NativeMethods.WmDpiChanged, dpi | (dpi << 16), suggested);
+        }
+        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(suggested); }
     }
 
     private static void RenderToPng(FrameworkElement element, string output)

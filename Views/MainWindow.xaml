@@ -168,10 +168,9 @@
                     TextWrapping="Wrap"
                     Foreground="{DynamicResource WhiteBrush}"
                     />
-                <TextBlock
+                <ctrl:WordWrapTextBlock
                     Text="{loc:Loc MainSubtitle}"
                     Foreground="{DynamicResource SageMistBrush}"
-                    TextWrapping="Wrap"
                     Margin="0 4 0 0"
                     />
             </StackPanel>
@@ -402,6 +401,7 @@
                     </ListView.ItemContainerStyle>
                     <ListView.View>
                         <GridView>
+                            <!-- 칸의 폭은 14개 언어의 가장 긴 글이 들어가게 잡는다("Mingguan 85% ↻ 3 hr 23 jam", "A partir das 11:00, 3×") -->
                             <!-- 계정: 이름(굵게) + 이메일(흐리게) 두 줄. API 키 계정의 둘째 줄은 "연결 서버 · 키 끝자리" -->
                             <GridViewColumn
                                 Header="{loc:Loc ColName}"
@@ -410,7 +410,9 @@
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel>
+                                            <!-- 왼쪽 -3: 고칠 때 나오는 입력칸의 테두리(1)와 글 여백(2)만큼 물려, 글이 머리글 · 둘째 줄과 같은 자리에서 시작한다 -->
                                             <ctrl:EditableTextBlock
+                                                Margin="-3 0 0 0"
                                                 Text="{Binding EditName, Mode=TwoWay}"
                                                 FontWeight="SemiBold"
                                                 EditOnDoubleClick="False"
@@ -419,7 +421,7 @@
                                                 AcceptCommandParameter="{Binding}"
                                                 />
                                             <!-- 둘째 줄. 꼬리(API 키 끝자리)는 오른쪽에 먼저 자리를 잡아, 칸이 좁으면 앞쪽(서버 이름)만 줄인다 -->
-                                            <DockPanel Margin="3 0 0 0" HorizontalAlignment="Left">
+                                            <DockPanel HorizontalAlignment="Left">
                                                 <TextBlock
                                                     DockPanel.Dock="Right"
                                                     FontSize="11"
@@ -522,7 +524,7 @@
                             <!-- Usage: 남은 한도(녹색→주황→버밀리온) + 리셋 카운트다운(↻) + 모델별 한도 경고(⚠). 툴팁에 세션/주간/모델별 상세. -->
                             <GridViewColumn
                                 Header="{loc:Loc ColSession}"
-                                Width="144"
+                                Width="176"
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
@@ -643,7 +645,7 @@
                                                 Command="{Binding DataContext.ReloginCommand, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"
                                                 CommandParameter="{Binding}"
                                                 >
-                                                <TextBlock Text="{Binding LoginActionText}" TextWrapping="Wrap" MaxWidth="118" />
+                                                <ctrl:WordWrapTextBlock Text="{Binding LoginActionText}" MaxWidth="118" />
                                             </Button>
                                         </StackPanel>
                                         <!-- 로그인이 곧 끝나면(10일 이내) 아래에 주황 링크: 누르면 다시 로그인 -->
@@ -658,7 +660,7 @@
                                             CommandParameter="{Binding}"
                                             >
                                             <!-- 언어에 따라 길어지면 칸 안에서 줄을 바꾼다(잘려서 날짜가 안 보이지 않게) -->
-                                            <TextBlock Text="{Binding LoginExpiryText}" TextWrapping="Wrap" MaxWidth="118" />
+                                            <ctrl:WordWrapTextBlock Text="{Binding LoginExpiryText}" MaxWidth="118" />
                                         </Button>
                                         </StackPanel>
                                     </DataTemplate>
@@ -667,7 +669,7 @@
                             <!-- 자동 시작(세션 유지): 알약 하나. 꺼짐(회색) / 항상·시간표(파랑). 누르면 방식 다이얼로그(끄기·항상·시간표). -->
                             <GridViewColumn
                                 Header="{loc:Loc ColKeepAlive}"
-                                Width="104"
+                                Width="138"
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
@@ -828,9 +830,8 @@
                         Margin="0 12 0 4"
                         Foreground="{DynamicResource WhiteBrush}"
                         />
-                    <TextBlock
+                    <ctrl:WordWrapTextBlock
                         Text="{loc:Loc EmptyBody}"
-                        TextWrapping="Wrap"
                         TextAlignment="Center"
                         Foreground="{DynamicResource SageMistBrush}"
                         />
@@ -945,10 +946,9 @@
                                 </Style>
                             </Ellipse.Style>
                         </Ellipse>
-                        <TextBlock
+                        <ctrl:WordWrapTextBlock
                             Grid.Column="1"
                             Text="{Binding Toast}"
-                            TextWrapping="Wrap"
                             VerticalAlignment="Center"
                             Foreground="{DynamicResource WhiteBrush}"
                             />
@@ -982,10 +982,9 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock
+            <ctrl:WordWrapTextBlock
                 Grid.Column="0"
                 VerticalAlignment="Center"
-                TextWrapping="Wrap"
                 FontSize="11"
                 Foreground="{DynamicResource SageMistBrush}"
                 Text="{loc:Loc MainFooterHint}"

@@ -7,10 +7,6 @@
     </ResourceDictionary.MergedDictionaries>
 <!-- ======================= ComboBox helper resources ======================= -->
 
-<!-- Chevron geometry (chevron path) -->
-<PathGeometry x:Key="Cmb_ChevronDownGeometry"
-              Figures="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z" />
-
 <!-- ToggleButton sub-style: borderless/transparent so the outer Border draws the chrome.
      Carries the chevron Path; rotates 180deg when the drop-down is open. -->
 <Style x:Key="Cmb_ToggleButtonStyle" TargetType="{x:Type ToggleButton}">
@@ -26,15 +22,15 @@
             <ControlTemplate TargetType="{x:Type ToggleButton}">
                 <Border Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
                     <Path x:Name="Cmb_Chevron"
-                          Width="12"
-                          Height="12"
+                          Width="9"
+                          Height="7"
                           HorizontalAlignment="Right"
                           VerticalAlignment="Center"
-                          Margin="0,0,8,0"
-                          Data="{StaticResource Cmb_ChevronDownGeometry}"
-                          Fill="{DynamicResource SageMistBrush}"
+                          Margin="0,0,10,0"
+                          Data="M0.5,1.5 L4.5,5.5 L8.5,1.5"
                           RenderTransformOrigin="0.5,0.5"
-                          Stretch="Uniform">
+                          Stroke="{DynamicResource SageMistBrush}"
+                          StrokeThickness="1.2">
                         <Path.RenderTransform>
                             <RotateTransform x:Name="Cmb_ChevronRotate" Angle="0" />
                         </Path.RenderTransform>
@@ -170,6 +166,7 @@
                             <!-- Editable text box (optional; shown only when IsEditable=True) -->
                             <TextBox x:Name="PART_EditableTextBox"
                                      Grid.Column="0"
+                                     MinHeight="0"
                                      Margin="{TemplateBinding Padding}"
                                      Padding="0"
                                      VerticalContentAlignment="Center"

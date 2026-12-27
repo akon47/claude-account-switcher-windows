@@ -9,6 +9,9 @@
      IMPLICIT input styles (stock WPF TextBox / PasswordBox)
      Self-contained: stock Border + stock ScrollViewer (PART_ContentHost).
      Helper resources prefixed with Tb_.
+     안쪽 여백(Padding)은 템플릿에서 따로 주지 않는다: WPF 가 PART_ContentHost 의 Padding 으로 넣어 준다. 템플릿에서도 주면 두 번 들어가
+     칸이 높아지고 글자가 안쪽으로 밀린다.
+     높이는 글꼴과 상관없이 32 (단추와 같다).
      ============================================================ -->
 
 <!-- Shared selection brush (Azure @ 30% opacity) -->
@@ -25,7 +28,8 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CaretBrush" Value="{DynamicResource WhiteBrush}" />
     <Setter Property="SelectionBrush" Value="{StaticResource Tb_SelectionBrush}" />
-    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="8,4" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -42,8 +46,6 @@
                             CornerRadius="4"
                             SnapsToDevicePixels="True">
                         <ScrollViewer x:Name="PART_ContentHost"
-                                      Margin="{TemplateBinding Padding}"
-                                      Padding="0"
                                       HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                                       VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
                                       Focusable="False"
@@ -104,7 +106,8 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CaretBrush" Value="{DynamicResource WhiteBrush}" />
     <Setter Property="SelectionBrush" Value="{StaticResource Tb_SelectionBrush}" />
-    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="8,4" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -120,8 +123,6 @@
                         CornerRadius="4"
                         SnapsToDevicePixels="True">
                     <ScrollViewer x:Name="PART_ContentHost"
-                                  Margin="{TemplateBinding Padding}"
-                                  Padding="0"
                                   HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                                   VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
                                   Focusable="False"
@@ -160,8 +161,6 @@
                             CornerRadius="4"
                             SnapsToDevicePixels="True">
                         <ScrollViewer x:Name="PART_ContentHost"
-                                      Margin="{TemplateBinding Padding}"
-                                      Padding="0"
                                       VerticalContentAlignment="Center"
                                       Focusable="False"
                                       BorderThickness="0"

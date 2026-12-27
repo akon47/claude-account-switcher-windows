@@ -13,10 +13,10 @@
                    b:DialogResultBehavior.Result="{Binding DialogResult}">
     <!-- 안전한 쪽(확인하며 실행)이 강조·Enter 기본이고, 확인 생략은 빨강으로 구분한다 — Enter 한 번에 위험한 쪽이 골라지지 않게. -->
     <StackPanel>
-    <StackPanel Margin="22,20,22,22">
-        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold"
+    <StackPanel Margin="24,20,24,22">
+        <ctrl:WordWrapTextBlock Text="{Binding Message}" FontSize="13" FontWeight="SemiBold"
                    Foreground="{DynamicResource WhiteBrush}" LineHeight="20" />
-        <TextBlock Text="{loc:Loc SkipDlgBody}" TextWrapping="Wrap" Margin="0,6,0,0"
+        <ctrl:WordWrapTextBlock Text="{loc:Loc SkipDlgBody}" Margin="0,6,0,0"
                    Foreground="{DynamicResource SageMistBrush}" LineHeight="20" />
         <CheckBox Content="{loc:Loc SkipDlgRemember}" Margin="0,16,0,0"
                   IsChecked="{Binding DontAskAgain, Mode=TwoWay}"
