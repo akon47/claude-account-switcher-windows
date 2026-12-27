@@ -21,4 +21,7 @@ public sealed class PaneLayout
 
     /// <summary>그 묶음에서 보이던 탭.</summary>
     public string? Selected { get; set; }
+
+    /// <summary>떼어 낸 창이면 그 창의 자리(나무의 뿌리에만 적는다). 대화 창의 자리는 <c>AppData.TerminalWindowPlacement</c> 에 있다.</summary>
+    public WindowPlacement? Window { get; set; }
 }

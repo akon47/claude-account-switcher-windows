@@ -241,8 +241,12 @@ public sealed class TerminalService : IDisposable
         LimitReset?.Invoke(session);
     }
 
+    /// <summary>사용자가 지금 그 탭을 보고 있는지(창을 가진 App 이 넣어 준다). 없으면 창에서 고른 탭을 보고 있는 것으로 친다.</summary>
+    public Func<TerminalSession, bool>? Watching { get; set; }
+
     private void Track(TerminalSession session)
     {
+        session.Watching = s => Watching?.Invoke(s) ?? s.IsActive;
         session.PropertyChanged += OnSessionPropertyChanged;
         session.Exited += OnExited;
         session.AttentionRequested += OnAttention;
@@ -319,7 +323,6 @@ public sealed class TerminalService : IDisposable
         UpdateKeepAwake();
     }
 
-    /// <summary>상태 파일이 새로 쓰였으면 읽어 탭에 둔다. 스크립트가 임시 파일로 쓴 뒤 바꿔치기하므로 반쯤 쓰인 내용은 오지 않는다.</summary>
     // 훅이 적어 둔 사건(권한 확인·질문을 기다린다)을 읽는다. 읽은 데까지를 기억했다 그 뒤만 본다.
     private void ReadEvents(TerminalSession session)
     {
@@ -348,6 +351,7 @@ public sealed class TerminalService : IDisposable
         catch (UnauthorizedAccessException) { /* 위와 같음 */ }
     }
 
+    /// <summary>상태 파일이 새로 쓰였으면 읽어 탭에 둔다. 스크립트가 임시 파일로 쓴 뒤 바꿔치기하므로 반쯤 쓰인 내용은 오지 않는다.</summary>
     private void ReadStatus(TerminalSession session)
     {
         try

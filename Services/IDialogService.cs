@@ -59,6 +59,9 @@ public interface IDialogService
     /// <summary>계정별 남은 한도의 추이 창을 연다. <paramref name="profile"/> 을 주면 그 계정부터 보여 준다.</summary>
     void ShowUsageHistory(Profile? profile = null);
 
+    /// <summary>대화 창의 단축키 목록을 보인다.</summary>
+    void ShowShortcuts();
+
     /// <summary>저장 위치를 고른다(내보내기). 취소하면 null.</summary>
     string? ShowSaveFile(string title, string filter, string defaultFileName);
 

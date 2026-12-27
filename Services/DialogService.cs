@@ -87,6 +87,8 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
         Show(new UsageHistoryWindow { DataContext = vm });
     }
 
+    public void ShowShortcuts() => Show(new ShortcutsWindow { DataContext = new ShortcutsViewModel() });
+
     public string? ShowSaveFile(string title, string filter, string defaultFileName)
     {
         Microsoft.Win32.SaveFileDialog dlg = new()

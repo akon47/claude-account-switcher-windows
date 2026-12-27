@@ -323,6 +323,60 @@ public class TerminalLayoutTests : IDisposable
     }
 
     [Fact]
+    public void A_detached_window_comes_back_where_it_was()
+    {
+        Open();
+        var b = Open();
+        var detached = _workspace.Detach(b)!;
+        Assert.Null(_workspace.CaptureLayout()[1].Window); // 아직 화면에 놓인 적이 없다
+        (detached.WindowPlacement.Left, detached.WindowPlacement.Top, detached.WindowPlacement.Width, detached.WindowPlacement.Height) = (2100, 80, 800, 500);
+        string saved = System.Text.Json.JsonSerializer.Serialize(_workspace.CaptureLayout()); // 파일을 거친 것과 같게
+
+        TerminalWorkspace restarted = new(_terminals, null!, null!, null!, null!, null!);
+        restarted.ApplyLayout(System.Text.Json.JsonSerializer.Deserialize<List<PaneLayout>>(saved)!);
+
+        var window = Assert.Single(restarted.Windows, w => !w.IsMain);
+        Assert.Equal((2100d, 80d, 800d, 500d), (window.WindowPlacement.Left, window.WindowPlacement.Top, window.WindowPlacement.Width, window.WindowPlacement.Height));
+        Assert.Equal(saved, System.Text.Json.JsonSerializer.Serialize(restarted.CaptureLayout())); // 창을 열지 않아도 잊지 않는다
+    }
+
+    [Fact]
+    public void Number_keys_go_to_that_tab_and_nine_to_the_last()
+    {
+        var a = Open();
+        var b = Open();
+        var c = Open();
+
+        Main.GoToTabCommand.Execute("1");
+        Assert.Same(a, Main.Selected);
+        Main.GoToTabCommand.Execute("2");
+        Assert.Same(b, Main.Selected);
+        Main.GoToTabCommand.Execute("7"); // 그런 탭은 없다
+        Assert.Same(b, Main.Selected);
+        Main.GoToTabCommand.Execute("9");
+        Assert.Same(c, Main.Selected);
+    }
+
+    [Fact]
+    public void Work_that_ends_while_the_window_is_hidden_is_marked_even_on_the_selected_tab()
+    {
+        bool windowInFront = false;
+        _terminals.Watching = s => s.IsActive && windowInFront;
+        var tab = Open();
+        Assert.True(tab.IsActive);
+
+        tab.Program = new ProgramStatus(ProgramState.Working, null, null);
+        tab.Program = new ProgramStatus(ProgramState.Done, null, null);
+        Assert.True(tab.HasUnread); // 대화 창을 닫아 둔 사이에 끝났다 — 작은 창이 "끝났어요"라고 해야 한다
+
+        tab.MarkSeen();
+        windowInFront = true;
+        tab.Program = new ProgramStatus(ProgramState.Working, null, null);
+        tab.Program = new ProgramStatus(ProgramState.Done, null, null);
+        Assert.False(tab.HasUnread); // 보고 있었다
+    }
+
+    [Fact]
     public void Restoring_a_layout_skips_tabs_that_ended_meanwhile()
     {
         var a = Open();

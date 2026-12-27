@@ -22,7 +22,10 @@ internal static class NativeMethods
     public const int DwmwaUseImmersiveDarkMode = 20;
     public const int DwmwaWindowCornerPreference = 33;
     public const int DwmwaBorderColor = 34;
+    public const int DwmwcpDoNotRound = 1;
     public const int DwmwcpRound = 2;
+    public const int DwmwaTransitionsForceDisabled = 3;
+    public const int DwmwaColorNone = unchecked((int)0xFFFFFFFE);
 
     public const int WmMouseWheel = 0x020A;
     public const int MkControl = 0x0008;
@@ -291,6 +294,7 @@ internal static class NativeMethods
     public static extern int SHQueryUserNotificationState(out int state);
 
     public const int QunsAcceptsNotifications = 5;
+    public const int QunsBusy = 2;
 
     // 떠 있는 작은 창(FloatingWindow): 유리 배경 · 모니터의 작업 영역 · 크기가 바뀔 때 자리 맞추기.
     public const int DwmwaSystemBackdropType = 38;
@@ -346,6 +350,26 @@ internal static class NativeMethods
     [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
+
+    [DllImport("user32.dll")]
+    public static extern nint MonitorFromWindow(nint hwnd, int flags);
+
+    [DllImport("user32.dll")]
+    public static extern nint MonitorFromRect(ref Rect rect, int flags);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsIconic(nint hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsZoomed(nint hwnd);
+
+    [DllImport("user32.dll")]
+    public static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(nint hwnd, out int processId);
 
     public delegate bool MonitorEnumProc(nint monitor, nint hdc, nint rect, nint data);
 

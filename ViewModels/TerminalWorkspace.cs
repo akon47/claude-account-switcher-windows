@@ -8,6 +8,9 @@ using ClaudeAccountSwitcher.Services.Terminal;
 
 namespace ClaudeAccountSwitcher.ViewModels;
 
+/// <summary>닫은 탭: 같은 계정·같은 폴더에서 그 대화를 다시 열 수 있게 기억해 둔 것.</summary>
+public sealed record ClosedTab(Profile Profile, string WorkingDirectory, string SessionId, string Label);
+
 /// <summary>
 /// 열려 있는 탭들이 어느 창의 어느 칸에 놓여 있는지를 가진다. 탭(가상 콘솔과 화면 내용)은 <see cref="TerminalService"/> 의 것이고,
 /// 여기는 배치만 다룬다: 대화 창 하나(<see cref="Main"/>)와 떼어 낸 창들, 창마다 칸의 나무(<see cref="PaneNode"/>).
@@ -16,9 +19,6 @@ namespace ClaudeAccountSwitcher.ViewModels;
 /// 대화 창은 비어도 남는다(숨길지는 창이 정한다) · 떼어 낸 창을 닫으면 그 탭들은 대화 창으로 돌아간다(대화를 끝내지 않는다).
 /// </para>
 /// </summary>
-/// <summary>닫은 탭: 같은 계정·같은 폴더에서 그 대화를 다시 열 수 있게 기억해 둔 것.</summary>
-public sealed record ClosedTab(Profile Profile, string WorkingDirectory, string SessionId, string Label);
-
 public sealed class TerminalWorkspace
 {
     /// <summary>기억해 두는 닫은 탭의 수.</summary>
@@ -219,7 +219,6 @@ public sealed class TerminalWorkspace
         return true;
     }
 
-    /// <summary><paramref name="target"/> 칸의 한쪽에 빈 칸을 만든다(곧 탭이 들어온다). 빈 채로 남으면 <see cref="CollapseIfEmpty"/> 로 접는다.</summary>
     /// <summary>
     /// 칸들의 크기를 같게 맞춘다: 같은 방향으로 이어 나눈 칸들은 서로 같은 크기가 되고(셋이면 1/3 씩), 방향이 다른 칸은 한 덩어리로 친다.
     /// </summary>
@@ -235,6 +234,7 @@ public sealed class TerminalWorkspace
             n is PaneSplit s && s.Orientation == orientation ? Span(s.First, orientation) + Span(s.Second, orientation) : 1;
     }
 
+    /// <summary><paramref name="target"/> 칸의 한쪽에 빈 칸을 만든다(곧 탭이 들어온다). 빈 채로 남으면 <see cref="CollapseIfEmpty"/> 로 접는다.</summary>
     public PaneGroup AddGroupBeside(PaneGroup target, SplitSide side)
     {
         var window = target.Window;
@@ -324,7 +324,15 @@ public sealed class TerminalWorkspace
 
     /// <summary>지금 배치를 적는다: 첫째가 대화 창, 나머지가 떼어 낸 창들.</summary>
     public List<PaneLayout> CaptureLayout() =>
-        [Capture(Main.Root), .. Windows.Where(w => !w.IsMain).Select(w => Capture(w.Root))];
+        [Capture(Main.Root), .. Windows.Where(w => !w.IsMain).Select(CaptureWindow)];
+
+    // 아직 띄우지 않은 창(되살려만 둔 창)도 적혀 있던 자리를 그대로 다시 적는다.
+    private static PaneLayout CaptureWindow(TerminalWindowViewModel window)
+    {
+        var layout = Capture(window.Root);
+        if (window.WindowPlacement is { Width: > 0 } placement) layout.Window = placement;
+        return layout;
+    }
 
     private static PaneLayout Capture(PaneNode node) => node switch
     {
@@ -353,6 +361,7 @@ public sealed class TerminalWorkspace
             {
                 if (Ids(layouts[i]).FirstOrDefault(byId.ContainsKey) is not { } firstId) continue;
                 var window = i == 0 ? Main : Detach(byId[firstId]);
+                if (i > 0 && layouts[i].Window is { } placement) window?.RestorePlacement(placement);
                 if (window is not null) Build(layouts[i], window.Root.Groups.First(), byId);
             }
             foreach (var group in Windows.SelectMany(w => w.Root.Groups).ToList()) CollapseIfEmpty(group);

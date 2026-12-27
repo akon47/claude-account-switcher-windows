@@ -17,9 +17,8 @@ namespace ClaudeAccountSwitcher.Controls;
 /// <item>최대화 시 창이 화면 밖으로 밀리는 프레임 두께를 DPI 에 맞게 계산해 <see cref="ContentMargin"/> 으로 노출한다.</item>
 /// </list>
 /// </summary>
-public class ThemedWindow : Window
+public partial class ThemedWindow : Window
 {
-
     /// <summary>최대화 상태에서 콘텐츠를 안쪽으로 밀 여백(프레임이 화면 밖으로 나가는 만큼). 보통 때는 0.</summary>
     public static readonly DependencyProperty ContentMarginProperty = DependencyProperty.Register(
         nameof(ContentMargin), typeof(Thickness), typeof(ThemedWindow), new PropertyMetadata(default(Thickness)));
@@ -70,7 +69,13 @@ public class ThemedWindow : Window
         CommandBindings.Add(new CommandBinding(SystemCommands.MaximizeWindowCommand, (_, _) => SystemCommands.MaximizeWindow(this), (_, e) => e.CanExecute = CanResize));
         CommandBindings.Add(new CommandBinding(SystemCommands.RestoreWindowCommand, (_, _) => SystemCommands.RestoreWindow(this), (_, e) => e.CanExecute = CanResize));
         CommandBindings.Add(new CommandBinding(SystemCommands.CloseWindowCommand, (_, _) => SystemCommands.CloseWindow(this)));
-        StateChanged += (_, _) => UpdateContentMargin();
+        StateChanged += (_, _) => 
+        {
+            // 전체 화면에서 Win+↑ 로 최대화했다: 전체 화면을 끝내고 그 전의 자리에서 최대화한다.
+            if (IsFullScreen && WindowState == WindowState.Maximized) ExitFullScreen(maximize: true);
+            UpdateContentMargin();
+        };
+        InitializeFullScreen();
     }
 
     private bool CanResize => ResizeMode is ResizeMode.CanResize or ResizeMode.CanResizeWithGrip;
@@ -80,6 +85,7 @@ public class ThemedWindow : Window
         base.OnApplyTemplate();
         _maximizeButton = GetTemplateChild("Win_MaximizeButton") as Button;
         _restoreButton = GetTemplateChild("Win_RestoreButton") as Button;
+        ApplyFullScreenTemplate();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -117,11 +123,11 @@ public class ThemedWindow : Window
         {
             int dark = Theming.ThemeManager.IsLight ? 0 : 1;
             NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
-            int round = NativeMethods.DwmwcpRound;
+            int round = IsFullScreen ? NativeMethods.DwmwcpDoNotRound : NativeMethods.DwmwcpRound;
             NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DwmwaWindowCornerPreference, ref round, sizeof(int));
             // 테두리는 테마의 경계색(CharcoalAsh). COLORREF 는 0x00BBGGRR.
             var edge = TryFindResource("CharcoalAshBrush") is SolidColorBrush brush ? brush.Color : Color.FromRgb(0x44, 0x44, 0x44);
-            int color = edge.R | (edge.G << 8) | (edge.B << 16);
+            int color = IsFullScreen ? NativeMethods.DwmwaColorNone : edge.R | (edge.G << 8) | (edge.B << 16);
             NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DwmwaBorderColor, ref color, sizeof(int));
             ApplyBackdrop(hwnd);
         }
@@ -178,8 +184,16 @@ public class ThemedWindow : Window
     {
         switch (msg)
         {
+            case NativeMethods.WmWindowPosChanging when IsFullScreen:
+                KeepFullScreen(hwnd, lParam);
+                break;
+
+            case NativeMethods.WmDisplayChange when IsFullScreen:
+                RefitFullScreen();
+                break;
+
             case NativeMethods.WmNcHitTest:
-                if (CanResize && HitTestMaximizeButton(lParam) is { } button)
+                if (CanResize && !IsFullScreen && HitTestMaximizeButton(lParam) is { } button)
                 {
                     SetSnapHover(button);
                     handled = true;

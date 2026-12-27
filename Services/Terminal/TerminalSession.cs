@@ -242,11 +242,22 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         bool blocked = newValue.State == ProgramState.Blocked && oldValue?.State != ProgramState.Blocked;
         if (!finished && !blocked) return;
 
-        if (finished && !IsActive) HasUnread = true;
+        if (finished && !IsWatched) HasUnread = true;
         AttentionRequested?.Invoke(this, newValue);
     }
 
-    /// <summary>보고 있지 않은 사이에 일이 끝났다(탭에 점으로 알린다). 탭을 고르면 꺼진다.</summary>
+    /// <summary>
+    /// 사용자가 지금 이 탭을 보고 있는지. 창이 앞에 있는지는 창을 가진 쪽(App)이 알려 준다 — 창에서 고른 탭이라는 것만으로는 모자란다:
+    /// 대화 창을 닫아 두면 고른 탭도 보고 있지 않다(그때 끝난 일이 작은 창에 "쉬는 중"으로만 보였다).
+    /// </summary>
+    public Func<TerminalSession, bool>? Watching { get; set; }
+
+    private bool IsWatched => Watching?.Invoke(this) ?? IsActive;
+
+    /// <summary>사용자가 이 탭을 봤다(그 창이 앞으로 왔다 · 창에서 이 탭을 골랐다) — "안 보는 사이 끝남"을 끈다.</summary>
+    public void MarkSeen() => HasUnread = false;
+
+    /// <summary>보고 있지 않은 사이에 일이 끝났다(탭에 점으로 알린다). 탭을 보면 꺼진다.</summary>
     [ObservableProperty]
     private bool _hasUnread;
 
@@ -396,7 +407,7 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
             _idleNotifyAt = null;
             if (Program is null && !IsBusy && !IsExited)
             {
-                if (!IsActive) HasUnread = true;
+                if (!IsWatched) HasUnread = true;
                 // 훅이 걸려 있는데 "기다린다"는 소식이 없었다 = 일을 마쳤다. 훅이 없으면 끝났는지 확인이 필요한지 모른다.
                 AttentionRequested?.Invoke(this, HasAttentionHooks ? new ProgramStatus(ProgramState.Done, null, null) : null);
             }
@@ -409,7 +420,7 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         }
         else
         {
-            if (IsBusy && !IsActive && _busySince is { } since && _lastOutput - since >= MinWorkToNotify) HasUnread = true;
+            if (IsBusy && !IsWatched && _busySince is { } since && _lastOutput - since >= MinWorkToNotify) HasUnread = true;
             _busySince = null;
         }
         IsBusy = busy;
@@ -418,7 +429,7 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     // 창에서 쓰는 탭이 되면 "안 보는 사이 끝남" 표시를 지운다(다른 칸에 보이기만 하는 탭은 아직 본 것이 아니다).
     partial void OnIsActiveChanged(bool value)
     {
-        if (value) HasUnread = false;
+        if (value) MarkSeen();
     }
 
     // 읽기 스레드: 바이트를 글자로 바꿔(조각 경계에 걸린 글자는 디코더가 이어 준다) 모아 두고, UI 스레드에 한 번만 예약한다.
@@ -529,7 +540,6 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         if (!_disposed && !IsExited) _pty?.Write(RedrawKey);
     }
 
-    /// <summary>클립보드 글을 붙여넣는다. 프로그램이 묶음 붙여넣기를 켜 두었으면 표식으로 감싼다(여러 줄이 한 번에 실행되지 않게).</summary>
     /// <summary>
     /// 끌어다 놓은 파일·폴더의 경로를 입력 자리에 넣는다(터미널에 파일을 놓았을 때처럼). claude 는 그림 파일의 경로가 붙여넣어지면
     /// 그 그림을 첨부로 읽는다.
@@ -544,6 +554,7 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         string.Concat(paths.Where(p => p.Length > 0 && !p.Contains('"') && !p.Any(char.IsControl))
             .Select(p => (p.Contains(' ') ? $"\"{p}\"" : p) + " "));
 
+    /// <summary>클립보드 글을 붙여넣는다. 프로그램이 묶음 붙여넣기를 켜 두었으면 표식으로 감싼다(여러 줄이 한 번에 실행되지 않게).</summary>
     public void Paste(string text)
     {
         if (text.Length == 0 || IsExited) return;

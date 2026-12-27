@@ -49,6 +49,12 @@ public sealed class AppData
     /// </summary>
     public List<PaneLayout> TerminalLayout { get; set; } = [];
 
+    /// <summary>
+    /// 업데이트하려고 끝날 때 대화 창이 보이고 있었는지. 새 버전으로 다시 켜지면 그랬을 때만 창을 다시 연다(닫아 두고 작은 창만 보던
+    /// 사람에게 창이 튀어나오지 않게). 읽고 나면 null 로 비운다 — null 이면 이 값을 모르는 옛 버전에서 올라온 것이라 연다.
+    /// </summary>
+    public bool? ReopenTerminals { get; set; }
+
     /// <summary>대화 창 터미널의 글자 크기(pt). null 이면 기본값. 창에서 Ctrl + 휠 · Ctrl+= · Ctrl+- 로 바꾼다.</summary>
     public short? TerminalFontSize { get; set; }
 

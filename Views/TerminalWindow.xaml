@@ -17,6 +17,9 @@
     MinWidth="560"
     MinHeight="360"
     ResizeMode="CanResize"
+    CanFullScreen="True"
+    FullScreenTip="{loc:Loc TermFullScreen}"
+    FullScreenHint="{loc:Loc TermFullScreenHint}"
     WindowStartupLocation="CenterScreen"
     Style="{DynamicResource ThemedWindowStyle}"
     b:WindowPlacementBehavior.Placement="{Binding WindowPlacement}"
@@ -585,6 +588,17 @@
         <KeyBinding Key="T" Modifiers="Ctrl+Shift" Command="{Binding DuplicateCommand}" />
         <KeyBinding Key="W" Modifiers="Ctrl+Shift" Command="{Binding CloseCommand}" />
         <KeyBinding Key="Z" Modifiers="Ctrl+Shift" Command="{Binding ReopenClosedCommand}" />
+        <KeyBinding Key="F11" Command="{x:Static ctrl:ThemedWindow.ToggleFullScreenCommand}" />
+        <KeyBinding Key="F1" Command="{Binding ShowShortcutsCommand}" />
+        <KeyBinding Key="D1" Modifiers="Ctrl" Command="{Binding GoToTabCommand}" CommandParameter="1" />
+        <KeyBinding Key="D2" Modifiers="Ctrl" Command="{Binding GoToTabCommand}" CommandParameter="2" />
+        <KeyBinding Key="D3" Modifiers="Ctrl" Command="{Binding GoToTabCommand}" CommandParameter="3" />
+        <KeyBinding Key="D4" Modifiers="Ctrl" Command="{Binding GoToTabCommand}" CommandParameter="4" />
+        <KeyBinding Key="D5" Modifiers="Ctrl" Command="{Binding GoToTabCommand}" CommandParameter="5" />
+        <KeyBinding Key="D6" Modifiers="Ctrl" Command="{Binding GoToTabCommand}" CommandParameter="6" />
+        <KeyBinding Key="D7" Modifiers="Ctrl" Command="{Binding GoToTabCommand}" CommandParameter="7" />
+        <KeyBinding Key="D8" Modifiers="Ctrl" Command="{Binding GoToTabCommand}" CommandParameter="8" />
+        <KeyBinding Key="D9" Modifiers="Ctrl" Command="{Binding GoToTabCommand}" CommandParameter="9" />
         <KeyBinding Key="F2" Command="{Binding RenameCommand}" />
         <KeyBinding Key="M" Modifiers="Ctrl+Shift" Command="{Binding ToggleZoomCommand}" />
         <KeyBinding Key="D" Modifiers="Ctrl+Shift" Command="{Binding SplitRightCommand}" />

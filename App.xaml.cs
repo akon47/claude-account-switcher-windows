@@ -100,10 +100,10 @@ public partial class App : Application
         if (!_sandboxed)
         {
             var staged = _services.GetRequiredService<UpdateCoordinator>();
-            staged.RestartRequested += Shutdown;
+            staged.RestartRequested += RestartForUpdate;
             staged.IsWindowVisible = () => e.Args.Contains("--show");
             if (staged.InstallStaged(startup: true)) return;
-            staged.RestartRequested -= Shutdown;
+            staged.RestartRequested -= RestartForUpdate;
         }
         _store.PruneOrphanDirs();   // 목록에 없고 데이터도 없는 빈 프로필 폴더 정리
         ProfileStore.PurgeDeleted(); // 30일 지난 삭제 보관 폴더 정리
@@ -147,6 +147,7 @@ public partial class App : Application
         _workspace = _services.GetRequiredService<TerminalWorkspace>();
         _workspace.ShowRequested += ShowTerminalWindow;
         _workspace.WindowAdded += (window, position) => ShowTerminalWindow(window, position);
+        _terminals.Watching = IsWatching;
         _workspace.WindowRemoved += CloseTerminalWindow;
         _services.GetRequiredService<LaunchService>().CanHostTabs = true;
 
@@ -190,7 +191,13 @@ public partial class App : Application
         bool firstRun = _store.Data.Profiles.Count == 0 && !e.Args.Contains("--autostart");
         if (e.Args.Contains("--show") || firstRun) ShowWindow();
         // 업데이트로 다시 켜졌고 대화 창을 쓰고 있었으면(탭이 돌아왔으면) 그 창도 다시 보인다.
-        if (restoredTabs > 0 && e.Args.Contains("--updated")) ShowTerminalWindows();
+        if (e.Args.Contains("--updated"))
+        {
+            bool reopen = _store.Data.ReopenTerminals ?? true;
+            _store.Data.ReopenTerminals = null;
+            _store.Save();
+            if (reopen && restoredTabs > 0) ShowTerminalWindows();
+        }
         // 자동 업데이트의 인스톨러가 설치를 마치고 다시 띄웠다(--updated) → "트레이에서 실행 중" 대신 무엇이 바뀌었는지 알린다.
         string updated = L.Tr("ToastAppUpdated", UpdateService.CurrentVersion.ToString(3));
         if (e.Args.Contains("--updated"))
@@ -215,7 +222,7 @@ public partial class App : Application
 
         // 업데이트: 켜자마자 1회 + 6시간마다 조용히 확인. 새 버전이 있을 때만 안내.
         var updates = _services.GetRequiredService<UpdateCoordinator>();
-        updates.RestartRequested += Shutdown;
+        updates.RestartRequested += RestartForUpdate;
         updates.IsWindowVisible = () => _window is { IsVisible: true };
         // 켜질 때 알아서 업데이트: 창을 하나라도 쓰고 있으면 하지 않는다(늘 떠 있는 작은 창은 쓰는 것으로 치지 않는다).
         updates.IsInUse = () => Windows.OfType<Window>().Any(w => w.IsVisible && w is not StatusPillWindow);
@@ -227,6 +234,14 @@ public partial class App : Application
         };
         updates.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(UpdateCoordinator.HasUpdate)) RebuildMenu(); };
         updates.StartPeriodic();
+    }
+
+    // 설치 프로그램이 이 앱을 바꾸고 다시 켠다: 대화 창을 보고 있었는지 적어 두고 끝낸다.
+    private void RestartForUpdate()
+    {
+        _store.Data.ReopenTerminals = _terminalWindows.Values.Any(w => w.IsVisible);
+        _store.Save();
+        Shutdown();
     }
 
     private static IServiceProvider BuildServiceProvider() => new ServiceCollection()
@@ -616,7 +631,7 @@ public partial class App : Application
         }
 
         _window.Show();
-        if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+        if (_window.WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(_window); // 최대화였으면 최대화로 돌아온다
         _window.Activate();
         // 다른 앱이 포그라운드일 때 Activate 만으로는 앞으로 안 올 수 있어 Topmost 를 잠깐 토글한다.
         _window.Topmost = true;
@@ -648,6 +663,10 @@ public partial class App : Application
             _terminalWindows[vm] = window;
             // 대화 창이 하나라도 보이면 작은 창은 내려가고, 다 닫히면(숨으면) 올라온다. 창을 다시 열었으면 "숨기기"도 푼다.
             var shown = window;
+            // 창을 앞으로 가져왔다 = 보이는 탭을 봤다. 자리는 바뀔 때 적어 둔다 — 업데이트로 앱이 끝나면 닫기 처리를 거치지 않는다.
+            shown.Activated += (_, _) => vm.Selected?.MarkSeen();
+            shown.LocationChanged += (_, _) => RememberPlacement(shown);
+            shown.SizeChanged += (_, _) => RememberPlacement(shown);
             shown.IsVisibleChanged += (_, _) =>
             {
                 if (shown.IsVisible) _pillDismissed = false;
@@ -661,17 +680,22 @@ public partial class App : Application
                     window.Hide();
                     ShowTerminalHideHintOnce();
                 };
-                vm.Emptied += window.Hide;
+                vm.Emptied += () =>
+                {
+                    shown.Hide();
+                    shown.ExitFullScreen(); // 다 끝낸 전체 화면이다 — 다음에 여는 탭은 보통 창에서 시작한다
+                };
             }
             else
             {
                 ReturnTabsOnClose(window, vm);
-                PlaceDetachedWindow(window, position);
+                // 앱을 다시 켜고 되살린 창이면 적어 둔 자리에 뜬다(WindowPlacementBehavior). 새로 떼어 낸 창만 여기서 놓는다.
+                if (vm.WindowPlacement.Width <= 0) PlaceDetachedWindow(window, position);
             }
         }
 
         window.Show();
-        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        if (window.WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(window); // 최대화였으면 최대화로 돌아온다
         window.Activate();
         // 다른 앱이 포그라운드일 때 Activate 만으로는 앞으로 안 올 수 있어 Topmost 를 잠깐 토글한다.
         window.Topmost = true;
@@ -696,6 +720,11 @@ public partial class App : Application
             window.Top = main.Top + 48;
         }
         else window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+    }
+
+    private void RememberPlacement(TerminalWindow window)
+    {
+        if (window.IsLoaded && window.IsVisible && Behaviors.WindowPlacementBehavior.Remember(window)) ScheduleLayoutSave();
     }
 
     private DispatcherTimer? _layoutSave;
@@ -799,8 +828,14 @@ public partial class App : Application
     }
 
     // 전체 화면·발표·방해 금지 중에는 창을 띄우지 않는다(트레이 알림은 Windows 가 알아서 미룬다).
-    private static bool CanShowPopup() =>
-        Controls.NativeMethods.SHQueryUserNotificationState(out int state) != 0 || state == Controls.NativeMethods.QunsAcceptsNotifications;
+    // 다만 전체 화면인 것이 이 앱의 대화 창이면 띄운다 — 다른 탭의 권한 확인은 거기서 답해야 한다.
+    private static bool CanShowPopup()
+    {
+        if (Controls.NativeMethods.SHQueryUserNotificationState(out int state) != 0 || state == Controls.NativeMethods.QunsAcceptsNotifications) return true;
+        if (state != Controls.NativeMethods.QunsBusy) return false;
+        _ = Controls.NativeMethods.GetWindowThreadProcessId(Controls.NativeMethods.GetForegroundWindow(), out int owner);
+        return owner == Environment.ProcessId;
+    }
 
     /// <summary>한도가 10% 아래로 떨어졌다: 언제 다시 차는지, 대신 쓸 만한 계정이 무엇인지까지 알린다.</summary>
     private void OnRunningLow(LowUsageAlert alert)
@@ -821,8 +856,8 @@ public partial class App : Application
     private void OpenTab(TerminalSession session)
     {
         if (_workspace.Find(session)?.Window is not { } target) return;
+        target.SelectCommand.Execute(session); // 먼저 고른다 — 창이 앞으로 오면 그때 보이는 탭을 "봤다"고 친다
         ShowTerminalWindow(target);
-        target.SelectCommand.Execute(session);
     }
 
     // 창이 떠 있는데 뒤에 있으면 작업 표시줄 단추를 깜빡인다(앞으로 가져올 때까지). 알림 풍선을 놓쳐도 어느 창인지 보인다.
@@ -1136,6 +1171,7 @@ public partial class App : Application
             },
             "update" => new UpdateWindow(_services.GetRequiredService<UpdateWindowViewModel>()),
             "input" => new InputDialog { DataContext = new InputDialogViewModel { Title = L["CtxRename"], Message = L["ColName"], Hint = L["TipRename"] } },
+            "shortcuts" => new ShortcutsWindow { DataContext = new ShortcutsViewModel() },
             "usage" => new UsageHistoryWindow { DataContext = SampleUsageHistory(args.Contains("--month")) },
             "approval" => new ApprovalWindow { DataContext = SampleApproval() },
             "pill" => SamplePill(Option("--state") ?? "mixed", int.TryParse(Option("--tabs"), out int pillTabs) ? pillTabs : 4, args.Contains("--expand"), Option("--corner")),
@@ -1580,6 +1616,21 @@ public partial class App : Application
                 await File.AppendAllTextAsync(output + ".state.txt", FormattableString.Invariant(
                     $"composing={shown.Box.X},{shown.Box.Y},{shown.Box.Width},{shown.Box.Height} cells={shown.Box.Width / cell} cursorCells={at.Width / cell}") + Environment.NewLine);
             }
+        }
+
+        // --fullscreen: 전체 화면으로 바꿔 화면을 그대로 뜬다 — 제목 표시줄이 내려온 모습은 <png>, 올라간 뒤는 <png>.hidden.png.
+        if (Environment.GetCommandLineArgs().Contains("--fullscreen") && window is Controls.ThemedWindow full)
+        {
+            full.Topmost = true;
+            full.ToggleFullScreen();
+            await Task.Delay(1200);
+            RenderFromScreen(full, output);
+            await Task.Delay(2500);
+            RenderFromScreen(full, output + ".hidden.png");
+            full.ToggleFullScreen();
+            await Task.Delay(500);
+            RenderFromScreen(full, output + ".after.png");
+            return;
         }
 
         nint hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;

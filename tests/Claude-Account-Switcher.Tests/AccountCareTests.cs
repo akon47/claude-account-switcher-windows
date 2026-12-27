@@ -415,6 +415,7 @@ public sealed class AccountCareTests
         for (int i = 0; i < 150; i++, await Task.Delay(100)) lock (screen) if (screen.ToString().Contains("PS ")) break;
 
         console.Write("half typed"u8); // 사용자가 치다 만 글
+        for (int i = 0; i < 100; i++, await Task.Delay(100)) lock (screen) if (screen.ToString().Contains("half")) break; // 셸이 받아 화면에 비칠 때까지
         await Task.Delay(300);
         var (_, second) = CommandBlocks.Prepare(new CommandBlock(CommandShell.PowerShell, $"$who | Set-Content -Encoding utf8 '{proof}'"));
         console.Write(Encoding.UTF8.GetBytes(Launcher.ClearTypedKeys + second + "\r"));

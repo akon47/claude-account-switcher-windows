@@ -135,8 +135,13 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
 
     public bool HasSessions => Root.Groups.Any(g => g.Tabs.Count > 0);
 
-    /// <summary>창의 기억된 자리. 대화 창만 기억한다 — 떼어 낸 창은 그때그때 놓인다.</summary>
-    public WindowPlacement? WindowPlacement => IsMain ? Workspace.Store.Data.TerminalWindowPlacement ??= new() : null;
+    /// <summary>창의 기억된 자리. 대화 창의 것은 설정에, 떼어 낸 창의 것은 배치(<see cref="PaneLayout.Window"/>)에 적힌다.</summary>
+    public WindowPlacement WindowPlacement => IsMain ? Workspace.Store.Data.TerminalWindowPlacement ??= new() : _placement;
+
+    private WindowPlacement _placement = new();
+
+    /// <summary>적어 둔 자리를 돌려준다(앱을 다시 켜고 떼어 낸 창을 되살릴 때 — 창을 만들기 전에).</summary>
+    internal void RestorePlacement(WindowPlacement placement) => _placement = placement;
 
     /// <summary>대화 창에 탭이 하나도 남지 않았다 → 창을 숨긴다.</summary>
     public event Action? Emptied;
@@ -273,6 +278,19 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
 
     [RelayCommand]
     private void PreviousTab() => StepTab(-1);
+
+    /// <summary>쓰는 칸의 몇째 탭으로(Ctrl+1~8). 9 는 몇 개든 마지막 탭이다(브라우저와 같게).</summary>
+    [RelayCommand]
+    private void GoToTab(string number)
+    {
+        var tabs = ActiveGroup.Tabs;
+        int index = number == "9" ? tabs.Count - 1 : int.Parse(number, System.Globalization.CultureInfo.InvariantCulture) - 1;
+        if (index >= 0 && index < tabs.Count) ActiveGroup.Selected = tabs[index];
+    }
+
+    /// <summary>단축키 목록을 보인다(F1 · [+] 메뉴).</summary>
+    [RelayCommand]
+    private void ShowShortcuts() => Workspace.Dialogs.ShowShortcuts();
 
     private void StepTab(int delta)
     {
@@ -448,6 +466,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         }
 
         if (menu.Count == 0) menu.Add(new TerminalMenuEntry { Header = L["TrayNoProfiles"] });
+        menu.Add(new TerminalMenuEntry { Header = L["KeysTitle"], Gesture = "F1", Command = ShowShortcutsCommand });
     }
 
     /// <summary>이 계정으로 탭을 열어 <paramref name="placement"/> 가 가리키는 칸에 놓는다. 폴더가 null 이면 묻는다.</summary>
@@ -694,6 +713,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     public void Dispose()
     {
         _usageTimer.Stop();
+        Workspace.UsageReported -= OnUsageReported;
         if (_watched is not null) _watched.PropertyChanged -= OnSelectedPropertyChanged;
         ActiveGroup.PropertyChanged -= OnActiveGroupPropertyChanged;
     }

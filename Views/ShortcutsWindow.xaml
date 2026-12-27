@@ -1,0 +1,74 @@
+<ctrl:ThemedWindow
+    x:Class="ClaudeAccountSwitcher.Views.ShortcutsWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ctrl="clr-namespace:ClaudeAccountSwitcher.Controls"
+    xmlns:loc="clr-namespace:ClaudeAccountSwitcher.Localization"
+    Title="{loc:Loc KeysTitle}"
+    Width="560"
+    SizeToContent="Height"
+    ResizeMode="NoResize"
+    ShowInTaskbar="False"
+    WindowStartupLocation="CenterOwner"
+    Style="{DynamicResource ThemedWindowStyle}"
+    >
+    <!-- 연 키(F1)로도, Esc 로도 닫힌다 -->
+    <ctrl:ThemedWindow.InputBindings>
+        <KeyBinding Key="Escape" Command="{x:Static SystemCommands.CloseWindowCommand}" />
+        <KeyBinding Key="F1" Command="{x:Static SystemCommands.CloseWindowCommand}" />
+    </ctrl:ThemedWindow.InputBindings>
+
+    <ItemsControl
+        ItemsSource="{Binding Groups}"
+        Margin="24 18 24 12"
+        Focusable="False"
+        >
+        <ItemsControl.ItemTemplate>
+            <DataTemplate>
+                <StackPanel Margin="0 0 0 14">
+                    <TextBlock
+                        Style="{DynamicResource SectionTitleTextBlockStyle}"
+                        Text="{Binding Title}"
+                        Margin="0 0 0 4"
+                        />
+                    <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0 3">
+                                    <ItemsControl
+                                        DockPanel.Dock="Right"
+                                        ItemsSource="{Binding Keys}"
+                                        VerticalAlignment="Center"
+                                        Focusable="False"
+                                        >
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border
+                                                    Margin="6 0 0 0"
+                                                    Padding="7 2 7 3"
+                                                    CornerRadius="4"
+                                                    BorderThickness="1"
+                                                    Background="{DynamicResource CharcoalAshBrush}"
+                                                    BorderBrush="{DynamicResource DimGrayBrush}"
+                                                    SnapsToDevicePixels="True"
+                                                    >
+                                                    <TextBlock Text="{Binding}" FontSize="12" Foreground="{DynamicResource WhiteBrush}" />
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <ctrl:WordWrapTextBlock Text="{Binding Text}" VerticalAlignment="Center" />
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </DataTemplate>
+        </ItemsControl.ItemTemplate>
+    </ItemsControl>
+</ctrl:ThemedWindow>

@@ -167,6 +167,8 @@ account's `settings.json`. DPAPI-based encryption at rest is on the roadmap.
   - **Many chats in one window**: each tab can use a different account, and the window splits left/right and top/bottom
     so chats sit side by side. Drag a tab to reorder it, move it to another pane, drop it on a pane's edge to split, or
     drop it outside the window to tear it off (the tab menu and shortcuts do the same).
+  - **Full screen**: F11 (or the title bar button) gives the whole screen to your chats. Move the mouse to the top edge and
+    the title bar slides down. F1 lists every shortcut, and Ctrl+1–9 jumps straight to a tab.
   - **Status bar**: account, plan, working folder, model, context and remaining limits (5-hour and weekly) show live
     under the terminal, from the values Claude reports. When a limit runs out you can **continue in another account**
     right there.

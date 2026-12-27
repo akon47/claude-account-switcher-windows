@@ -196,6 +196,10 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
         SelectedSource = src;
     }
 
+    // 목록을 채우기 시작한 횟수. 읽는 동안 다른 계정·파일·백업으로 넘어갔으면 늦게 끝난 앞의 결과를 버린다
+    // (안 그러면 대화가 많은 계정의 목록이 나중에 도착해 지금 고른 계정의 것처럼 보인다).
+    private int _loads;
+
     /// <summary>선택한 소스 계정의 세션을 백그라운드에서 훑어 목록을 채운다.</summary>
     private async Task LoadAsync(AccountChoice source)
     {
@@ -203,20 +207,22 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
         FileSourceName = null;
         ReplaceSessions([]);
 
+        int load = ++_loads;
         IsBusy = true;
         var p = source.Profile;
         bool isActive = p.Id == _store.Data.ActiveProfileId;
         try
         {
-            ReplaceSessions(await Task.Run(() => _sessions.ListForProfile(p, isActive)), fromAccount: true);
+            var list = await Task.Run(() => _sessions.ListForProfile(p, isActive));
+            if (load == _loads) ReplaceSessions(list, fromAccount: true);
         }
         catch (Exception ex)
         {
-            _dialogs.ShowError(ex.Message);
+            if (load == _loads) _dialogs.ShowError(ex.Message);
         }
         finally
         {
-            IsBusy = false;
+            if (load == _loads) IsBusy = false;
         }
     }
 
@@ -305,6 +311,14 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
         }
     }
 
+    // 계정 선택을 풀고(파일·백업 목록으로 넘어간다) 아직 읽고 있던 계정의 목록은 버린다.
+    private void LeaveAccount()
+    {
+        _loads++;
+        IsBusy = false;
+        SelectedSource = null;
+    }
+
     /// <summary>번들 파일(.claudesession)을 열어 안의 세션들을 목록에 채운다(가져오기 모드).</summary>
     [RelayCommand]
     private async Task ImportFromFile()
@@ -319,7 +333,7 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
                 (progress, ct) => Task.Run(() => { list = SessionBundle.Read(path, progress, ct); }, ct));
             if (!ok || list is null) return;
 
-            SelectedSource = null; // 계정 선택 해제 → 파일 모드
+            LeaveAccount();
             IsFileSource = true;
             FileSourceName = Path.GetFileName(path);
             ReplaceSessions(list);
@@ -340,12 +354,13 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
     private async Task ShowBackups()
     {
         IReadOnlyList<SessionEntry> list = [];
+        int load = ++_loads;
         IsBusy = true;
         try { list = await Task.Run(() => _sessions.ListBackups(L["SessBackupSource"])); }
         catch (Exception ex) { _dialogs.ShowError(ex.Message); }
-        finally { IsBusy = false; }
+        if (load != _loads) return; // 그 사이에 계정을 골랐다
 
-        SelectedSource = null; // 계정 선택 해제 → 파일 모드
+        LeaveAccount();
         IsFileSource = true;
         FileSourceName = L["SessBackupSource"];
         ReplaceSessions(list);

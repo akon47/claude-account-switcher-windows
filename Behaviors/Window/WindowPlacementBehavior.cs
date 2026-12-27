@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using ClaudeAccountSwitcher.Controls;
 using ClaudeAccountSwitcher.Models;
 
 namespace ClaudeAccountSwitcher.Behaviors;
@@ -50,27 +51,36 @@ public static class WindowPlacementBehavior
         if (visible.IsEmpty || visible.Width < 100 || visible.Height < 60) return; // 타이틀바를 잡을 만큼은 보여야 한다
 
         w.WindowStartupLocation = WindowStartupLocation.Manual;
-        w.Left = p.Left;
-        w.Top = p.Top;
-        w.Width = p.Width;
-        w.Height = p.Height;
-        if (p.IsMaximized) w.WindowState = WindowState.Maximized;
+        // 값을 먼저 다 읽어 둔 것(saved)으로 놓는다: 하나를 바꿀 때마다 "자리가 바뀌었다"가 와서 기억값(p)이 그 순간의 자리로 고쳐진다.
+        bool maximized = p.IsMaximized;
+        w.Left = saved.Left;
+        w.Top = saved.Top;
+        w.Width = saved.Width;
+        w.Height = saved.Height;
+        if (maximized) w.WindowState = WindowState.Maximized;
     }
 
     private static void OnClosing(object? sender, EventArgs e)
     {
-        if (sender is not Window w || GetPlacement(w) is not { } p) return;
-        if (w.WindowState == WindowState.Minimized) return; // 최소화 상태는 기억하지 않는다
+        if (sender is Window w && Remember(w) && GetSaveCommand(w) is { } cmd && cmd.CanExecute(null)) cmd.Execute(null);
+    }
 
-        Rect bounds = w.WindowState == WindowState.Maximized ? w.RestoreBounds : new Rect(w.Left, w.Top, w.Width, w.Height);
-        if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return;
+    /// <summary>창의 지금 자리를 기억값에 적는다(파일에 남기는 것은 부르는 쪽). 적을 것이 없으면 false.</summary>
+    public static bool Remember(Window w)
+    {
+        if (GetPlacement(w) is not { } p) return false;
+        if (w.WindowState == WindowState.Minimized) return false; // 최소화 상태는 기억하지 않는다
+
+        // 전체 화면이면 그 전의 자리를 기억한다(다음에 켰을 때 제목 표시줄 없는 창으로 시작하지 않게).
+        var before = (w as ThemedWindow)?.BeforeFullScreen;
+        Rect bounds = before?.Bounds ?? (w.WindowState == WindowState.Maximized ? w.RestoreBounds : new Rect(w.Left, w.Top, w.Width, w.Height));
+        if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return false;
 
         p.Left = bounds.Left;
         p.Top = bounds.Top;
         p.Width = bounds.Width;
         p.Height = bounds.Height;
-        p.IsMaximized = w.WindowState == WindowState.Maximized;
-
-        if (GetSaveCommand(w) is { } cmd && cmd.CanExecute(null)) cmd.Execute(null);
+        p.IsMaximized = before?.Maximized ?? w.WindowState == WindowState.Maximized;
+        return true;
     }
 }

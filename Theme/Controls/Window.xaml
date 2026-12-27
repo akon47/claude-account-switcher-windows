@@ -11,6 +11,9 @@
     <Geometry x:Key="Win_MinimizeGlyph">M0,5 L10,5 L10,6 L0,6 Z</Geometry>
     <Geometry x:Key="Win_MaximizeGlyph">F0 M0,0 L10,0 L10,10 L0,10 Z M1,1 L9,1 L9,9 L1,9 Z</Geometry>
     <Geometry x:Key="Win_RestoreGlyph">F0 M3,0 L10,0 L10,7 L3,7 Z M4,1 L9,1 L9,6 L4,6 Z M0,3 L7,3 L7,10 L0,10 Z M1,4 L6,4 L6,9 L1,9 Z</Geometry>
+    <!--  전체 화면: 바깥을 향한 네 모서리 / 끝내기: 안쪽을 향한 네 모서리  -->
+    <Geometry x:Key="Win_FullScreenGlyph">M0,0 L4,0 L4,1 L1,1 L1,4 L0,4 Z M6,0 L10,0 L10,4 L9,4 L9,1 L6,1 Z M0,6 L1,6 L1,9 L4,9 L4,10 L0,10 Z M9,6 L10,6 L10,10 L6,10 L6,9 L9,9 Z</Geometry>
+    <Geometry x:Key="Win_ExitFullScreenGlyph">M3,0 L4,0 L4,4 L0,4 L0,3 L3,3 Z M6,0 L7,0 L7,3 L10,3 L10,4 L6,4 Z M0,6 L4,6 L4,10 L3,10 L3,7 L0,7 Z M6,6 L10,6 L10,7 L7,7 L7,10 L6,10 Z</Geometry>
     <Geometry x:Key="Win_CloseGlyph">M0,0.8 L0.8,0 L5,4.2 L9.2,0 L10,0.8 L5.8,5 L10,9.2 L9.2,10 L5,5.8 L0.8,10 L0,9.2 L4.2,5 Z</Geometry>
 
 <!--
@@ -27,6 +30,8 @@
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="SnapsToDevicePixels" Value="True" />
+    <!-- 창 버튼은 포커스를 받지 않는다(Windows 의 다른 창과 같다) — 누른 뒤에도 치던 곳에 그대로 칠 수 있게 -->
+    <Setter Property="Focusable" Value="False" />
     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
     <Setter Property="Tag" Value="{DynamicResource CharcoalAshBrush}" />
@@ -144,6 +149,21 @@
               ResizeBorderThickness="0"
               UseAeroCaptionButtons="False" />
 
+<!--  전체 화면: 제목 표시줄 자리도 크기 조절 테두리도 없다.  -->
+<WindowChrome x:Key="Win_FullScreenChrome"
+              CaptionHeight="0"
+              CornerRadius="0"
+              GlassFrameThickness="1"
+              ResizeBorderThickness="0"
+              UseAeroCaptionButtons="False" />
+
+<WindowChrome x:Key="Win_FullScreenGlassChrome"
+              CaptionHeight="0"
+              CornerRadius="0"
+              GlassFrameThickness="-1"
+              ResizeBorderThickness="0"
+              UseAeroCaptionButtons="False" />
+
 <!--  Themed dark Window with custom WindowChrome title bar.  -->
 <!--  Assumes the base window class (ThemedWindow) registers CommandBindings for the SystemCommands routed commands
       and exposes ContentMargin (maximized frame compensation).  -->
@@ -168,13 +188,15 @@
                         BorderThickness="{TemplateBinding BorderThickness}">
                     <Grid x:Name="Win_ContentMargin" Margin="{Binding ContentMargin, RelativeSource={RelativeSource TemplatedParent}}">
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="32" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
                         <!--  Title bar  -->
                         <!--  바탕은 창(Win_LayoutRoot)이 칠한다 — 여기서 또 칠하면 유리 배경을 덮는다. Transparent 는 눌림을 받으려고 둔다.  -->
-                        <Border Grid.Row="0"
+                        <Decorator x:Name="Win_TitleBarHome" Grid.Row="0">
+                        <Border x:Name="Win_TitleBar"
+                                Height="32"
                                 Background="Transparent"
                                 BorderBrush="{DynamicResource CharcoalAshBrush}"
                                 BorderThickness="0,0,0,1">
@@ -219,6 +241,22 @@
 
                                 <!--  Caption buttons (right)  -->
                                 <StackPanel Grid.Column="3" Orientation="Horizontal">
+                                    <!--  전체 화면(있는 창만)  -->
+                                    <Button x:Name="Win_FullScreenButton"
+                                            AutomationProperties.Name="Full screen"
+                                            Command="{x:Static ctrl:ThemedWindow.ToggleFullScreenCommand}"
+                                            Style="{StaticResource Win_CaptionButtonStyle}"
+                                            ToolTip="{Binding FullScreenTip, RelativeSource={RelativeSource TemplatedParent}}"
+                                            Visibility="Collapsed"
+                                            WindowChrome.IsHitTestVisibleInChrome="True">
+                                        <Path x:Name="Win_FullScreenPath"
+                                              Width="10"
+                                              Height="10"
+                                              Data="{StaticResource Win_FullScreenGlyph}"
+                                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                              Stretch="None" />
+                                    </Button>
+
                                     <!--  Minimize  -->
                                     <Button x:Name="Win_MinimizeButton"
                                             AutomationProperties.Name="Minimize"
@@ -278,6 +316,38 @@
                                 </StackPanel>
                             </Grid>
                         </Border>
+                        </Decorator>
+
+                        <!--  전체 화면에서 마우스를 맨 위에 대면 내려오는 제목 표시줄(위의 것을 여기로 옮겨 온다 — ThemedWindow.FullScreen).
+                              비치는 창이라도 바탕이 불투명하므로 글자는 또렷하게(ClearType) 그린다.  -->
+                        <Popup x:Name="Win_TitleBarPopup"
+                               Width="{Binding ActualWidth, ElementName=Win_LayoutRoot}"
+                               AllowsTransparency="True"
+                               Focusable="False"
+                               Placement="Relative"
+                               PlacementTarget="{Binding ElementName=Win_LayoutRoot}"
+                               PopupAnimation="None"
+                               StaysOpen="True">
+                            <!--  바깥 틀은 움직이지 않는다: Popup 은 내용의 이동값까지 자리로 쳐서, 틀째 밀면 다음에 그만큼 아래에 뜬다  -->
+                            <Border ClipToBounds="True">
+                            <DockPanel x:Name="Win_TitleBarSlide" UseLayoutRounding="True">
+                                <!--  아래로 옅어지는 그림자: 탭 줄 위에 떠 있는 줄로 보이게  -->
+                                <Border Height="8" DockPanel.Dock="Bottom" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Offset="0" Color="#38000000" />
+                                            <GradientStop Offset="1" Color="#00000000" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <Border x:Name="Win_TitleBarSlot"
+                                        Background="{DynamicResource WindowBackgroundBrush}"
+                                        RenderOptions.ClearTypeHint="Enabled"
+                                        SnapsToDevicePixels="True"
+                                        TextElement.Foreground="{DynamicResource WhiteBrush}" />
+                            </DockPanel>
+                            </Border>
+                        </Popup>
 
                         <!--  Window body  -->
                         <Border Grid.Row="1" Background="Transparent">
@@ -316,6 +386,24 @@
                             <Condition Property="WindowState" Value="Maximized" />
                         </MultiTrigger.Conditions>
                         <Setter Property="WindowChrome.WindowChrome" Value="{StaticResource Win_MaximizedGlassChrome}" />
+                    </MultiTrigger>
+
+                    <!--  전체 화면: 제목 표시줄은 내려오는 창으로 옮겨져 있다. 최대화 버튼 대신 전체 화면을 끝내는 버튼만 둔다.  -->
+                    <Trigger Property="ctrl:ThemedWindow.CanFullScreen" Value="True">
+                        <Setter TargetName="Win_FullScreenButton" Property="Visibility" Value="Visible" />
+                    </Trigger>
+                    <Trigger Property="ctrl:ThemedWindow.IsFullScreen" Value="True">
+                        <Setter Property="WindowChrome.WindowChrome" Value="{StaticResource Win_FullScreenChrome}" />
+                        <Setter TargetName="Win_MaximizeButton" Property="Visibility" Value="Collapsed" />
+                        <Setter TargetName="Win_FullScreenPath" Property="Data" Value="{StaticResource Win_ExitFullScreenGlyph}" />
+                        <Setter TargetName="Win_Subtitle" Property="Text" Value="{Binding FullScreenHint, RelativeSource={RelativeSource TemplatedParent}}" />
+                    </Trigger>
+                    <MultiTrigger>
+                        <MultiTrigger.Conditions>
+                            <Condition Property="ctrl:ThemedWindow.IsFullScreen" Value="True" />
+                            <Condition Property="ctrl:ThemedWindow.HasBackdrop" Value="True" />
+                        </MultiTrigger.Conditions>
+                        <Setter Property="WindowChrome.WindowChrome" Value="{StaticResource Win_FullScreenGlassChrome}" />
                     </MultiTrigger>
 
                     <!--  CanMinimize: disable maximize.  -->
