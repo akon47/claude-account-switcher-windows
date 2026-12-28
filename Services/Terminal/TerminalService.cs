@@ -62,6 +62,23 @@ public sealed class TerminalService : IDisposable
         return session;
     }
 
+    /// <summary>
+    /// 탭을 만들어 자리에 놓기만 하고 아직 띄우지 않는다(다시 시작: 옛 탭의 프로그램이 끝난 뒤에 부른 쪽이 <c>Start</c> 한다).
+    /// 그사이 앱이 꺼져도 다음에 이 대화로 다시 열리게 <paramref name="tab"/> 을 이 탭의 기억으로 적어 둔다.
+    /// </summary>
+    public TerminalSession OpenPending(Profile profile, ShellCommand command, RememberedTab tab)
+    {
+        TerminalSession session = new(profile, command, TerminalKind.Chat) { HasAttentionHooks = AttentionHooks.IsInstalled(profile), CustomName = tab.Name };
+        Track(session);
+        _remembered[session.Id] = tab with { Id = session.Id };
+        _remembered[session.Id].Save();
+        Opened?.Invoke(session);
+        return session;
+    }
+
+    /// <summary>이 탭의 지금 모습(계정 · 폴더 · 대화 · 이름 · 실행 방식).</summary>
+    public RememberedTab Describe(TerminalSession session) => RememberedTab.From(session, _remembered.GetValueOrDefault(session.Id));
+
     /// <summary>탭을 닫는다(돌고 있으면 프로그램도 끝낸다).</summary>
     public void Close(TerminalSession session)
     {

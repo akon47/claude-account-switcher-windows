@@ -326,6 +326,14 @@
                             CommandParameter="{Binding}"
                             />
                         <Separator />
+                        <!-- 대화를 이은 채 claude 만 다시 켠다(새 MCP 서버 · 설정을 읽게) -->
+                        <MenuItem
+                            Header="{loc:Loc TermRestart}"
+                            ToolTip="{loc:Loc TermRestartTip}"
+                            Visibility="{Binding PlacementTarget.Tag.CanRestart, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                            Command="{Binding PlacementTarget.Tag.RestartCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            CommandParameter="{Binding}"
+                            />
                         <MenuItem
                             Header="{loc:Loc TermCloseTab}"
                             InputGestureText="Ctrl+Shift+W"
@@ -335,6 +343,13 @@
                     </ContextMenu>
                 </Border.ContextMenu>
                 <Grid>
+                    <!-- 봐 달라는 탭: 작업 표시줄의 단추처럼 다섯 번 깜빡인 뒤 색이 칠해진 채로 남는다(그 탭을 열면 꺼진다) -->
+                    <Border
+                        x:Name="Alert"
+                        CornerRadius="6 6 0 0"
+                        IsHitTestVisible="False"
+                        Opacity="0"
+                        />
                     <DockPanel Margin="11 0 4 0">
                         <Button
                             x:Name="CloseButton"
@@ -429,15 +444,79 @@
                         <RemoveStoryboard BeginStoryboardName="Pulse" />
                     </DataTrigger.ExitActions>
                 </DataTrigger>
+                <!-- 안 보는 사이 끝났다: 초록 -->
+                <DataTrigger Binding="{Binding HasUnread}" Value="True">
+                    <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource EmeraldBrush}" />
+                    <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
+                    <Setter TargetName="Alert" Property="Background" Value="{DynamicResource EmeraldBrush}" />
+                    <Setter TargetName="Alert" Property="Opacity" Value="0.28" />
+                </DataTrigger>
+                <!-- 깜빡임은 Windows 의 애니메이션을 꺼 두지 않았을 때만 -->
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding HasUnread}" Value="True" />
+                        <Condition Binding="{Binding Source={x:Static SystemParameters.ClientAreaAnimation}}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <MultiDataTrigger.EnterActions>
+                        <BeginStoryboard x:Name="FlashDone">
+                            <Storyboard>
+                                <DoubleAnimation
+                                    Storyboard.TargetName="Alert"
+                                    Storyboard.TargetProperty="Opacity"
+                                    From="0"
+                                    To="0.6"
+                                    Duration="0:0:0.4"
+                                    AutoReverse="True"
+                                    RepeatBehavior="5x"
+                                    FillBehavior="Stop"
+                                    />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </MultiDataTrigger.EnterActions>
+                    <MultiDataTrigger.ExitActions>
+                        <RemoveStoryboard BeginStoryboardName="FlashDone" />
+                    </MultiDataTrigger.ExitActions>
+                </MultiDataTrigger>
                 <!-- 확인이 필요하다(권한·질문): 주황 -->
                 <DataTrigger Binding="{Binding NeedsAttention}" Value="True">
                     <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource AmberBrush}" />
                     <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding HasUnread}" Value="True">
-                    <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource EmeraldBrush}" />
-                    <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
-                </DataTrigger>
+                <!-- 쓰고 있는 탭의 물음은 눈앞에 있으니 탭까지 칠하지 않는다 -->
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding NeedsAttention}" Value="True" />
+                        <Condition Binding="{Binding IsActive}" Value="False" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Alert" Property="Background" Value="{DynamicResource AmberBrush}" />
+                    <Setter TargetName="Alert" Property="Opacity" Value="0.35" />
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding NeedsAttention}" Value="True" />
+                        <Condition Binding="{Binding IsActive}" Value="False" />
+                        <Condition Binding="{Binding Source={x:Static SystemParameters.ClientAreaAnimation}}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <MultiDataTrigger.EnterActions>
+                        <BeginStoryboard x:Name="FlashWaiting">
+                            <Storyboard>
+                                <DoubleAnimation
+                                    Storyboard.TargetName="Alert"
+                                    Storyboard.TargetProperty="Opacity"
+                                    From="0"
+                                    To="0.6"
+                                    Duration="0:0:0.4"
+                                    AutoReverse="True"
+                                    RepeatBehavior="5x"
+                                    FillBehavior="Stop"
+                                    />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </MultiDataTrigger.EnterActions>
+                    <MultiDataTrigger.ExitActions>
+                        <RemoveStoryboard BeginStoryboardName="FlashWaiting" />
+                    </MultiDataTrigger.ExitActions>
+                </MultiDataTrigger>
                 <DataTrigger Binding="{Binding IsExited}" Value="True">
                     <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource VermilionBrush}" />
                     <Setter TargetName="Name" Property="Foreground" Value="{DynamicResource SageMistBrush}" />
@@ -644,6 +723,27 @@
                     <ContentControl Content="{Binding Context}" Focusable="False" />
                     <ContentControl Content="{Binding PrimaryUsage}" Focusable="False" />
                     <ContentControl Content="{Binding SecondaryUsage}" Focusable="False" />
+                    <!-- 탭이 켜진 뒤 MCP 서버가 바뀌었다: 누르면 켜 둔 채 불러온다(서버를 빼거나 고쳤으면 다시 시작) -->
+                    <Button
+                        Margin="8 0 0 0"
+                        Foreground="{DynamicResource AzureMistBrush}"
+                        FontWeight="SemiBold"
+                        Command="{Binding ReloadMcpCommand}"
+                        Visibility="{Binding Selected.McpChanged, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"
+                        >
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource FooterButtonStyle}">
+                                <Setter Property="Content" Value="{loc:Loc TermMcpChanged}" />
+                                <Setter Property="ToolTip" Value="{loc:Loc TermMcpTip}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Selected.McpNeedsRestart}" Value="True">
+                                        <Setter Property="Content" Value="{loc:Loc TermMcpRestart}" />
+                                        <Setter Property="ToolTip" Value="{loc:Loc TermRestartTip}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                     <!-- 한도를 다 썼으면: 이 대화를 다른 계정으로 넘겨 이어한다 -->
                     <!-- Claude 가 답에 적어 준 명령: 복사해 붙이지 않고 여기서 골라 돌린다 -->
                     <Button

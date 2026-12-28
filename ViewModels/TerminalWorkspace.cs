@@ -40,6 +40,9 @@ public sealed class TerminalWorkspace
     /// <summary>꺼냈던 것을 되돌려 놓는다(다시 여는 도중에 그만뒀을 때).</summary>
     public void ReturnClosed(ClosedTab closed) => _closed.Add(closed);
 
+    /// <summary>이 대화를 "닫은 탭"에서 뺀다(다시 시작하며 닫은 것이라 이미 새 탭에서 이어지고 있다).</summary>
+    public void ForgetClosed(string? sessionId) => _closed.RemoveAll(c => c.SessionId == sessionId);
+
     // 대화가 있던 탭만 기억한다: claude 가 대화 ID 를 알려 주기 전에 닫힌 탭(막 열었거나 열지 못한 탭)은 되살릴 것이 없다.
     private void RememberClosed(TerminalSession session)
     {
@@ -247,6 +250,22 @@ public sealed class TerminalWorkspace
         if (parent is null) window.SetRoot(split);
         else parent.Replace(target, split);
         return created;
+    }
+
+    /// <summary>
+    /// 옛 탭의 자리에 새 탭을 놓고 옛 탭을 닫는다(다시 시작). 새 탭을 먼저 놓으므로 탭 하나뿐인 칸이나 떼어 낸 창도 접히지 않는다.
+    /// 돌려준 탭은 아직 띄우지 않았다.
+    /// </summary>
+    public TerminalSession Replace(TerminalSession old, ShellCommand command, RememberedTab tab)
+    {
+        var group = Find(old);
+        int at = group?.Tabs.IndexOf(old) ?? 0;
+        PlaceNextIn(() => group);
+        var fresh = _terminals.OpenPending(old.Profile, command, tab);
+        if (group is not null) Move(fresh, group, at);
+        _terminals.Close(old);
+        ForgetClosed(tab.SessionId);
+        return fresh;
     }
 
     /// <summary>칸이 비었으면 없앤다: 짝이 그 자리를 차지하고, 떼어 낸 창의 마지막 칸이면 창을 닫는다. 대화 창의 마지막 칸은 남긴다.</summary>

@@ -159,6 +159,45 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
             resumeSessionId: tab.ResumableSession(p), allowAccountSwitch: tab.AllowAccountSwitch, statusBridge: true);
     }
 
+    /// <summary>
+    /// 이 탭을 다시 시작할 명령을 만든다: 같은 계정 · 같은 실행 방식으로 하던 대화를 잇는다. 옛 탭을 닫기 전에 부른다 — 이을 대화를 찾지 못하면
+    /// 까닭을 알리고 null(탭은 그대로 둔다. 말없이 새 대화로 바꾸면 하던 대화를 잃은 것처럼 보인다).
+    /// </summary>
+    public async Task<(ShellCommand Command, RememberedTab Tab)?> PrepareRestartAsync(TerminalSession session)
+    {
+        if (!await cli.EnsureInstalledAsync()) return null;
+        await cli.UpdateBeforeLaunchAsync();
+
+        var p = session.Profile;
+        var tab = terminals.Describe(session);
+        if (tab.SessionId is null)
+        {
+            // claude 가 상태를 알려 주지 않는 탭(상태줄을 직접 꾸민 계정): 이 폴더에서 도는 대화가 하나뿐이면 그것이다.
+            var here = await Task.Run(() => ClaudeSessions.LiveSessions(p.ConfigDir)
+                .Where(s => string.Equals(Path.TrimEndingDirectorySeparator(s.Folder), Path.TrimEndingDirectorySeparator(tab.WorkingDirectory), StringComparison.OrdinalIgnoreCase)).ToList());
+            if (here.Count != 1) return CannotRestart();
+            tab = tab with { SessionId = here[0].SessionId };
+        }
+        if (tab.ResumableSession(p) is null)
+        {
+            // 탭을 연 폴더에 기록이 없다: 다른 폴더(worktree)에서 도는 대화이거나, 아직 한 마디도 주고받지 않았다(그러면 새로 열어도 잃을 것이 없다).
+            bool isActive = p.Id == store.Data.ActiveProfileId;
+            var entry = await Task.Run(() => sessions.ListForProfile(p, isActive).FirstOrDefault(e => e.SessionId == tab.SessionId));
+            if (entry is not null)
+            {
+                tab = tab with { WorkingDirectory = entry.Cwd };
+                if (tab.ResumableSession(p) is null) return CannotRestart();
+            }
+        }
+        return PrepareReopen(p, tab) is { } command ? (command, tab) : CannotRestart();
+
+        (ShellCommand, RememberedTab)? CannotRestart()
+        {
+            dialogs.ShowInfo(L["TermRestart"], L["TermRestartFailed"]);
+            return null;
+        }
+    }
+
     private const int MaxRecentFolders = 8;
 
     /// <summary><c>--allow-account-switch</c> 를 알아듣는 첫 버전.</summary>

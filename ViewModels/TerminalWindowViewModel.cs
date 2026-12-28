@@ -261,6 +261,69 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         }
     }
 
+    /// <summary>켜져 있는 채로 새 MCP 서버를 불러오는 claude 의 명령과, 그렇게 되는 것을 확인한 버전(문서에는 플러그인 이야기만 있다).</summary>
+    private const string ReloadCommandText = "/reload-plugins";
+    private static readonly Version ReloadMinVersion = new(2, 1, 358);
+
+    /// <summary>
+    /// 바뀐 MCP 서버를 이 탭의 claude 가 쓰게 한다: 새 서버가 더해지기만 했으면 끄지 않고 명령 하나로, 아니면 대화를 이은 채 다시 시작해서(버튼에 그렇게 적혀 있다).
+    /// </summary>
+    [RelayCommand]
+    private async Task ReloadMcp()
+    {
+        if (Selected is not { Kind: TerminalKind.Chat } s) return;
+        if (s.IsExited || s.McpNeedsRestart)
+        {
+            await Restart(s);
+            return;
+        }
+        if (s.IsBusy || s.NeedsAttention)
+        {
+            Workspace.Dialogs.ShowInfo(L["TermMcpTitle"], L["TermMcpBusy"]);
+            return;
+        }
+        string configDir = s.Profile.ConfigDir;
+        string? id = Workspace.Terminals.Describe(s).SessionId;
+        string? running = await Task.Run(() => ClaudeSessions.LiveSessions(configDir).FirstOrDefault(live => live.SessionId == id).Version);
+        if (ClaudeCli.ParseVersion(running) is not { } version || version < ReloadMinVersion)
+        {
+            s.McpNeedsRestart = true; // 그 명령으로 되는지 모르는 버전이다 — 버튼도 그렇게 바꾸고 묻는다
+            if (Workspace.Dialogs.Confirm(L["TermRestart"], L["TermRestartTip"], L["TermRestartOk"])) await Restart(s);
+            return;
+        }
+        if (await s.RunClaudeCommandAsync(ReloadCommandText)) s.MarkMcpLoaded();
+        else Workspace.Dialogs.ShowInfo(L["TermMcpTitle"], L["TermMcpDraft"]);
+    }
+
+    /// <summary>옛 claude 가 대화 기록을 마저 적고 끝나기를 기다리는 시간. 넘으면 그냥 연다.</summary>
+    private static readonly TimeSpan ExitWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Claude 를 다시 시작한다: 같은 자리에서 같은 대화를 잇는다. 켜질 때만 읽는 설정을 바꿨거나 claude 가 이상할 때 쓴다.
+    /// 일하는 중이거나 답을 기다리는 중이면 그 일이 멈추므로 먼저 묻는다.
+    /// </summary>
+    [RelayCommand]
+    private async Task Restart(TerminalSession? session)
+    {
+        if (Target(session) is not { Kind: TerminalKind.Chat } s) return;
+        if (!s.IsExited && (s.IsBusy || s.NeedsAttention)
+            && !Workspace.Dialogs.Confirm(L["TermRestart"], L["TermRestartBusy"], L["TermRestartOk"], L["TermCloseKeep"], danger: true))
+            return;
+        try
+        {
+            if (await Workspace.Launch.PrepareRestartAsync(s) is not var (command, tab)) return;
+            if (!Workspace.Terminals.Sessions.Contains(s)) return; // 준비하는 사이에 닫혔다
+            var fresh = Workspace.Replace(s, command, tab);
+            string configDir = s.Profile.ConfigDir;
+            long deadline = Environment.TickCount64 + (long)ExitWait.TotalMilliseconds;
+            while (Environment.TickCount64 < deadline
+                && await Task.Run(() => ClaudeSessions.LiveSessions(configDir).Any(live => live.SessionId == tab.SessionId))) await Task.Delay(100);
+            fresh.Start();
+        }
+        catch (Exception ex) { Workspace.Dialogs.ShowError(ex.Message); }
+        finally { Workspace.ClearNextPlacement(); }
+    }
+
     /// <summary>
     /// 탭에 이름을 붙인다(같은 폴더의 탭 여럿을 내 말로 구분). 폴더·주제로 된 원래 이름을 그대로 두고 확인하면 붙인 이름을 떼고
     /// 다시 자동으로 돌아간다.
@@ -335,6 +398,9 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     /// <summary>메뉴를 연 탭의 폴더가 git 저장소인지(worktree 는 저장소에서만 된다).</summary>
     [ObservableProperty] private bool _canOpenWorktree;
 
+    /// <summary>메뉴를 연 탭이 대화 탭인지(다시 시작할 claude 가 있다).</summary>
+    [ObservableProperty] private bool _canRestart;
+
     [RelayCommand]
     private void TabMenuOpened(TerminalSession? session)
     {
@@ -342,6 +408,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         FolderAccountText = L.Tr("TermFolderAccount", s.Profile.Name);
         IsFolderAccountSet = FolderAccounts.Exact(Workspace.Store.Data, s.WorkingDirectory)?.ProfileId == s.Profile.Id;
         CanOpenWorktree = s.Kind == TerminalKind.Chat && GitFolder.IsRepository(s.WorkingDirectory);
+        CanRestart = s.Kind == TerminalKind.Chat;
         LoadContinueMenu(s); // 하위 메뉴가 열릴 때 채우면 늦다 — 빈 항목은 하위 메뉴로 치지 않아 열리지 않는다
     }
 

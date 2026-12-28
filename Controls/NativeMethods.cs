@@ -162,6 +162,10 @@ internal static class NativeMethods
     public const uint EsContinuous = 0x80000000;
     public const uint EsSystemRequired = 0x00000001;
 
+    [DllImport("kernel32.dll", EntryPoint = "CreateDirectoryW", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool CreateDirectory(string path, IntPtr securityAttributes);
+
     [DllImport("kernel32.dll")]
     public static extern uint SetThreadExecutionState(uint flags);
 

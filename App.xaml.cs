@@ -171,6 +171,7 @@ public partial class App : Application
             _store.Data.RestoreTabs ? _services.GetRequiredService<LaunchService>().PrepareReopen : null);
         if (restoredTabs > 0) _workspace.ApplyLayout(_store.Data.TerminalLayout); // 탭을 예전 칸에 되돌려 놓는다
         _workspace.LayoutChanged += ScheduleLayoutSave;
+        _services.GetRequiredService<McpWatchService>().Start(); // 탭이 돌아온 뒤에: 지금의 MCP 설정을 그 탭들의 기준으로 삼는다
         SetupStatusPill(approvals); // 대화 창을 열지 않은 채 탭이 돌아왔으면 작은 창이 "돌고 있다"를 보여 준다
         // 다시 연 탭이 있으면 알린다(작은 창이 뜨면 그것으로 충분하다 — 알림은 한 군데만).
         if (_terminals.ReopenedCount > 0 && !_store.Data.StatusPill)
@@ -257,6 +258,7 @@ public partial class App : Application
         .AddTransient<UsageHistoryViewModel>()
         .AddSingleton<SessionKeepAliveService>()
         .AddSingleton<TerminalService>()
+        .AddSingleton<McpWatchService>()
         .AddSingleton<LaunchService>()
         .AddSingleton<UpdateCoordinator>()
         .AddSingleton<IDialogService, DialogService>()
@@ -1225,7 +1227,7 @@ public partial class App : Application
                     ShowSampleStage(update, stage);
                     await Task.Delay(600);
                 }
-                if (page == "terminal") await RenderTerminalAsync(window, output, int.TryParse(Option("--wait"), out int wait) ? wait : 3000, Option("--type"), Option("--drop"), Option("--dropfiles"), Option("--answer"), args.Contains("--runcommand"), args.Contains("--tabmenu"), Option("--clickpath"), Option("--compose"));
+                if (page == "terminal") await RenderTerminalAsync(window, output, int.TryParse(Option("--wait"), out int wait) ? wait : 3000, Option("--type"), Option("--drop"), Option("--dropfiles"), Option("--answer"), args.Contains("--runcommand"), args.Contains("--tabmenu"), Option("--clickpath"), Option("--compose"), Option("--mcp"), Option("--then"), Option("--tabstate"));
                 else if (page == "rowmenu") await RenderRowMenuAsync(window, output, int.TryParse(Option("--row"), out int row) ? row : 0);
                 else if (page == "tray") await RenderTrayMenuAsync(window, output);
                 else if (page == "pill") RenderFromScreen(window, output);
@@ -1481,8 +1483,9 @@ public partial class App : Application
     /// 탭을 끌어다 놓은 것처럼 해 본다: <c>탭번호:x,y</c>(창 안의 자리, DIP)를 <c>;</c> 로 이어 적는다. <c>탭번호:out</c> 은 창 밖(떼어 내기).
     /// 마우스를 움직이지 않고, 놓았을 때 일어나는 일(어느 칸의 어디인지 찾기 → 옮기기·나누기·떼기)만 실제 창을 상대로 돌린다.
     /// </param>
-    private async Task RenderTerminalAsync(Window window, string output, int waitMs, string? type, string? drop, string? dropFiles, string? answer, bool runCommand, bool tabMenu, string? clickPath, string? compose)
+    private async Task RenderTerminalAsync(Window window, string output, int waitMs, string? type, string? drop, string? dropFiles, string? answer, bool runCommand, bool tabMenu, string? clickPath, string? compose, string? mcp, string? then, string? tabState)
     {
+        if (mcp is not null) await _services.GetRequiredService<McpWatchService>().CheckAsync(); // 처음의 서버 설정
         await Task.Delay(waitMs);
         if (clickPath is not null) await ClickPathsAsync(window, output, clickPath);
         if (dropFiles is not null && FindDescendant<System.Windows.Interop.HwndHost>(window) is { Handle: not 0 } dropTarget)
@@ -1518,8 +1521,31 @@ public partial class App : Application
                 string.Join(" / ", w.Root.Groups.Select(g => string.Join(",", g.Tabs.Select(t => sessions.IndexOf(t))))))));
             await File.WriteAllLinesAsync(output + ".drop.txt", results);
         }
-        if (type is not null && _terminals.Sessions.Count > 0)
+        if (type is not null) await TypeAsync(type);
+        // --mcp show|reload|draft|restart: 탭이 켜진 뒤 바뀐 MCP 서버(밖에서 바꾼다)를 알아채기를 기다렸다가 상태 막대의 버튼(또는 탭 메뉴의 다시 시작)을
+        // 누른 것처럼 한다. draft 는 쓰던 글이 있을 때 물러나는지. 그다음 --then 의 글을 친다. 결과는 <png>.mcp.txt.
+        if (mcp is not null && _terminals.Sessions.FirstOrDefault() is { } watched)
         {
+            var watch = _services.GetRequiredService<McpWatchService>();
+            for (int i = 0; i < 60 && !watched.McpChanged; i++)
+            {
+                await watch.CheckAsync();
+                await Task.Delay(250);
+            }
+            string result = $"noticed={watched.McpChanged}";
+            if (mcp == "reload") await _workspace.Main.ReloadMcpCommand.ExecuteAsync(null);
+            else if (mcp == "restart") await _workspace.Main.RestartCommand.ExecuteAsync(watched);
+            else if (mcp == "draft") result += $" ran={await watched.RunClaudeCommandAsync("/reload-plugins")}";
+            var now = _terminals.Sessions[0];
+            result += $" sameTab={ReferenceEquals(now, watched)} changed={now.McpChanged} tabs={_terminals.Sessions.Count}";
+            await File.WriteAllTextAsync(output + ".mcp.txt", result);
+            await Task.Delay(mcp == "restart" ? 6000 : 2000);
+        }
+        if (then is not null) await TypeAsync(then);
+
+        async Task TypeAsync(string type)
+        {
+            if (_terminals.Sessions.Count == 0) return;
             // \p 로 나눈 토막마다 잠깐 쉬었다 보낸다(화면이 바뀌기를 기다려야 하는 입력). 토막 앞에 차례로: "+" 는 보낸 뒤 쉬지 않고,
             // "@2:" 는 둘째 탭에 보내고, "~" 는 사람이 치듯 한 글자씩 보낸다(움직이는 그림을 찍을 때 — ci\demo).
             foreach (string raw in type.Split("\\p"))
@@ -1570,6 +1596,20 @@ public partial class App : Application
                 await Task.Delay(5000);
                 await File.AppendAllTextAsync(output + ".commands.txt", $"button={text} shell={block.Shell} reused={reused} text={block.Text.ReplaceLineEndings("⏎")}\n");
             }
+        }
+
+        // --tabstate "2:waiting;3:done": 그 탭이 답을 기다리거나 안 보는 사이 끝난 모습. 깜빡이는 순간은 <png>.flash.png, 그 뒤 칠해진 채 남은 모습이 본 그림이다.
+        if (tabState is not null)
+        {
+            foreach (string item in tabState.Split(';'))
+            {
+                var session = _terminals.Sessions[int.Parse(item[..item.IndexOf(':')]) - 1];
+                if (item.EndsWith("waiting", StringComparison.Ordinal)) session.ReportWaiting(new ProgramStatus(ProgramState.Blocked, ProgramStatus.Permission, null));
+                else session.HasUnread = true;
+            }
+            await Task.Delay(400);
+            CaptureWindow(window, output + ".flash.png");
+            await Task.Delay(4500);
         }
 
         // --tabmenu: 첫 탭의 우클릭 메뉴를 열어 <png>.menu.png 로 찍는다.
@@ -1633,6 +1673,12 @@ public partial class App : Application
             return;
         }
 
+        CaptureWindow(window, output, composingView);
+    }
+
+    // 창을 통째로(터미널까지) 그려 달라고 해서 적는다. 조합 표시가 떠 있으면 제자리에 얹는다.
+    private static void CaptureWindow(Window window, string output, Controls.TerminalView? composingView = null)
+    {
         nint hwnd = new System.Windows.Interop.WindowInteropHelper(window).Handle;
         if (!Controls.NativeMethods.GetWindowRect(hwnd, out var rect)) return;
         int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;

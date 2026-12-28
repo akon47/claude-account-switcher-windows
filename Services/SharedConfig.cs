@@ -70,6 +70,35 @@ public static class SharedConfig
     public static void Apply(Profile p, bool enabled)
     {
         if (AppPaths.IsReadOnly) return;
+        lock (Gate) ApplyCore(p, enabled);
+    }
+
+    /// <summary>MCP 서버만 ~/.claude.json 에 맞춘다(켜 둔 채 서버가 바뀌었을 때). 못 했으면(쓰는 중이라 읽지 못함 · 잠금을 못 쥠) false.</summary>
+    public static bool ApplyMcp(Profile p)
+    {
+        if (AppPaths.IsReadOnly) return true;
+        lock (Gate)
+        {
+            string manifestPath = Path.Combine(p.ConfigDir, ManifestName);
+            if (ReadManifest(manifestPath) is not { } manifest) return false;
+            string before = JsonSerializer.Serialize(manifest);
+            bool ok = false;
+            return Try(() => ok = SyncMcp(p.ClaudeJsonPath, manifest, enabled: true)) && ok && SaveManifest(manifestPath, manifest, before);
+        }
+    }
+
+    // 실행 직전에 맞추는 일과 켜 둔 채 맞추는 일이 겹쳐 기록을 서로 덮지 않게.
+    private static readonly Lock Gate = new();
+
+    private static bool SaveManifest(string path, Manifest manifest, string before)
+    {
+        if (manifest.IsEmpty) return !File.Exists(path) || Try(() => File.Delete(path));
+        string after = JsonSerializer.Serialize(manifest);
+        return after == before || Try(() => File.WriteAllText(path, after));
+    }
+
+    private static void ApplyCore(Profile p, bool enabled)
+    {
         string manifestPath = Path.Combine(p.ConfigDir, ManifestName);
         if (!enabled && !File.Exists(manifestPath)) return;
         if (ReadManifest(manifestPath) is not { } manifest) return; // 기록을 못 읽으면 무엇이 우리 것인지 모른다 — 손대지 않는다
@@ -84,11 +113,9 @@ public static class SharedConfig
         SyncLinks(p.ConfigDir, manifest, links);
         SyncFiles(p.ConfigDir, manifest, files);
         Try(() => SyncMemory(p.ConfigDir, manifest, enabled && File.Exists(Path.Combine(AppPaths.ClaudeHome, MemoryFile))));
-        // claude 가 돌고 있으면 .claude.json 을 수시로 고쳐 쓴다 — 서로 덮지 않게 다음에 띄울 때 맞춘다.
-        if (ClaudeSessions.LiveCount(p.ConfigDir) == 0) Try(() => SyncMcp(p.ClaudeJsonPath, manifest, enabled));
+        Try(() => SyncMcp(p.ClaudeJsonPath, manifest, enabled)); // claude 와 같은 잠금을 쥐고 고치므로 돌고 있어도 된다
 
-        if (manifest.IsEmpty) Try(() => File.Delete(manifestPath));
-        else if (JsonSerializer.Serialize(manifest) is var after && after != before) Try(() => File.WriteAllText(manifestPath, after));
+        SaveManifest(manifestPath, manifest, before);
     }
 
     // 나눌 것: 계정 폴더 안의 자리(상대 경로) → 원본의 전체 경로.
@@ -186,10 +213,10 @@ public static class SharedConfig
         }
     }
 
-    private static void SyncMcp(string claudeJson, Manifest manifest, bool enabled)
+    private static bool SyncMcp(string claudeJson, Manifest manifest, bool enabled)
     {
         var wanted = enabled ? ReadMcp(ClaudeConfig.HomeConfigPath) : [];
-        if (wanted.Count == 0 && manifest.Mcp.Count == 0) return;
+        if (wanted.Count == 0 && manifest.Mcp.Count == 0) return true;
 
         Dictionary<string, string> next = new(manifest.Mcp);
         bool ok = ClaudeConfig.Update(claudeJson, root =>
@@ -222,6 +249,7 @@ public static class SharedConfig
             return true;
         });
         if (ok) manifest.Mcp = next;
+        return ok;
     }
 
     private static Dictionary<string, JsonNode> ReadMcp(string claudeJson)

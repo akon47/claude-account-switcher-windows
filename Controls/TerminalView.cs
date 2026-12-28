@@ -173,6 +173,7 @@ public sealed class TerminalView : Border
         ApplyTheme(_terminal);
         _inputMethod.SetFont(TerminalAppearance.ResolvedFontFamily, TerminalAppearance.FontSize);
         _host = host;
+        _session.ScreenWindow = host.Handle;
         _inputMethod.Attach(host);
         _host.MessageHook += OnTerminalMessage;
         NativeMethods.DragAcceptFiles(host.Handle, true);

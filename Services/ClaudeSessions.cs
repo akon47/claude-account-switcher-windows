@@ -28,6 +28,28 @@ public static class ClaudeSessions
         return count;
     }
 
+    /// <summary>이 설정 폴더에서 지금 돌고 있는 대화들의 ID · 작업 폴더 · claude 버전.</summary>
+    public static IReadOnlyList<(string SessionId, string Folder, string? Version)> LiveSessions(string configDir)
+    {
+        string dir = Path.Combine(configDir, "sessions");
+        List<(string, string, string?)> found = [];
+        if (!Directory.Exists(dir)) return found;
+        foreach (string file in Directory.EnumerateFiles(dir, "*.json"))
+        {
+            if (!IsLive(file)) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(file));
+                if (doc.RootElement.TryGetProperty("sessionId", out var id) && id.GetString() is { Length: > 0 } session)
+                    found.Add((session, Text(doc.RootElement, "cwd") ?? "", Text(doc.RootElement, "version")));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { /* 방금 끝났거나 쓰는 중 */ }
+        }
+        return found;
+
+        static string? Text(JsonElement root, string name) => root.TryGetProperty(name, out var value) ? value.GetString() : null;
+    }
+
     private static bool IsLive(string file)
     {
         try

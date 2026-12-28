@@ -122,7 +122,7 @@
   (확인 단계가 사전 릴리스를 건너뛴다). 시험: `StagedUpdateTests` 5개(정상 · 받아 둔 뒤 바뀐 파일 · 다른 키 · 이미 그 버전 · 버전 불일치) +
   `StartupUpdateTests`. **끝까지는 안 해 봤다**: 진짜 릴리스 피드로 받아 두고 다음 시작에 적용되는 것(서명된 두 버전이 있어야 한다 — 위 "끝까지
   가는 시험"의 Sandbox 방식에 `--apply-update` 대신 평소 시작을 쓰면 된다. 지금은 `--sandbox` 에서 자동 확인이 돌지 않는다).
-- **버전**: csproj `<Version>`(현재 0.25.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.26.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -408,6 +408,8 @@ Services/SessionStore.cs   프로필별 대화 세션(트랜스크립트) 열거
                           서브에이전트는 신구조 모두 복사: (신) 세션 사이드카 폴더 `<enc>\<id>\`(subagents 등) 통째 + (구) 평면 agent-*.jsonl(내부 sessionId==부모).
                           ImportInto(overrideProjectFolder): 다른 PC 로 옮겨 작업 폴더가 바뀌면 새 cwd 로 다시 인코딩한 enc 폴더로 복사(resume 가 찾게)
 Services/SessionSearch.cs  대화 기록의 내용 검색(이름·미리보기에 없는 낱말을 대화 파일에서 — 사람과 Claude 가 쓴 글만)
+Services/McpWatchService.cs MCP 서버 설정 지켜보기(모든 계정에 맞추기 · 탭에 알리기) · McpServers.cs 어떤 폴더의 claude 가 읽을 서버들과 "더해지기만 했는지" ·
+                          ClaudeConfigLock.cs claude 와 같이 쓰는 .claude.json 잠금
 Services/SessionRetention.cs 대화 기록 보관 기간(cleanupPeriodDays)을 모든 설정 폴더에 맞춤 + 보관 중인 양 계산 + 트랜스크립트→설정 폴더
 Services/ClaudeSettingsJson.cs settings.json 안전 편집(JSONC 허용, 못 읽으면 안 씀, 바뀐 게 없으면 안 씀). 상태줄·보관 기간이 공유
 Services/ClaudeSessions.cs 설정 폴더의 살아 있는 claude 수(`sessions\<pid>.json` 의 pid + procStart(FILETIME) 확인). 전환 경고·토큰 갱신 양보에 씀
@@ -746,6 +748,21 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
 - **0.25.1**(2026-12-28): **그림자와 실금**. ① 글자가 든 요소에 `Effect` 를 걸지 않는다 — 글자까지 그림으로 바뀌어 번진다. 메뉴 · 풍선 도움말 · 펼침 목록 ·
   토스트는 그림자를 가진 빈 Border 를 뒤에 깔고 그 위에 내용을 얹는다. ② 같은 색의 테두리와 바탕을 나란히 그리지 않는다 — 125% 같은 배율에서 사이가 비친다.
   켜진 체크 칸과 강조 버튼은 테두리 두께만큼 안쪽 여백을 두고 바탕 하나로 칠한다. 관리 창 · 설정을 96/120 으로 찍어 확인(토스트 · 메뉴는 찍지 않았다).
+
+- **0.26.0**(2026-12-28): **MCP 서버를 탭에서 바로 쓰기 + 탭 깜빡임**(사용자가 겪음 — 평소 터미널에서 `claude mcp add` 한 서버가 탭에 안 보였다: 그 명령은
+  `~/.claude.json` 에 적고 탭의 claude 는 계정 폴더의 `.claude.json` 을 읽는다).
+  ① "모든 계정에 같은 설정"을 켰으면 `McpWatchService`(3초마다 파일 시각만 본다)가 `~/.claude.json` 의 서버를 **그 계정의 claude 가 돌고 있어도** 곧바로
+  맞춘다(`SharedConfig.ApplyMcp`). 예전에는 새로 띄울 때, 도는 claude 가 없을 때만 맞춰서 탭을 늘 열어 두면 영영 안 들어왔다. `.claude.json` 은 claude 와 같은
+  잠금(`.claude.json.lock` 폴더, 10초 지나면 버려진 것 — `ClaudeConfigLock`)을 쥐고만 고친다. 못 쥐면 쓰지 않고 다음에 다시 한다.
+  ② 탭이 켜진 뒤 그 탭이 읽는 서버가 바뀌면 상태 막대에 버튼이 뜬다(`TerminalSession.McpChanged`). **새 서버가 더해지기만 했으면 다시 시작하지 않는다**:
+  입력칸에 `/reload-plugins` 를 쳐서 불러온다(2.1.358 에서 진짜 claude 로 확인 — 문서에는 플러그인 이야기뿐이다. 결과 줄의 "0 plugin MCP servers"는 정상).
+  서버를 **빼거나 고친 것**은 그 명령 뒤에도 예전 것이 붙어 있고(확인함) `.mcp.json` 은 켜질 때 묻는 것이라, 그때는 버튼이 "다시 시작"이 된다(`McpServers.OnlyAdded`).
+  쓰던 글이 있는 입력칸에 명령을 치면 그 뒤에 붙는다 → 친 다음 화면을 읽어 입력칸(가로줄 다음의 ❯)에 그 명령만 있을 때에만 Enter, 아니면 지우고 물러난다
+  (`RunClaudeCommandAsync`). ③ 탭 메뉴 **Claude 다시 시작(대화 유지)**: 같은 자리 · 이름에 `--resume` 으로 다시 연다(`TerminalWorkspace.Replace`, 옛 claude 가 끝나기를
+  기다렸다 띄운다). ④ **탭 깜빡임**(사용자 요청 "작업 표시줄 아이콘처럼"): 답을 기다리면 주황, 안 보는 사이 끝났으면 초록으로 다섯 번 깜빡인 뒤 칠해진 채 남고 그 탭을
+  열면 꺼진다. Windows 의 애니메이션을 꺼 두었으면 칠하기만 한다. 안 본 탭이 다시 물을 때 점이 주황이 아니라 초록이던 것도 고쳤다.
+  화면 확인: `--page terminal --mcp reload|restart|draft [--then "<글>"]`(탭이 켜진 뒤 밖에서 서버를 바꾼다, 결과 `<png>.mcp.txt`) · `--tabstate "2:waiting;3:done"`(깜빡이는 순간은 `<png>.flash.png`).
+  **안 되는 것 · 안 해 본 것**: 앱이 꺼져 있던 사이(업데이트 포함) 바뀐 서버는 다시 붙은 탭에서 알아채지 못한다(켜질 때의 설정을 기준으로 삼는다) · 2.1.358 보다 옛 claude 는 다시 시작을 권한다.
 
 ## 남은 일 / 다음 후보
 

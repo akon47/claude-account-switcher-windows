@@ -261,6 +261,67 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _hasUnread;
 
+    /// <summary>이 탭의 claude 가 읽은 뒤로 MCP 서버 설정이 바뀌었다 — 불러와야 새 서버를 쓴다(<see cref="McpWatchService"/>).</summary>
+    [ObservableProperty]
+    private bool _mcpChanged;
+
+    /// <summary>그 변화를 쓰려면 다시 시작해야 하는지. 아니면 켜 둔 채 불러올 수 있다(<see cref="McpServers.OnlyAdded"/>).</summary>
+    [ObservableProperty]
+    private bool _mcpNeedsRestart;
+
+    private string? _mcpLoaded, _mcpNow;
+
+    /// <summary>지금의 서버 설정(<see cref="McpServers.Fingerprint"/>). 처음 알려 준 것이 이 탭의 claude 가 읽은 설정이다.</summary>
+    public void ReportMcp(string servers)
+    {
+        _mcpNow = servers;
+        _mcpLoaded ??= servers;
+        McpNeedsRestart = !McpServers.OnlyAdded(_mcpLoaded, _mcpNow);
+        McpChanged = _mcpNow != _mcpLoaded;
+    }
+
+    /// <summary>claude 가 지금 설정을 불러왔다.</summary>
+    public void MarkMcpLoaded()
+    {
+        _mcpLoaded = _mcpNow;
+        McpChanged = false;
+    }
+
+    /// <summary>이 탭의 화면(터미널 창). 화면이 아직 없으면 0.</summary>
+    public nint ScreenWindow { get; set; }
+
+    /// <summary>
+    /// claude 의 입력칸에 명령(<c>/…</c>)을 쳐서 실행한다. 입력칸에 사용자가 쓰던 글이 있으면 그 뒤에 붙어 엉뚱한 말이 보내지므로,
+    /// 친 다음 화면을 읽어 입력칸에 이 명령만 있을 때에만 Enter 를 보낸다. 아니면 친 만큼 지우고 false(쓰던 글은 그대로다).
+    /// </summary>
+    public async Task<bool> RunClaudeCommandAsync(string command)
+    {
+        if (!await PromptShowsAsync("")) return false; // 입력칸이 안 보인다(메뉴 · 물음이 떠 있다)
+        Connection.SendInput(command);
+        for (int i = 0; i < 10; i++)
+        {
+            await Task.Delay(100);
+            if (!await PromptShowsAsync(command)) continue;
+            Connection.SendInput("\r");
+            return true;
+        }
+        Connection.SendInput(new string('\x7f', command.Length));
+        return false;
+    }
+
+    private async Task<bool> PromptShowsAsync(string command)
+    {
+        if (IsExited || _disposed || ScreenWindow is not (not 0 and var window)) return false;
+        return await Task.Run(() => TerminalScreenReader.VisibleText(window)) is { } screen && PromptShows(screen, command);
+    }
+
+    /// <summary>
+    /// 화면의 입력칸에 <paramref name="command"/> 만 있는지. 빈 글이면 입력칸이 보이는지만 본다(흐린 추천 글과 쓴 글은 가를 수 없다).
+    /// 입력칸은 가로줄 바로 다음의 "❯" 다 — 지난 대화의 "❯ …" 와는 앞의 가로줄로 가린다(2.1.358 화면으로 확인).
+    /// </summary>
+    public static bool PromptShows(string screen, string command) =>
+        System.Text.RegularExpressions.Regex.IsMatch(screen, "─\\s*❯" + (command.Length == 0 ? "" : "\\s*" + System.Text.RegularExpressions.Regex.Escape(command) + "[ \u00a0]*(\r|\n|─|$)"));
+
     /// <summary>claude 가 마지막으로 알려 준 상태(모델·컨텍스트·한도). 아직 없으면 null.</summary>
     [ObservableProperty]
     private TerminalStatus? _status;

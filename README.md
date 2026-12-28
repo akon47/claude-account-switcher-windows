@@ -152,7 +152,7 @@ account's `settings.json`. DPAPI-based encryption at rest is on the roadmap.
   "use this API key?" question is pre-answered, and subscription-only columns (remaining limit, auto start) say what
   applies instead of staying blank.
 - **Same setup in every account** — use the CLAUDE.md, skills, agents, commands, rules and MCP servers in `~/.claude` from
-  all accounts. Anything an account has of its own is left alone, and turning it off removes only what was added.
+  all accounts. Servers you add with `claude mcp add` reach open tabs too, and one click loads them without a restart. Anything an account has of its own is left alone, and turning it off removes only what was added.
 - **Account per folder** — assign an account to a folder and you're asked before opening it with another one. **Pick the
   account for me** uses that account, or the one with the most limit left.
 
@@ -181,7 +181,7 @@ account's `settings.json`. DPAPI-based encryption at rest is on the roadmap.
   - **Click a path to open it**: file and folder paths in Claude's answers are clickable. Documents, pictures and source
     files open in their default app; programs and scripts are only shown in Explorer, never run.
   - **Notifications**: you're told whether a tab you aren't looking at has finished or is waiting for a permission
-    answer or a question (a dot on the tab, a "Waiting for you" entry in the tray menu, a flashing taskbar button),
+    answer or a question (the tab blinks and stays tinted until you open it, a "Waiting for you" entry in the tray menu, a flashing taskbar button),
     and when an account reaches its limit. Optionally the PC stays awake while Claude works.
   - **Files and pictures**: drop files or folders on a tab to insert their paths, and paste a screenshot straight from
     the clipboard with Ctrl+V.
