@@ -122,7 +122,7 @@
   (확인 단계가 사전 릴리스를 건너뛴다). 시험: `StagedUpdateTests` 5개(정상 · 받아 둔 뒤 바뀐 파일 · 다른 키 · 이미 그 버전 · 버전 불일치) +
   `StartupUpdateTests`. **끝까지는 안 해 봤다**: 진짜 릴리스 피드로 받아 두고 다음 시작에 적용되는 것(서명된 두 버전이 있어야 한다 — 위 "끝까지
   가는 시험"의 Sandbox 방식에 `--apply-update` 대신 평소 시작을 쓰면 된다. 지금은 `--sandbox` 에서 자동 확인이 돌지 않는다).
-- **버전**: csproj `<Version>`(현재 0.27.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.27.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -771,6 +771,9 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   설치 위치는 여기서 다시 찾지 않는다 — 파일이 바뀌는 순간에 찾으면 다른 곳의 claude 를 설치본으로 기억한다. 다시 시작은 이제 **뒤에서 명령이 돌고 있을 때**(`"status":"shell"`)도 먼저 묻는다.
   화면 확인: `--claude <exe> --mcp update|update-show`(옛 버전 사본으로 띄워 두고 밖에서 새 버전으로 바꿔 놓는다).
   **안 해 본 것**: claude 가 스스로 받은 진짜 업데이트(파일을 바꿔 놓아 흉내 냈다) · 뒤에서 도는 명령이 있을 때의 물음(시험은 파일을 읽는 것까지).
+- **0.27.1**(2026-12-28): **펼침 목록의 값이 마우스 휠에 바뀌던 것** — WPF 는 닫혀 있어도 포커스가 남은 ComboBox 의 값을 휠로 바꾼다. 설정에서 값을 고른 뒤
+  화면을 굴리면 다른 값이 골라져 저장됐다. `Behaviors/Control/ComboBoxWheelBehavior`(ComboBox 스타일이 켠다)가 휠을 부모에게 넘긴다. 값은 ComboBox 의 클래스 처리기가
+  바꾸므로 `OnMouseWheel` 재정의로는 막지 못하고 Preview 단계에서 막아야 한다. 시험: `ComboBoxWheelTests`.
 
 ## 남은 일 / 다음 후보
 
