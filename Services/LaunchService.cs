@@ -173,10 +173,8 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         if (tab.SessionId is null)
         {
             // claude 가 상태를 알려 주지 않는 탭(상태줄을 직접 꾸민 계정): 이 폴더에서 도는 대화가 하나뿐이면 그것이다.
-            var here = await Task.Run(() => ClaudeSessions.LiveSessions(p.ConfigDir)
-                .Where(s => string.Equals(Path.TrimEndingDirectorySeparator(s.Folder), Path.TrimEndingDirectorySeparator(tab.WorkingDirectory), StringComparison.OrdinalIgnoreCase)).ToList());
-            if (here.Count != 1) return CannotRestart();
-            tab = tab with { SessionId = here[0].SessionId };
+            if (await Task.Run(() => ClaudeSessions.Find(ClaudeSessions.LiveSessions(p.ConfigDir), null, tab.WorkingDirectory)) is not { } live) return CannotRestart();
+            tab = tab with { SessionId = live.SessionId };
         }
         if (tab.ResumableSession(p) is null)
         {

@@ -449,6 +449,8 @@
   "TermRestartBusy": "Mulai ulang sekarang?\n\nHal yang sedang dikerjakan atau ditunggu Claude akan berhenti. Percakapan tetap berlanjut.",
   "TermRestartOk": "Mulai ulang",
   "TermRestartFailed": "Percakapan tab ini tidak ditemukan\n\nTidak ada yang dimulai ulang. Anda bisa menutup tab dan melanjutkannya dari percakapan terbaru.",
+  "TermUpdateReady": "Claude {0} terpasang · Mulai ulang",
+  "TermUpdateTip": "Tab ini memakai Claude {0}, dan {1} sudah terpasang. Klik untuk memulai ulang dengan versi baru dan melanjutkan percakapan ini. Teks yang belum dikirim akan hilang.",
   "TermMcpChanged": "Server MCP berubah · Muat",
   "TermMcpRestart": "Server MCP berubah · Mulai ulang",
   "TermMcpTip": "Membuat server MCP yang berubah bisa dipakai di percakapan ini tanpa memulai ulang Claude.",

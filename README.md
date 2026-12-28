@@ -271,6 +271,7 @@ account's `settings.json`. DPAPI-based encryption at rest is on the roadmap.
   channel and, if a newer Claude Code is out, runs `claude update` first. The session opens on the latest version
   instead of showing *"update installed — restart to apply"* a moment later. On by default; toggle it (or check
   manually) in **Settings → Claude Code**. Native installs only — npm/winget installs are left to their package manager.
+  If Claude Code updates itself while a tab is open, the status bar offers **Claude N installed · Restart**: one click, same conversation.
 - **Automatic updates** — checks GitHub Releases at startup and every 6 hours (can be turned off). A new version is
   announced without interrupting you: a banner at the top of the main window (**Update** / **Skip this version**) and a
   tray notification. You can also check by hand from the tray menu or Settings. Updating is hands-off: the installer

@@ -449,6 +449,8 @@
   "TermRestartBusy": "Şimdi yeniden başlatılsın mı?\n\nClaude'un yaptığı veya beklediği iş durur. Sohbet devam eder.",
   "TermRestartOk": "Yeniden başlat",
   "TermRestartFailed": "Bu sekmenin sohbeti bulunamadı\n\nHiçbir şey yeniden başlatılmadı. Sekmeyi kapatıp son sohbetlerden devam edebilirsin.",
+  "TermUpdateReady": "Claude {0} yüklendi · Yeniden başlat",
+  "TermUpdateTip": "Bu sekmede Claude {0} çalışıyor, {1} ise yüklü. Yeni sürümle yeniden başlatıp bu sohbete devam etmek için tıklayın. Gönderilmemiş metin kaybolur.",
   "TermMcpChanged": "MCP sunucuları değişti · Yükle",
   "TermMcpRestart": "MCP sunucuları değişti · Yeniden başlat",
   "TermMcpTip": "Değişen MCP sunucularını Claude'u yeniden başlatmadan bu sohbette kullanılabilir yapar.",

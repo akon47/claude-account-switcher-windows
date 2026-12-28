@@ -449,6 +449,8 @@
   "TermRestartBusy": "Redémarrer maintenant ?\n\nCe que Claude fait ou attend s'arrêtera. La conversation se poursuit.",
   "TermRestartOk": "Redémarrer",
   "TermRestartFailed": "Conversation de cet onglet introuvable\n\nRien n'a été redémarré. Vous pouvez fermer l'onglet et la poursuivre depuis les conversations récentes.",
+  "TermUpdateReady": "Claude {0} installé · Redémarrer",
+  "TermUpdateTip": "Cet onglet utilise Claude {0} et la version {1} est installée. Cliquez pour redémarrer avec la nouvelle version et poursuivre cette conversation. Le texte non envoyé est perdu.",
   "TermMcpChanged": "Serveurs MCP modifiés · Charger",
   "TermMcpRestart": "Serveurs MCP modifiés · Redémarrer",
   "TermMcpTip": "Rend les serveurs MCP modifiés disponibles dans cette conversation sans redémarrer Claude.",

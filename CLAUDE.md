@@ -122,7 +122,7 @@
   (확인 단계가 사전 릴리스를 건너뛴다). 시험: `StagedUpdateTests` 5개(정상 · 받아 둔 뒤 바뀐 파일 · 다른 키 · 이미 그 버전 · 버전 불일치) +
   `StartupUpdateTests`. **끝까지는 안 해 봤다**: 진짜 릴리스 피드로 받아 두고 다음 시작에 적용되는 것(서명된 두 버전이 있어야 한다 — 위 "끝까지
   가는 시험"의 Sandbox 방식에 `--apply-update` 대신 평소 시작을 쓰면 된다. 지금은 `--sandbox` 에서 자동 확인이 돌지 않는다).
-- **버전**: csproj `<Version>`(현재 0.26.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.27.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -408,6 +408,7 @@ Services/SessionStore.cs   프로필별 대화 세션(트랜스크립트) 열거
                           서브에이전트는 신구조 모두 복사: (신) 세션 사이드카 폴더 `<enc>\<id>\`(subagents 등) 통째 + (구) 평면 agent-*.jsonl(내부 sessionId==부모).
                           ImportInto(overrideProjectFolder): 다른 PC 로 옮겨 작업 폴더가 바뀌면 새 cwd 로 다시 인코딩한 enc 폴더로 복사(resume 가 찾게)
 Services/SessionSearch.cs  대화 기록의 내용 검색(이름·미리보기에 없는 낱말을 대화 파일에서 — 사람과 Claude 가 쓴 글만)
+Services/ClaudeUpdateWatchService.cs 탭에서 도는 claude 보다 새 버전이 설치됐는지 지켜보기(상태 막대의 [다시 시작])
 Services/McpWatchService.cs MCP 서버 설정 지켜보기(모든 계정에 맞추기 · 탭에 알리기) · McpServers.cs 어떤 폴더의 claude 가 읽을 서버들과 "더해지기만 했는지" ·
                           ClaudeConfigLock.cs claude 와 같이 쓰는 .claude.json 잠금
 Services/SessionRetention.cs 대화 기록 보관 기간(cleanupPeriodDays)을 모든 설정 폴더에 맞춤 + 보관 중인 양 계산 + 트랜스크립트→설정 폴더
@@ -763,6 +764,13 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   열면 꺼진다. Windows 의 애니메이션을 꺼 두었으면 칠하기만 한다. 안 본 탭이 다시 물을 때 점이 주황이 아니라 초록이던 것도 고쳤다.
   화면 확인: `--page terminal --mcp reload|restart|draft [--then "<글>"]`(탭이 켜진 뒤 밖에서 서버를 바꾼다, 결과 `<png>.mcp.txt`) · `--tabstate "2:waiting;3:done"`(깜빡이는 순간은 `<png>.flash.png`).
   **안 되는 것 · 안 해 본 것**: 앱이 꺼져 있던 사이(업데이트 포함) 바뀐 서버는 다시 붙은 탭에서 알아채지 못한다(켜질 때의 설정을 기준으로 삼는다) · 2.1.358 보다 옛 claude 는 다시 시작을 권한다.
+
+- **0.27.0**(2026-12-28): **claude 가 업데이트됐으면 버튼 하나로 다시 시작**(사용자 요청 — claude 는 새 버전을 받아 놓고 "다시 시작하면 적용"이라고만 한다).
+  `ClaudeUpdateWatchService`(5초)가 도는 claude 의 버전(`sessions\<pid>.json`)과 설치된 `claude.exe` 의 파일 버전을 견주어 `TerminalSession.Update` 에 적고, 상태 막대에
+  "Claude N 설치됨 · 다시 시작"이 뜬다(0.26.0 의 다시 시작과 같은 길). 화면의 글을 읽지 않으므로 다른 탭이 받아 놓은 업데이트도 안다. npm 설치(.cmd)는 파일에 버전이 없어 뜨지 않는다.
+  설치 위치는 여기서 다시 찾지 않는다 — 파일이 바뀌는 순간에 찾으면 다른 곳의 claude 를 설치본으로 기억한다. 다시 시작은 이제 **뒤에서 명령이 돌고 있을 때**(`"status":"shell"`)도 먼저 묻는다.
+  화면 확인: `--claude <exe> --mcp update|update-show`(옛 버전 사본으로 띄워 두고 밖에서 새 버전으로 바꿔 놓는다).
+  **안 해 본 것**: claude 가 스스로 받은 진짜 업데이트(파일을 바꿔 놓아 흉내 냈다) · 뒤에서 도는 명령이 있을 때의 물음(시험은 파일을 읽는 것까지).
 
 ## 남은 일 / 다음 후보
 

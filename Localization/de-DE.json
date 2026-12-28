@@ -449,6 +449,8 @@
   "TermRestartBusy": "Jetzt neu starten?\n\nLaufende Arbeit und offene Rückfragen werden abgebrochen. Die Unterhaltung geht weiter.",
   "TermRestartOk": "Neu starten",
   "TermRestartFailed": "Unterhaltung dieses Tabs nicht gefunden\n\nEs wurde nichts neu gestartet. Du kannst den Tab schließen und sie über die letzten Unterhaltungen fortsetzen.",
+  "TermUpdateReady": "Claude {0} installiert · Neu starten",
+  "TermUpdateTip": "Dieser Tab nutzt Claude {0}, installiert ist {1}. Klicken, um mit der neuen Version neu zu starten und diese Unterhaltung fortzusetzen. Nicht gesendeter Text geht verloren.",
   "TermMcpChanged": "MCP-Server geändert · Laden",
   "TermMcpRestart": "MCP-Server geändert · Neu starten",
   "TermMcpTip": "Macht die geänderten MCP-Server in dieser Unterhaltung verfügbar, ohne Claude neu zu starten.",

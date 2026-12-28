@@ -287,6 +287,10 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         McpChanged = false;
     }
 
+    /// <summary>이 탭에서 도는 claude 보다 새 버전이 설치돼 있다 — 다시 시작하면 그 버전으로 바뀐다(<see cref="ClaudeUpdateWatchService"/>). 없으면 null.</summary>
+    [ObservableProperty]
+    private ClaudeUpdate? _update;
+
     /// <summary>이 탭의 화면(터미널 창). 화면이 아직 없으면 0.</summary>
     public nint ScreenWindow { get; set; }
 

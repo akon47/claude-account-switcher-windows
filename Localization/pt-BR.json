@@ -449,6 +449,8 @@
   "TermRestartBusy": "Reiniciar agora?\n\nO que o Claude está fazendo ou aguardando vai parar. A conversa continua.",
   "TermRestartOk": "Reiniciar",
   "TermRestartFailed": "A conversa desta aba não foi encontrada\n\nNada foi reiniciado. Você pode fechar a aba e continuar pelas conversas recentes.",
+  "TermUpdateReady": "Claude {0} instalado · Reiniciar",
+  "TermUpdateTip": "Esta aba usa o Claude {0}, e a versão {1} já está instalada. Clique para reiniciar com a nova versão e continuar esta conversa. O texto não enviado será perdido.",
   "TermMcpChanged": "Servidores MCP alterados · Carregar",
   "TermMcpRestart": "Servidores MCP alterados · Reiniciar",
   "TermMcpTip": "Disponibiliza os servidores MCP alterados nesta conversa sem reiniciar o Claude.",

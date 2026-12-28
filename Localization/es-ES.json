@@ -449,6 +449,8 @@
   "TermRestartBusy": "¿Reiniciar ahora?\n\nSe detendrá lo que Claude esté haciendo o esperando. La conversación continúa.",
   "TermRestartOk": "Reiniciar",
   "TermRestartFailed": "No se encontró la conversación de esta pestaña\n\nNo se ha reiniciado nada. Puedes cerrar la pestaña y continuarla desde las conversaciones recientes.",
+  "TermUpdateReady": "Claude {0} instalado · Reiniciar",
+  "TermUpdateTip": "Esta pestaña usa Claude {0} y ya está instalado {1}. Haz clic para reiniciar con la nueva versión y continuar esta conversación. El texto sin enviar se pierde.",
   "TermMcpChanged": "Servidores MCP cambiados · Cargar",
   "TermMcpRestart": "Servidores MCP cambiados · Reiniciar",
   "TermMcpTip": "Permite usar los servidores MCP cambiados en esta conversación sin reiniciar Claude.",

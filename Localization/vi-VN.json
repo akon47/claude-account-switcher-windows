@@ -449,6 +449,8 @@
   "TermRestartBusy": "Khởi động lại ngay?\n\nViệc Claude đang làm hoặc đang chờ sẽ dừng lại. Cuộc trò chuyện vẫn tiếp tục.",
   "TermRestartOk": "Khởi động lại",
   "TermRestartFailed": "Không tìm thấy cuộc trò chuyện của thẻ này\n\nChưa khởi động lại gì cả. Bạn có thể đóng thẻ và tiếp tục từ các cuộc trò chuyện gần đây.",
+  "TermUpdateReady": "Đã cài Claude {0} · Khởi động lại",
+  "TermUpdateTip": "Thẻ này đang chạy Claude {0}, còn {1} đã được cài. Nhấp để khởi động lại bằng phiên bản mới và tiếp tục cuộc trò chuyện này. Nội dung chưa gửi sẽ mất.",
   "TermMcpChanged": "Máy chủ MCP đã thay đổi · Tải",
   "TermMcpRestart": "Máy chủ MCP đã thay đổi · Khởi động lại",
   "TermMcpTip": "Cho phép dùng các máy chủ MCP đã thay đổi trong cuộc trò chuyện này mà không cần khởi động lại Claude.",

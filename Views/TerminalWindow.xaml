@@ -744,7 +744,25 @@
                             </Style>
                         </Button.Style>
                     </Button>
-                    <!-- 한도를 다 썼으면: 이 대화를 다른 계정으로 넘겨 이어한다 -->
+                    <!-- 이 탭의 claude 보다 새 버전이 설치됐다: 누르면 대화를 이은 채 새 버전으로 다시 시작 -->
+                    <Button
+                        Margin="8 0 0 0"
+                        Foreground="{DynamicResource AzureMistBrush}"
+                        FontWeight="SemiBold"
+                        Content="{Binding UpdateText}"
+                        ToolTip="{Binding UpdateTip}"
+                        Command="{Binding RestartCommand}"
+                        >
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource FooterButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding UpdateText}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                     <!-- Claude 가 답에 적어 준 명령: 복사해 붙이지 않고 여기서 골라 돌린다 -->
                     <Button
                         ToolTip="{loc:Loc TermRunCommandsTip}"
@@ -767,6 +785,7 @@
                             <Path Style="{DynamicResource ChevronGlyphStyle}" Margin="6 0 0 0" />
                         </StackPanel>
                     </Button>
+                    <!-- 한도를 다 썼으면: 이 대화를 다른 계정으로 넘겨 이어한다 -->
                     <Button
                         Margin="8 0 0 0"
                         Foreground="{DynamicResource AzureMistBrush}"

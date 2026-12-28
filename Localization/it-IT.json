@@ -449,6 +449,8 @@
   "TermRestartBusy": "Riavviare ora?\n\nCiò che Claude sta facendo o aspettando si interromperà. La conversazione continua.",
   "TermRestartOk": "Riavvia",
   "TermRestartFailed": "Conversazione di questa scheda non trovata\n\nNon è stato riavviato nulla. Puoi chiudere la scheda e continuarla dalle conversazioni recenti.",
+  "TermUpdateReady": "Claude {0} installato · Riavvia",
+  "TermUpdateTip": "Questa scheda usa Claude {0} ed è installata la versione {1}. Fai clic per riavviare con la nuova versione e continuare questa conversazione. Il testo non inviato va perso.",
   "TermMcpChanged": "Server MCP modificati · Carica",
   "TermMcpRestart": "Server MCP modificati · Riavvia",
   "TermMcpTip": "Rende disponibili i server MCP modificati in questa conversazione senza riavviare Claude.",

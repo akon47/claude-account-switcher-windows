@@ -39,14 +39,14 @@ public class McpTests : IDisposable
     private TerminalSession Open() => _terminals.Open(_profile, new ShellCommand("cmd.exe", "/D /C exit", _folder, null), TerminalKind.Chat);
 
     // 이 시험 프로세스를 그 계정에서 돌고 있는 claude 인 것처럼 적는다.
-    private void PretendRunning(string sessionId = SessionId)
+    private void PretendRunning(string sessionId = SessionId, string version = "2.1.358", string status = "idle")
     {
         using var me = Process.GetCurrentProcess();
         string dir = Path.Combine(_profile.ConfigDir, "sessions");
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, me.Id + ".json"), new JsonObject
         {
-            ["pid"] = me.Id, ["sessionId"] = sessionId, ["cwd"] = _folder, ["version"] = "2.1.358", ["procStart"] = me.StartTime.ToFileTimeUtc().ToString(),
+            ["pid"] = me.Id, ["sessionId"] = sessionId, ["cwd"] = _folder, ["version"] = version, ["status"] = status, ["procStart"] = me.StartTime.ToFileTimeUtc().ToString(),
         }.ToJsonString());
     }
 
@@ -164,7 +164,36 @@ public class McpTests : IDisposable
     {
         Assert.Empty(ClaudeSessions.LiveSessions(_profile.ConfigDir));
         PretendRunning();
-        Assert.Equal((SessionId, _folder, "2.1.358"), Assert.Single(ClaudeSessions.LiveSessions(_profile.ConfigDir)));
+        var live = ClaudeSessions.LiveSessions(_profile.ConfigDir);
+        Assert.Equal(new LiveSession(SessionId, _folder, "2.1.358", RunsShell: false), Assert.Single(live));
+        Assert.Same(live[0], ClaudeSessions.Find(live, null, _folder + "\\"));
+        Assert.Null(ClaudeSessions.Find(live, "another", _folder)); // 다른 대화의 것을 이 탭의 것으로 보지 않는다
+
+        PretendRunning(status: "shell"); // 뒤에서 명령이 돈다 — 다시 시작하기 전에 물어야 한다
+        Assert.True(ClaudeSessions.LiveSessions(_profile.ConfigDir)[0].RunsShell);
+    }
+
+    [Theory]
+    [InlineData("2.1.357", true)]
+    [InlineData("2.1.358", false)]
+    [InlineData("2.1.359", false)] // 설치된 것이 더 옛것이면 권하지 않는다
+    [InlineData("?", false)]
+    public async Task A_tab_offers_a_restart_only_when_a_newer_claude_is_installed(string running, bool offered)
+    {
+        var tab = Open();
+        tab.Status = new TerminalStatus(null, null, null, null, null, SessionId);
+        PretendRunning(version: running);
+        ClaudeUpdateWatchService watch = new(_terminals, null!);
+
+        await watch.CheckAsync(new Version(2, 1, 358));
+        Assert.Equal(offered ? new ClaudeUpdate(running, "2.1.358") : null, tab.Update);
+
+        await watch.CheckAsync(null); // 업데이트가 파일을 바꾸는 순간 — 알던 것을 지우지 않는다
+        Assert.Equal(offered, tab.Update is not null);
+
+        PretendRunning(version: "2.1.358");
+        await watch.CheckAsync(new Version(2, 1, 358));
+        Assert.Null(tab.Update);
     }
 
     [Theory]

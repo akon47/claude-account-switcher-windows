@@ -22,6 +22,9 @@ public static partial class ClaudeCli
     /// <summary>화면 검증(--screenshot --no-cli) 전용: 설치돼 있어도 없는 것처럼 보이게 한다.</summary>
     internal static bool SimulateMissing { get; set; }
 
+    /// <summary>화면 검증(--screenshot --claude) 전용: 이 실행 파일이 설치된 claude 라고 본다.</summary>
+    internal static string? PathOverride { get; set; }
+
     /// <summary>네이티브 설치가 claude.exe 를 두는 폴더(%USERPROFILE%\.local\bin).</summary>
     public static string NativeBinDir => Path.Combine(AppPaths.UserHome, ".local", "bin");
 
@@ -34,6 +37,7 @@ public static partial class ClaudeCli
     public static string? Locate()
     {
         if (SimulateMissing) return null;
+        if (PathOverride is { } pretend) return pretend;
         if (s_located is { } known && File.Exists(known)) return known;
         return s_located = Scan();
     }
@@ -77,6 +81,16 @@ public static partial class ClaudeCli
     /// <summary>"2.1.340"(또는 "2.2.0-beta.1")을 비교 가능한 Version 으로. 실패하면 null.</summary>
     public static Version? ParseVersion(string? text) =>
         text is not null && Version.TryParse(text.Split('-')[0].Trim(), out var v) ? v : null;
+
+    /// <summary>
+    /// 실행 파일에 적힌 버전(띄우지 않고 읽는다 — 자주 불러도 된다). 셸 스크립트(npm)이거나, 업데이트가 파일을 바꾸는 중이라 없으면 null.
+    /// </summary>
+    public static Version? FileVersion(string path)
+    {
+        if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return null;
+        var info = FileVersionInfo.GetVersionInfo(path);
+        return info.FileMajorPart > 0 ? new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart) : null;
+    }
 
     /// <summary>claude --version 을 창 없이 실행해 버전(예: "2.1.340")을 읽는다. 실패하면 null.</summary>
     public static async Task<string?> GetVersionAsync(string path, CancellationToken ct = default)

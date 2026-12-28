@@ -449,6 +449,8 @@
   "TermRestartBusy": "Restart now?\n\nWhat Claude is doing or waiting for will stop. The chat continues where it was.",
   "TermRestartOk": "Restart",
   "TermRestartFailed": "Couldn't find this tab's chat\n\nNothing was restarted. You can close the tab and continue it from Recent chats.",
+  "TermUpdateReady": "Claude {0} installed · Restart",
+  "TermUpdateTip": "This tab runs Claude {0}, and {1} is installed. Click to restart with the new version and continue this chat. Unsent text in the prompt is lost.",
   "TermMcpChanged": "MCP servers changed · Load",
   "TermMcpRestart": "MCP servers changed · Restart",
   "TermMcpTip": "Makes the changed MCP servers available in this chat without restarting Claude.",

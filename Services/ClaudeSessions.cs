@@ -4,6 +4,11 @@ using System.Text.Json;
 
 namespace ClaudeAccountSwitcher.Services;
 
+/// <summary>돌고 있는 대화 하나.</summary>
+/// <param name="Version">돌고 있는 claude 의 버전 — 설치된 것은 그 사이 더 새것으로 바뀌었을 수 있다.</param>
+/// <param name="RunsShell">대화는 쉬고 있지만 뒤에서 명령(개발 서버 등)이 돌고 있다. claude 를 끄면 함께 꺼진다.</param>
+public sealed record LiveSession(string SessionId, string Folder, string? Version, bool RunsShell);
+
 /// <summary>
 /// 설정 폴더에서 지금 돌고 있는 claude 를 센다. claude 는 실행 중인 프로세스마다 <c>&lt;configdir&gt;\sessions\&lt;pid&gt;.json</c>
 /// (pid + 프로세스 시작 시각 procStart)을 남긴다. 프로세스 이름만 보면 격리 창·세션 유지 한마디까지 섞이지만, 이 파일은
@@ -28,11 +33,11 @@ public static class ClaudeSessions
         return count;
     }
 
-    /// <summary>이 설정 폴더에서 지금 돌고 있는 대화들의 ID · 작업 폴더 · claude 버전.</summary>
-    public static IReadOnlyList<(string SessionId, string Folder, string? Version)> LiveSessions(string configDir)
+    /// <summary>이 설정 폴더에서 지금 돌고 있는 대화들.</summary>
+    public static IReadOnlyList<LiveSession> LiveSessions(string configDir)
     {
         string dir = Path.Combine(configDir, "sessions");
-        List<(string, string, string?)> found = [];
+        List<LiveSession> found = [];
         if (!Directory.Exists(dir)) return found;
         foreach (string file in Directory.EnumerateFiles(dir, "*.json"))
         {
@@ -41,13 +46,23 @@ public static class ClaudeSessions
             {
                 using var doc = JsonDocument.Parse(File.ReadAllText(file));
                 if (doc.RootElement.TryGetProperty("sessionId", out var id) && id.GetString() is { Length: > 0 } session)
-                    found.Add((session, Text(doc.RootElement, "cwd") ?? "", Text(doc.RootElement, "version")));
+                    found.Add(new(session, Text(doc.RootElement, "cwd") ?? "", Text(doc.RootElement, "version"), Text(doc.RootElement, "status") == "shell"));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { /* 방금 끝났거나 쓰는 중 */ }
         }
         return found;
 
         static string? Text(JsonElement root, string name) => root.TryGetProperty(name, out var value) ? value.GetString() : null;
+    }
+
+    /// <summary>
+    /// 탭이 띄운 대화를 찾는다: 대화 ID 를 알면 그것, 모르면(상태줄을 직접 꾸민 계정은 알려 주지 않는다) 그 폴더에서 도는 대화가 하나뿐일 때 그것.
+    /// </summary>
+    public static LiveSession? Find(IReadOnlyList<LiveSession> live, string? sessionId, string folder)
+    {
+        if (sessionId is not null) return live.FirstOrDefault(s => s.SessionId == sessionId);
+        var here = live.Where(s => string.Equals(Path.TrimEndingDirectorySeparator(s.Folder), Path.TrimEndingDirectorySeparator(folder), StringComparison.OrdinalIgnoreCase)).ToList();
+        return here.Count == 1 ? here[0] : null;
     }
 
     private static bool IsLive(string file)

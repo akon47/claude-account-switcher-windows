@@ -201,6 +201,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
             RefreshFooter();
             _ = RefreshCommandsAsync();
         }
+        else if (e.PropertyName is nameof(TerminalSession.Update) or nameof(TerminalSession.McpChanged)) RefreshUpdate();
         // 일이 끝난 순간: 마지막 답이 다 적혔다.
         else if (e.PropertyName == nameof(TerminalSession.IsBusy) && _watched is { IsBusy: false }) _ = RefreshCommandsAsync();
     }
@@ -284,7 +285,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         }
         string configDir = s.Profile.ConfigDir;
         string? id = Workspace.Terminals.Describe(s).SessionId;
-        string? running = await Task.Run(() => ClaudeSessions.LiveSessions(configDir).FirstOrDefault(live => live.SessionId == id).Version);
+        string? running = await Task.Run(() => ClaudeSessions.LiveSessions(configDir).FirstOrDefault(live => live.SessionId == id)?.Version);
         if (ClaudeCli.ParseVersion(running) is not { } version || version < ReloadMinVersion)
         {
             s.McpNeedsRestart = true; // 그 명령으로 되는지 모르는 버전이다 — 버튼도 그렇게 바꾸고 묻는다
@@ -300,13 +301,13 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
 
     /// <summary>
     /// Claude 를 다시 시작한다: 같은 자리에서 같은 대화를 잇는다. 켜질 때만 읽는 설정을 바꿨거나 claude 가 이상할 때 쓴다.
-    /// 일하는 중이거나 답을 기다리는 중이면 그 일이 멈추므로 먼저 묻는다.
+    /// 일하는 중이거나 답을 기다리는 중이거나 뒤에서 명령이 돌고 있으면 그 일이 멈추므로 먼저 묻는다.
     /// </summary>
     [RelayCommand]
     private async Task Restart(TerminalSession? session)
     {
         if (Target(session) is not { Kind: TerminalKind.Chat } s) return;
-        if (!s.IsExited && (s.IsBusy || s.NeedsAttention)
+        if (!s.IsExited && (s.IsBusy || s.NeedsAttention || await RunsShellAsync(s))
             && !Workspace.Dialogs.Confirm(L["TermRestart"], L["TermRestartBusy"], L["TermRestartOk"], L["TermCloseKeep"], danger: true))
             return;
         try
@@ -322,6 +323,13 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         }
         catch (Exception ex) { Workspace.Dialogs.ShowError(ex.Message); }
         finally { Workspace.ClearNextPlacement(); }
+    }
+
+    private async Task<bool> RunsShellAsync(TerminalSession s)
+    {
+        var tab = Workspace.Terminals.Describe(s);
+        string configDir = s.Profile.ConfigDir;
+        return await Task.Run(() => ClaudeSessions.Find(ClaudeSessions.LiveSessions(configDir), tab.SessionId, tab.WorkingDirectory)) is { RunsShell: true };
     }
 
     /// <summary>
@@ -697,8 +705,19 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     /// <summary>이 계정의 한도를 다 썼다 → 상태 막대에 [다른 계정으로 이어하기]를 보인다.</summary>
     [ObservableProperty] private bool _isLimitReached;
 
+    /// <summary>도는 claude 보다 새 버전이 설치됐을 때의 버튼 글(누르면 대화를 이은 채 다시 시작). 없으면 null — 버튼도 보이지 않는다.</summary>
+    [ObservableProperty] private string? _updateText;
+
+    [ObservableProperty] private string? _updateTip;
+
+    // MCP 버튼이 떠 있는 동안에는 미룬다 — 다시 시작 버튼 둘을 나란히 두지 않는다(그 버튼으로 다시 시작해도 새 버전이 된다).
+    private void RefreshUpdate() =>
+        (UpdateText, UpdateTip) = Selected is { IsExited: false, McpChanged: false, Update: { } update }
+            ? (L.Tr("TermUpdateReady", update.Installed), L.Tr("TermUpdateTip", update.Running, update.Installed)) : (null, null);
+
     private void RefreshFooter()
     {
+        RefreshUpdate();
         (ModelText, Context, PrimaryUsage, SecondaryUsage, UsageNote, UsageNoteTip, UsageNoteIsWarning, IsLimitReached) = (null, null, null, null, null, null, false, false);
         if (Selected is not { } s)
         {

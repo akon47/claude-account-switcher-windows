@@ -449,6 +449,8 @@
   "TermRestartBusy": "现在重新启动吗？\n\nClaude 正在做或正在等待的事情会停止。对话会继续。",
   "TermRestartOk": "重新启动",
   "TermRestartFailed": "找不到此标签页的对话\n\n没有重新启动。你可以关闭标签页，再从最近的对话中继续。",
+  "TermUpdateReady": "Claude {0} 已安装 · 重新启动",
+  "TermUpdateTip": "此标签页运行的是 Claude {0}，已安装新版本 {1}。点击即可用新版本重新启动并继续此对话。输入框中未发送的文字会丢失。",
   "TermMcpChanged": "MCP 服务器已更改 · 加载",
   "TermMcpRestart": "MCP 服务器已更改 · 重新启动",
   "TermMcpTip": "无需重新启动 Claude，即可在此对话中使用更改后的 MCP 服务器。",

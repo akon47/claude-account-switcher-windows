@@ -172,6 +172,7 @@ public partial class App : Application
         if (restoredTabs > 0) _workspace.ApplyLayout(_store.Data.TerminalLayout); // 탭을 예전 칸에 되돌려 놓는다
         _workspace.LayoutChanged += ScheduleLayoutSave;
         _services.GetRequiredService<McpWatchService>().Start(); // 탭이 돌아온 뒤에: 지금의 MCP 설정을 그 탭들의 기준으로 삼는다
+        _services.GetRequiredService<ClaudeUpdateWatchService>().Start();
         SetupStatusPill(approvals); // 대화 창을 열지 않은 채 탭이 돌아왔으면 작은 창이 "돌고 있다"를 보여 준다
         // 다시 연 탭이 있으면 알린다(작은 창이 뜨면 그것으로 충분하다 — 알림은 한 군데만).
         if (_terminals.ReopenedCount > 0 && !_store.Data.StatusPill)
@@ -259,6 +260,7 @@ public partial class App : Application
         .AddSingleton<SessionKeepAliveService>()
         .AddSingleton<TerminalService>()
         .AddSingleton<McpWatchService>()
+        .AddSingleton<ClaudeUpdateWatchService>()
         .AddSingleton<LaunchService>()
         .AddSingleton<UpdateCoordinator>()
         .AddSingleton<IDialogService, DialogService>()
@@ -1137,6 +1139,7 @@ public partial class App : Application
         // --lang <culture>: 저장된 언어와 상관없이 그 언어로 그린다(다국어 문구 넘침 확인용, 설정은 바꾸지 않는다).
         int li = Array.IndexOf(args, "--lang");
         if (li >= 0 && li + 1 < args.Length) LocalizationManager.Instance.Culture = args[li + 1];
+        ClaudeCli.PathOverride = Option("--claude"); // 옛 버전으로 탭을 띄워 두고 그 파일을 새 버전으로 바꿔 보기 위해(--mcp update)
         ClaudeCli.SimulateMissing = args.Contains("--no-cli"); // claude 가 없는 PC 의 화면(설치 안내 띠·설정 카드)을 보기 위해
         _mainVm = _services.GetRequiredService<MainViewModel>();
 
@@ -1522,9 +1525,29 @@ public partial class App : Application
             await File.WriteAllLinesAsync(output + ".drop.txt", results);
         }
         if (type is not null) await TypeAsync(type);
+        // --mcp update|update-show: 탭이 켜진 뒤 설치된 claude 가 새 버전으로 바뀌기를(밖에서 바꾼다) 기다렸다가 [다시 시작]을 누른 것처럼 한다. 결과는 <png>.mcp.txt.
         // --mcp show|reload|draft|restart: 탭이 켜진 뒤 바뀐 MCP 서버(밖에서 바꾼다)를 알아채기를 기다렸다가 상태 막대의 버튼(또는 탭 메뉴의 다시 시작)을
         // 누른 것처럼 한다. draft 는 쓰던 글이 있을 때 물러나는지. 그다음 --then 의 글을 친다. 결과는 <png>.mcp.txt.
-        if (mcp is not null && _terminals.Sessions.FirstOrDefault() is { } watched)
+        if (mcp is "update" or "update-show" && _terminals.Sessions.FirstOrDefault() is { } old)
+        {
+            var watch = _services.GetRequiredService<ClaudeUpdateWatchService>();
+            for (int i = 0; i < 60 && old.Update is null; i++)
+            {
+                await watch.CheckAsync();
+                await Task.Delay(250);
+            }
+            string result = $"update={old.Update} button={_workspace.Main.UpdateText}";
+            if (mcp == "update")
+            {
+                await _workspace.Main.RestartCommand.ExecuteAsync(null);
+                await Task.Delay(6000);
+                await watch.CheckAsync();
+                var fresh = _terminals.Sessions[0];
+                result += $" sameTab={ReferenceEquals(fresh, old)} after={fresh.Update} button={_workspace.Main.UpdateText} running={string.Join(',', ClaudeSessions.LiveSessions(fresh.Profile.ConfigDir).Select(s => s.Version))}";
+            }
+            await File.WriteAllTextAsync(output + ".mcp.txt", result);
+        }
+        else if (mcp is not null && _terminals.Sessions.FirstOrDefault() is { } watched)
         {
             var watch = _services.GetRequiredService<McpWatchService>();
             for (int i = 0; i < 60 && !watched.McpChanged; i++)

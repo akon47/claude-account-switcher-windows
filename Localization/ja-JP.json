@@ -449,6 +449,8 @@
   "TermRestartBusy": "今すぐ再起動しますか?\n\nClaude の作業中の内容や確認待ちは止まります。会話はそのまま続きます。",
   "TermRestartOk": "再起動",
   "TermRestartFailed": "このタブの会話が見つかりませんでした\n\n再起動せず、そのままにしました。タブを閉じて、最近の会話から続けられます。",
+  "TermUpdateReady": "Claude {0} インストール済み · 再起動",
+  "TermUpdateTip": "このタブの Claude は {0} で、新しいバージョン {1} がインストールされています。クリックすると会話を続けたまま新しいバージョンで再起動します。入力欄の未送信の文章は消えます。",
   "TermMcpChanged": "MCP サーバーが変わりました · 読み込む",
   "TermMcpRestart": "MCP サーバーが変わりました · 再起動",
   "TermMcpTip": "Claude を再起動せずに、変更した MCP サーバーをこの会話で使えるようにします。",

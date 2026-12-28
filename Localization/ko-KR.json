@@ -449,6 +449,8 @@
   "TermRestartBusy": "지금 다시 시작할까요?\n\nClaude가 하던 작업이나 기다리던 확인은 멈춰요. 대화는 그대로 이어져요.",
   "TermRestartOk": "다시 시작",
   "TermRestartFailed": "이 탭의 대화를 찾지 못했어요\n\n다시 시작하지 않고 그대로 두었어요. 탭을 닫은 뒤 [최근 대화]에서 이어할 수 있어요.",
+  "TermUpdateReady": "Claude {0} 설치됨 · 다시 시작",
+  "TermUpdateTip": "이 탭의 Claude는 {0}이고, 새 버전 {1}이 설치돼 있어요. 누르면 하던 대화를 이어서 새 버전으로 다시 켜요. 입력칸에 쓰던 글은 사라져요.",
   "TermMcpChanged": "MCP 서버가 바뀌었어요 · 불러오기",
   "TermMcpRestart": "MCP 서버가 바뀌었어요 · 다시 시작",
   "TermMcpTip": "Claude를 끄지 않고 바뀐 MCP 서버를 이 대화에서 바로 쓰게 해요.",
