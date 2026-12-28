@@ -27,9 +27,7 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="4" />
     <Setter Property="Padding" Value="2" />
-    <Setter Property="Margin" Value="5" />
     <Setter Property="SnapsToDevicePixels" Value="True" />
-    <Setter Property="Effect" Value="{StaticResource DefaultDropShadowEffect}" />
 </Style>
 
 <!-- ============================ ToolTip ============================ -->
@@ -59,19 +57,21 @@
     <Setter Property="Template">
         <Setter.Value>
             <ControlTemplate TargetType="{x:Type ToolTip}">
+                <Grid Margin="5">
+                <!-- 그림자는 글자 뒤에 따로 깐다: 글자가 든 요소에 효과를 걸면 글자까지 그림으로 바뀌어 흐려진다 -->
+                <Border Background="{DynamicResource CharcoalGrayBrush}" CornerRadius="4" Effect="{StaticResource DefaultDropShadowEffect}" />
                 <Border Name="Border"
-                        Margin="5"
                         Padding="{TemplateBinding Padding}"
                         Background="{TemplateBinding Background}"
                         BorderBrush="{TemplateBinding BorderBrush}"
                         BorderThickness="{TemplateBinding BorderThickness}"
                         CornerRadius="4"
-                        Effect="{StaticResource DefaultDropShadowEffect}"
                         SnapsToDevicePixels="True">
                     <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                       VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                       SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
                 </Border>
+                </Grid>
             </ControlTemplate>
         </Setter.Value>
     </Setter>
@@ -90,15 +90,16 @@
     <Setter Property="Template">
         <Setter.Value>
             <ControlTemplate TargetType="{x:Type ContextMenu}">
-                <Border Margin="5"
-                        Padding="2"
+                <Grid Margin="5">
+                <!-- 그림자는 글자 뒤에 따로 깐다: 글자가 든 요소에 효과를 걸면 글자까지 그림으로 바뀌어 흐려진다 -->
+                <Border Background="{DynamicResource CharcoalGrayBrush}" CornerRadius="4" Effect="{StaticResource DefaultDropShadowEffect}" />
+                <Border Padding="2"
                         Background="{DynamicResource CharcoalGrayBrush}"
                         BorderBrush="{DynamicResource DimGrayBrush}"
                         BorderThickness="1"
                         CornerRadius="4"
                         ClipToBounds="True"
-                        SnapsToDevicePixels="True"
-                        Effect="{StaticResource DefaultDropShadowEffect}">
+                        SnapsToDevicePixels="True">
                     <ScrollViewer CanContentScroll="True"
                                   HorizontalScrollBarVisibility="Disabled"
                                   VerticalScrollBarVisibility="Auto"
@@ -107,6 +108,7 @@
                                         SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
                     </ScrollViewer>
                 </Border>
+                </Grid>
             </ControlTemplate>
         </Setter.Value>
     </Setter>
@@ -287,6 +289,9 @@
                    Placement="Right"
                    PlacementTarget="{Binding ElementName=Border}"
                    Style="{StaticResource Mnu_PopupStyle}">
+                <Grid Margin="5">
+                <!-- 그림자는 글자 뒤에 따로 깐다: 글자가 든 요소에 효과를 걸면 글자까지 그림으로 바뀌어 흐려진다 -->
+                <Border Background="{DynamicResource CharcoalGrayBrush}" CornerRadius="4" Effect="{StaticResource DefaultDropShadowEffect}" />
                 <Border Style="{StaticResource Mnu_SubmenuBorderStyle}" ClipToBounds="True">
                     <ScrollViewer CanContentScroll="True"
                                   HorizontalScrollBarVisibility="Disabled"
@@ -297,6 +302,7 @@
                                         Grid.IsSharedSizeScope="True" />
                     </ScrollViewer>
                 </Border>
+                </Grid>
             </Popup>
         </Grid>
     </Border>

@@ -122,7 +122,7 @@
   (확인 단계가 사전 릴리스를 건너뛴다). 시험: `StagedUpdateTests` 5개(정상 · 받아 둔 뒤 바뀐 파일 · 다른 키 · 이미 그 버전 · 버전 불일치) +
   `StartupUpdateTests`. **끝까지는 안 해 봤다**: 진짜 릴리스 피드로 받아 두고 다음 시작에 적용되는 것(서명된 두 버전이 있어야 한다 — 위 "끝까지
   가는 시험"의 Sandbox 방식에 `--apply-update` 대신 평소 시작을 쓰면 된다. 지금은 `--sandbox` 에서 자동 확인이 돌지 않는다).
-- **버전**: csproj `<Version>`(현재 0.25.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.25.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -742,6 +742,10 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   시험 194개. 진짜 마우스·키로 확인: 드나들기 · 내려오기/올라가기 · 끝내기 버튼 · 최대화에서 드나들기 · 최소화 · Win+방향키 · F1 · Ctrl+숫자 · 떼어 낸 창의 자리.
   화면 확인: `--page terminal --fullscreen`, `--page shortcuts`. **안 해 본 것**: 모니터가 둘 이상일 때의 전체 화면 · 진짜 업데이트를 거친 ④ ·
   ⑥ 은 코드로만 고쳤다(경합을 재현한 시험은 없다).
+
+- **0.25.1**(2026-12-28): **그림자와 실금**. ① 글자가 든 요소에 `Effect` 를 걸지 않는다 — 글자까지 그림으로 바뀌어 번진다. 메뉴 · 풍선 도움말 · 펼침 목록 ·
+  토스트는 그림자를 가진 빈 Border 를 뒤에 깔고 그 위에 내용을 얹는다. ② 같은 색의 테두리와 바탕을 나란히 그리지 않는다 — 125% 같은 배율에서 사이가 비친다.
+  켜진 체크 칸과 강조 버튼은 테두리 두께만큼 안쪽 여백을 두고 바탕 하나로 칠한다. 관리 창 · 설정을 96/120 으로 찍어 확인(토스트 · 메뉴는 찍지 않았다).
 
 ## 남은 일 / 다음 후보
 

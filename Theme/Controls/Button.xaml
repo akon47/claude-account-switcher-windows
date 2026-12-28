@@ -128,10 +128,10 @@
         <Setter.Value>
             <ControlTemplate TargetType="{x:Type Button}">
                 <Grid>
+                    <!-- 바탕과 같은 색의 테두리는 그리지 않고 자리만 둔다: 나란히 그리면 125% 같은 배율에서 사이가 비친다 -->
                     <Border x:Name="Btn_AccentBg"
+                            Padding="{TemplateBinding BorderThickness}"
                             Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="4"
                             SnapsToDevicePixels="True">
                         <ContentPresenter Margin="{TemplateBinding Padding}"

@@ -878,11 +878,6 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Bottom"
                     MaxWidth="560"
-                    Padding="14 8"
-                    CornerRadius="6"
-                    Background="{DynamicResource CharcoalGrayBrush}"
-                    BorderThickness="1"
-                    Effect="{DynamicResource DefaultDropShadowEffect}"
                     SnapsToDevicePixels="True"
                     IsHitTestVisible="{Binding IsToastVisible}"
                     b:HoverBehavior.IsHovered="{Binding IsToastHovered}"
@@ -891,7 +886,7 @@
                         <Style TargetType="Border">
                             <Setter Property="Opacity" Value="0" />
                             <Setter Property="Margin" Value="0 0 0 6" />
-                            <!-- 테두리는 스타일 세터로 둔다(요소에 직접 쓰면 아래 호버 트리거가 이기지 못한다) -->
+                            <!-- 테두리는 스타일 세터로 둔다(요소에 직접 쓰면 아래 호버 트리거가 이기지 못한다). 그리는 것은 안쪽 상자다 -->
                             <Setter Property="BorderBrush" Value="{DynamicResource DimGrayBrush}" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsToastVisible}" Value="True">
@@ -919,6 +914,16 @@
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
+                    <Grid>
+                    <!-- 그림자는 글자 뒤에 따로 깐다: 글자가 든 요소에 효과를 걸면 글자까지 그림으로 바뀌어 흐려진다 -->
+                    <Border CornerRadius="6" Background="{DynamicResource CharcoalGrayBrush}" Effect="{DynamicResource DefaultDropShadowEffect}" />
+                    <Border
+                        Padding="14 8"
+                        CornerRadius="6"
+                        Background="{DynamicResource CharcoalGrayBrush}"
+                        BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=Border}}"
+                        BorderThickness="1"
+                        >
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -970,6 +975,8 @@
                                 </Style>
                             </Button.Style>
                         </Button>
+                    </Grid>
+                    </Border>
                     </Grid>
                 </Border>
             </Grid>

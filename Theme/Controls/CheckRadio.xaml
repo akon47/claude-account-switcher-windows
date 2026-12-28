@@ -74,23 +74,27 @@
                 </Border>
 
                 <ControlTemplate.Triggers>
-                    <!-- Checked -->
+                    <!-- Checked. 같은 색의 테두리는 그리지 않고 자리만 둔다: 바탕과 나란히 그리면 125% 같은 배율에서 사이가 비친다 -->
                     <Trigger Property="IsChecked" Value="True">
                         <Setter TargetName="Chk_Box" Property="Background" Value="{DynamicResource AzureBrush}" />
-                        <Setter TargetName="Chk_Box" Property="BorderBrush" Value="{DynamicResource AzureBrush}" />
+                        <Setter TargetName="Chk_Box" Property="BorderThickness" Value="0" />
+                        <Setter TargetName="Chk_Box" Property="Padding" Value="1" />
                         <Setter TargetName="Chk_CheckMark" Property="Opacity" Value="1" />
                     </Trigger>
 
                     <!-- Indeterminate = filled dash -->
                     <Trigger Property="IsChecked" Value="{x:Null}">
                         <Setter TargetName="Chk_Box" Property="Background" Value="{DynamicResource AzureBrush}" />
-                        <Setter TargetName="Chk_Box" Property="BorderBrush" Value="{DynamicResource AzureBrush}" />
+                        <Setter TargetName="Chk_Box" Property="BorderThickness" Value="0" />
+                        <Setter TargetName="Chk_Box" Property="Padding" Value="1" />
                         <Setter TargetName="Chk_Dash" Property="Opacity" Value="1" />
                     </Trigger>
 
                     <!-- Hover -->
                     <Trigger Property="IsMouseOver" Value="True">
                         <Setter TargetName="Chk_Box" Property="BorderBrush" Value="{DynamicResource AzureMistBrush}" />
+                        <Setter TargetName="Chk_Box" Property="BorderThickness" Value="1" />
+                        <Setter TargetName="Chk_Box" Property="Padding" Value="0" />
                     </Trigger>
 
                     <!-- Disabled -->

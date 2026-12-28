@@ -193,11 +193,9 @@
                            PlacementTarget="{Binding ElementName=Cmb_BorderRoot}"
                            PopupAnimation="Slide">
                         <!-- Transparent outer border leaves room for the drop shadow -->
-                        <Border x:Name="Cmb_PopupShadowHost"
-                                Margin="5"
-                                Padding="0,3"
-                                Background="Transparent"
-                                Effect="{StaticResource DefaultDropShadowEffect}">
+                        <Grid x:Name="Cmb_PopupShadowHost" Margin="5,8">
+                            <!-- 그림자는 글자 뒤에 따로 깐다: 글자가 든 요소에 효과를 걸면 글자까지 그림으로 바뀌어 흐려진다 -->
+                            <Border Background="{DynamicResource CharcoalGrayBrush}" CornerRadius="4" Effect="{StaticResource DefaultDropShadowEffect}" />
                             <Border x:Name="Cmb_DropDownBorder"
                                     MinWidth="{Binding ActualWidth, ElementName=Cmb_BorderRoot}"
                                     MaxHeight="{TemplateBinding MaxDropDownHeight}"
@@ -214,7 +212,7 @@
                                                     SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
                                 </ScrollViewer>
                             </Border>
-                        </Border>
+                        </Grid>
                     </Popup>
                 </Grid>
 
