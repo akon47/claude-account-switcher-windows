@@ -348,7 +348,7 @@ public sealed class AccountCareTests
     private static string WaitForRequest(string status)
     {
         string events = AttentionHooks.EventsFile(status);
-        for (int i = 0; i < 150; i++, Thread.Sleep(100))
+        for (int i = 0; i < 1200; i++, Thread.Sleep(100)) // 바쁜 기계에서는 PowerShell 이 켜지는 데만 십몇 초가 걸린다
         {
             if (File.Exists(events) && File.ReadAllText(events) is { Length: > 0 } text && text.EndsWith('\n')) return AttentionHooks.ParseRequestId(text.Split('\n')[0])!;
         }
@@ -379,6 +379,28 @@ public sealed class AccountCareTests
             CommandBlocks.FromTranscript(path));
     }
 
+    /// <summary>
+    /// 셸이 남긴 글이 바란 것과 같아질 때까지 기다린다. PowerShell 은 바쁜 기계에서 처음 켜질 때 십몇 초가 걸리기도 한다 — 시간을 짧게 정해 두면
+    /// 멀쩡한 셸이 떨어진다. 끝내 다르면 셸의 화면을 보여 준다.
+    /// </summary>
+    private static async Task WaitForText(string path, string expected, StringBuilder screen)
+    {
+        string? text = null;
+        for (var watch = System.Diagnostics.Stopwatch.StartNew(); watch.Elapsed < TimeSpan.FromSeconds(120); await Task.Delay(100))
+        {
+            try
+            {
+                text = File.ReadAllText(path).Trim();
+            }
+            catch (IOException) // 아직 없거나 셸이 쓰는 중
+            {
+                continue;
+            }
+            if (text == expected) return;
+        }
+        lock (screen) Assert.Fail($"바란 것: {expected}\n남긴 것: {text ?? "(없음)"}\n화면: {screen}");
+    }
+
     [Fact]
     public async Task A_command_with_quotes_and_lines_runs_as_written_in_a_real_shell()
     {
@@ -393,10 +415,10 @@ public sealed class AccountCareTests
                 : $"set A=two words\n>\"{proof}\" echo %A%^|%CLAUDE_CONFIG_DIR%";
             var (shell, line) = CommandBlocks.Prepare(new CommandBlock(kind, text));
             var command = Launcher.PrepareShell(p, h.Root, shell, line);
-            using PseudoConsole console = PseudoConsole.Start(command.CommandLine, command.WorkingDirectory, null, 120, 30, _ => { }, _ => { });
-            for (int i = 0; i < 150 && !(File.Exists(proof) && new FileInfo(proof).Length > 3); i++) await Task.Delay(100);
-            await Task.Delay(200);
-            Assert.Equal((kind == CommandShell.PowerShell ? "it's 가" : "two words") + "|" + p.ConfigDir, File.ReadAllText(proof).Trim());
+            StringBuilder screen = new();
+            using PseudoConsole console = PseudoConsole.Start(command.CommandLine, command.WorkingDirectory, null, 120, 30,
+                data => { lock (screen) screen.Append(Encoding.UTF8.GetString(data.Span)); }, _ => { });
+            await WaitForText(proof, (kind == CommandShell.PowerShell ? "it's 가" : "two words") + "|" + p.ConfigDir, screen);
         }
     }
 
@@ -412,16 +434,14 @@ public sealed class AccountCareTests
         var command = Launcher.PrepareShell(p, h.Root, ShellKind.PowerShell, first);
         using PseudoConsole console = PseudoConsole.Start(command.CommandLine, command.WorkingDirectory, null, 120, 30,
             data => { lock (screen) screen.Append(Encoding.UTF8.GetString(data.Span)); }, _ => { });
-        for (int i = 0; i < 150; i++, await Task.Delay(100)) lock (screen) if (screen.ToString().Contains("PS ")) break;
+        for (int i = 0; i < 1200; i++, await Task.Delay(100)) lock (screen) if (screen.ToString().Contains("PS ")) break;
 
         console.Write("half typed"u8); // 사용자가 치다 만 글
-        for (int i = 0; i < 100; i++, await Task.Delay(100)) lock (screen) if (screen.ToString().Contains("half")) break; // 셸이 받아 화면에 비칠 때까지
+        for (int i = 0; i < 600; i++, await Task.Delay(100)) lock (screen) if (screen.ToString().Contains("half")) break; // 셸이 받아 화면에 비칠 때까지
         await Task.Delay(300);
         var (_, second) = CommandBlocks.Prepare(new CommandBlock(CommandShell.PowerShell, $"$who | Set-Content -Encoding utf8 '{proof}'"));
         console.Write(Encoding.UTF8.GetBytes(Launcher.ClearTypedKeys + second + "\r"));
-        for (int i = 0; i < 100 && !(File.Exists(proof) && new FileInfo(proof).Length > 3); i++) await Task.Delay(100);
-        lock (screen) Assert.True(File.Exists(proof), screen.ToString());
-        Assert.Equal("가나", File.ReadAllText(proof).Trim());
+        await WaitForText(proof, "가나", screen);
     }
 
     [Fact]
