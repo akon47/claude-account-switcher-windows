@@ -49,8 +49,14 @@ public sealed class McpWatchService(TerminalService terminals, ProfileStore stor
             }
 
             // 탭들의 처음 모습을 적어 둔 다음에 맞춘다 — 그래야 지금 들어가는 서버도 "바뀌었다"로 보인다.
-            if (store.Data.ShareConfig != true) { _sharedStamp = null; return; }
             var profiles = store.Data.Profiles.ToList();
+            if (store.Data.ShareConfig != true)
+            {
+                _sharedStamp = null;
+                // 껐을 때 걷지 못한 계정(그때 claude 가 파일을 쥐고 있었거나 앱이 꺼졌다)이 있으면 다시 걷는다.
+                await Task.Run(() => SharedConfig.ApplyAll(profiles.Where(SharedConfig.HasLeftovers), () => store.Data.ShareConfig == true));
+                return;
+            }
             _sharedStamp = await Task.Run(() => Share(profiles, _sharedStamp));
         }
         finally { _checking = false; }

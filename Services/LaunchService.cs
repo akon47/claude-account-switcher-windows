@@ -77,7 +77,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         store.Data.ShareConfig = value;
         store.Save();
         var profiles = store.Data.Profiles.ToList();
-        return Task.Run(() => SharedConfig.ApplyAll(profiles, value));
+        return Task.Run(() => SharedConfig.ApplyAll(profiles, () => store.Data.ShareConfig == true));
     }
 
     /// <summary>
