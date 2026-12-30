@@ -112,8 +112,9 @@ Light, dark or follow the system. Lives in the tray, snaps like a native window,
 
 - **Everything stays on your PC.** No telemetry, no sign-up, no server of ours. The app talks only to Anthropic
   (the same endpoints Claude Code uses, to read your plan and usage and to install Claude Code) and to GitHub (updates).
-- **Nothing is replaced without a backup.** Credentials and settings the app changes are backed up first; switching
-  and deleting come with **Undo**, and a deleted account's folder is kept for 30 days.
+- **Changes can be undone.** Before switching accounts the app backs up the current sign-in and settings; switching
+  and deleting come with **Undo**, and a deleted account's folder is kept for 30 days. Other settings the app adds
+  change only their own entries and leave the rest of the file alone.
 - **Signed updates.** Each release carries a signed manifest. The app runs an installer only after verifying that
   signature with the key built into it and matching the file's size and SHA-256.
 - **Clicking never runs anything by surprise.** Paths on screen open documents and pictures only — programs and
@@ -134,8 +135,8 @@ account's `settings.json`. DPAPI-based encryption at rest is on the roadmap.
   away with an **Undo** button in the toast (a deleted account's folder is kept for 30 days). If this PC's sign-in
   isn't in the list, a banner adds it in one click.
 - **Re-login without losing the profile** — when a plan or subscription changes (or a token expires),
-  **Re-login** re-authenticates in place: the stored credentials are backed up and the isolated window
-  opens straight on the sign-in screen. Accounts whose token can no longer be refreshed are shown as
+  **Re-login** opens straight on the sign-in screen. The existing sign-in is replaced only after the new one
+  has finished, so stopping halfway loses nothing. Accounts whose token can no longer be refreshed are shown as
   **"Re-login required"** instead of *Active*, in both the list and the tray menu.
 - **The current plan and sign-in expiry** — the plan badge shows the server's current plan, not the one saved at sign-in,
   so upgrades and downgrades show up right away. Claude sign-ins have a fixed end date that use doesn't extend; within
@@ -161,9 +162,9 @@ account's `settings.json`. DPAPI-based encryption at rest is on the roadmap.
 <details>
 <summary><b>Chats as tabs</b></summary>
 
-- **Open chats as tabs in the app (optional)** — turn on **Settings → New windows → Open as tabs in the app** and
-  Claude Code opens as a tab in the app's *chat window* instead of a separate terminal window (drawn by the same
-  engine as Windows Terminal). On for new installs; if you were already using the app it stays off (new windows, as before) and the main window offers it once.
+- **Open chats as tabs in the app** — Claude Code opens as a tab in the app's *chat window* instead of a separate
+  terminal window (drawn by the same engine as Windows Terminal). Turn it on or off in **Settings → New windows →
+  Open as tabs in the app**. On for new installs; if you were already using the app it stays off (new windows, as before) and the main window offers it once.
   - **Many chats in one window**: each tab can use a different account, and the window splits left/right and top/bottom
     so chats sit side by side. Drag a tab to reorder it, move it to another pane, drop it on a pane's edge to split, or
     drop it outside the window to tear it off (the tab menu and shortcuts do the same).
@@ -273,8 +274,8 @@ account's `settings.json`. DPAPI-based encryption at rest is on the roadmap.
   manually) in **Settings → Claude Code**. Native installs only — npm/winget installs are left to their package manager.
   If Claude Code updates itself while a tab is open, the status bar offers **Claude N installed · Restart**: one click, same conversation.
 - **Automatic updates** — checks GitHub Releases at startup and every 6 hours (can be turned off). A new version is
-  announced without interrupting you: a banner at the top of the main window (**Update** / **Skip this version**) and a
-  tray notification. You can also check by hand from the tray menu or Settings. Updating is hands-off: the installer
+  announced without interrupting you: a banner at the top of the main window (**Later** / **Update**), or a
+  tray notification while that window is hidden. You can skip a version in the update window, and check by hand from the tray menu or Settings. Updating is hands-off: the installer
   shows only a progress bar (no Next buttons), then restarts the app and tells you which version you're on.
   Updates are **signature-checked**: each release carries a signed manifest, and the app runs an installer only after
   verifying that signature with the public key built into it and matching the file's size and SHA-256. An unsigned or

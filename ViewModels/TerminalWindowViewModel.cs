@@ -613,7 +613,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
 
     // ---------------------------------------------------------------- Claude 가 적어 준 명령
 
-    /// <summary>보고 있는 탭의 마지막 답에 적힌 명령들(<see cref="CommandBlocks"/>). 고르면 내용을 보여 주고 옆 칸의 셸에서 돌린다.</summary>
+    /// <summary>보고 있는 탭의 마지막 답에 적힌 명령들(<see cref="CommandBlocks"/>). 고르면 내용을 보여 주고 아래 칸의 셸에서 돌린다.</summary>
     public ObservableCollection<TerminalMenuEntry> CommandMenu { get; } = [];
 
     /// <summary>상태 막대의 [명령 실행 ▾] 글자. 명령이 없으면 null — 버튼도 보이지 않는다.</summary>

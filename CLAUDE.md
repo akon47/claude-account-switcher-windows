@@ -664,7 +664,7 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   확인 창을 띄우므로 어느 쪽에서 답해도 된다. 질문·계획 승인은 넘기지 않는다. ⑧ **사용량 추이**(`UsageHistory` → `usage-history.jsonl`,
   `Controls/UsageChart`). ⑨ **worktree 로 새 탭**(`claude --worktree`, git 저장소일 때만 메뉴에). ⑩ **적어 준 명령 바로 실행**(사용자 요청,
   `CommandBlocks`): 상태 JSON 의 `transcript_path` 에서 마지막 답의 셸 코드 블록을 원문으로 읽어 상태 막대 [명령 실행 ▾] 에 보인다. 고르면 전체를
-  보여 주고 확인받은 뒤 옆 칸의 셸 탭(`TerminalKind.Shell`)에서 돌린다. 셸이 쉬고 있으면 이어서 쓴다(변수·cd 유지).
+  보여 주고 확인받은 뒤 아래 칸의 셸 탭(`TerminalKind.Shell`)에서 돌린다. 셸이 쉬고 있으면 이어서 쓴다(변수·cd 유지).
   시험 99개. 진짜 claude(2.1.356)+가짜 서버로 허용·거절·명령 실행·스킬/에이전트/CLAUDE.md 불러오기·worktree 를 확인했다.
   **사람 손으로 안 해 본 것**: 구석 창의 실제 클릭(누른 뒤의 길만 확인) · 터미널에서 먼저 답했을 때 구석 창이 사라지는 것 · 한도 알림 풍선 ·
   폴더 계정 확인 창 · Git Bash 로 도는 명령 · 자격 증명 관리자로 옮겨 간 실제 PC(claude 가 아직 켜지 않아 만들 수 없다).
