@@ -402,6 +402,14 @@ public sealed class AccountCareTests
     }
 
     [Fact]
+    public void A_command_number_is_never_read_as_a_number_by_the_shell()
+    {
+        using var h = new FakeHome();
+        for (int i = 0; i < 200; i++)
+            Assert.Matches("^\\. claude-run [a-z][0-9a-f]+$", CommandBlocks.Prepare(new CommandBlock(CommandShell.PowerShell, "ls")).Line);
+    }
+
+    [Fact]
     public async Task A_command_with_quotes_and_lines_runs_as_written_in_a_real_shell()
     {
         using var h = new FakeHome();

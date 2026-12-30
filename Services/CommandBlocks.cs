@@ -110,7 +110,8 @@ public static partial class CommandBlocks
             try { File.Delete(old); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 다음에 */ }
         }
 
-        string id = Guid.NewGuid().ToString("N")[..8], file = Path.Combine(dir, id);
+        // 글자로 시작해야 한다: 숫자로만 되었거나 "12e34567" 꼴이면 PowerShell 이 수로 읽어 파일을 찾지 못한다(서른 번에 한 번쯤 그랬다).
+        string id = "c" + Guid.NewGuid().ToString("N")[..8], file = Path.Combine(dir, id);
         if (block.Shell == CommandShell.Cmd)
         {
             file += ".cmd";
