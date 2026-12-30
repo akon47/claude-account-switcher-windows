@@ -57,7 +57,13 @@ public static class Junction
     public static void DeleteTree(string folder)
     {
         RemoveLinks(folder);
-        Directory.Delete(folder, recursive: true);
+        try { Directory.Delete(folder, recursive: true); }
+        catch (UnauthorizedAccessException)
+        {
+            // 읽기 전용 파일(git 저장소의 객체 등)은 그대로는 지워지지 않는다 — 표시를 떼고 한 번 더.
+            foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories).Where(f => f.IsReadOnly)) file.IsReadOnly = false;
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     private static void RemoveLinks(string folder)

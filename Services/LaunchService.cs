@@ -236,6 +236,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         if (ResolveSkipPermissions(p.Name) is not { } skip) return false;
 
         await cli.UpdateBeforeLaunchAsync(); // 새 버전이 있으면 먼저(새 창이 최신으로 열리게)
+        if (!store.Data.Profiles.Contains(p)) return false; // 준비하는 사이에 지운 계정
         PrepareConfig(p);
         bool tab = OpensInApp(inApp);
         bool admin = !tab && store.Data.RunAsAdmin;
@@ -269,6 +270,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
 
         if (ResolveSkipPermissions(dest.Name) is not { } skip) return false;
         await cli.UpdateBeforeLaunchAsync(); // 새 버전이 있으면 먼저(이어한 세션이 최신으로 열리게)
+        if (!store.Data.Profiles.Contains(dest)) return false; // 준비하는 사이에 지운 계정
 
         // 대상에 같은 세션의 사본이 이미 있고 양쪽이 갈라졌을 때만 물어본다(한쪽만 진행됐으면 자동으로 최신 쪽).
         string id = sessions.ImportInto(entry, dest, projectFolder,

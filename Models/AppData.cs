@@ -8,6 +8,15 @@ public sealed class AppData
     /// <summary>현재 ~/.claude 에 활성화된 프로필 Id (없으면 null).</summary>
     public string? ActiveProfileId { get; set; }
 
+    /// <summary>
+    /// 앱이 ~/.claude 에 얹어 둔 API 키의 지문(키 자체가 아니다). 구독 계정으로 돌아갈 때 "앱이 얹은 키"를 알아보고 걷어 내는 데 쓴다 —
+    /// 계정 폴더의 설정이 깨졌거나 그 사이 키를 바꿨어도 알아볼 수 있다.
+    /// </summary>
+    public string? HomeApiKeyFingerprint { get; set; }
+
+    /// <summary>바꾸는 중인 기본 계정. 바꾸다 앱이 꺼졌으면 다음에 켜질 때 마저 바꾼다(평소에는 null).</summary>
+    public string? SwitchingToId { get; set; }
+
     /// <summary>동시 실행 시 마지막으로 선택한 작업 폴더.</summary>
     public string? LastWorkingDir { get; set; }
 

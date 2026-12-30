@@ -24,7 +24,7 @@ internal static class ClaudeSettingsJson
     /// <summary>JSON 객체로 파싱한다(주석·후행 콤마 허용). 객체가 아니거나 깨졌으면 null.</summary>
     public static JsonObject? TryParseObject(string text)
     {
-        try { return JsonNode.Parse(text, documentOptions: ParseOpts)?.AsObject(); }
+        try { return JsonTree.ParseObject(text, ParseOpts); }
         catch { return null; }
     }
 

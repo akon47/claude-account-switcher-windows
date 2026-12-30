@@ -65,7 +65,7 @@ public static class McpServers
         static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)), 0, 12);
     }
 
-    private static JsonObject? Read(string file) => File.Exists(file) ? JsonNode.Parse(File.ReadAllText(file)) as JsonObject : null;
+    private static JsonObject? Read(string file) => File.Exists(file) ? JsonTree.ParseObject(File.ReadAllText(file)) : null;
 
     private static IEnumerable<string> Ancestors(string folder)
     {

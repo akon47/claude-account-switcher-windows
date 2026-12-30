@@ -60,7 +60,6 @@ public sealed class SessionKeepAliveService
         _busy = true;
         try
         {
-            string? activeId = _store.Data.ActiveProfileId;
             var targets = _store.Data.Profiles
                 .Where(p => p.KeepSessionAlive && !p.IsApiKey && _store.HasCredentials(p)) // API 키 계정엔 5시간 한도가 없다
                 .ToList(); // 컬렉션 변경 대비 스냅샷
@@ -77,9 +76,6 @@ public sealed class SessionKeepAliveService
                 // (그래야 다음 날 첫 창이 정확히 시간표대로 시작한다 — 여기서 발동하면 시각이 밀린다.)
                 if (p.KeepAliveSchedule is { } schedule && KeepAliveScheduler.CurrentSlot(schedule, DateTime.Now) is null) continue;
 
-                // 활성 프로필이라도 ~/.claude 가 정말 이 계정일 때만 라이브 토큰으로 발동한다.
-                // (전환 없이 오래 두면 ActiveProfileId 와 ~/.claude 의 실제 계정이 어긋날 수 있다 → 남의 계정에 발동 금지.)
-                bool useHome = p.Id == activeId && File.Exists(AppPaths.ClaudeCredentials) && ProfileStore.HomeBelongsTo(p);
                 var sources = _store.CredentialSources(p); // 활성이면 ~/.claude 우선, 아니면 프로필 보관본
 
                 // 캐시된 창이 곧 끝나거나(2분 내) 이미 지났거나 창 정보가 애매하면(resets_at 없음)
@@ -102,6 +98,12 @@ public sealed class SessionKeepAliveService
                 bool noActiveWindow = usage is { HasSessionWindow: true, WeeklyExhausted: false, Session: { } win }
                     && (win.ResetsAt is null || win.ResetsAt <= DateTimeOffset.UtcNow);
                 if (!noActiveWindow) continue;
+
+                // 활성 프로필이라도 ~/.claude 가 정말 이 계정일 때만 라이브 토큰으로 발동한다(어긋나 있으면 남의 계정에 발동한다).
+                // 묻는 사이에 끄거나, 지우거나, 기본 계정을 바꿨을 수 있다 — 지금의 상태로 다시 본다.
+                if (!p.KeepSessionAlive || !_store.Data.Profiles.Contains(p) || !_store.HasCredentials(p)) continue;
+                if (p.KeepAliveSchedule is { } now && KeepAliveScheduler.CurrentSlot(now, DateTime.Now) is null) continue;
+                bool useHome = p.Id == _store.Data.ActiveProfileId && File.Exists(AppPaths.ClaudeCredentials) && ProfileStore.HomeBelongsTo(p);
                 // headless 실행도 Claude Code 의 오래된 대화 정리를 돌린다 → 그 전에 보관 기간을 맞춰 둔다.
                 SessionRetention.Ensure(useHome ? AppPaths.ClaudeHome : p.ConfigDir, _store.Data.SessionRetentionDays);
                 if (Launcher.FireKeepAlive(p, useHome)) _lastFired[p.Id] = DateTime.UtcNow;

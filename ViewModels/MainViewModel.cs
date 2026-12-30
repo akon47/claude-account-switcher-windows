@@ -30,9 +30,6 @@ public sealed partial class MainViewModel : ObservableObject
     // 로그인 창을 띄워 두고 결과를 기다리는 프로필(새 계정 추가·다시 로그인). 자격증명이 생기면 토스트로 알리고 뺀다.
     private readonly HashSet<string> _pendingLogins = [];
 
-    // 이름을 아직 정하지 않은 새 계정(로그인이 끝나면 계정 정보로 이름을 붙인다).
-    private readonly HashSet<string> _autoName = [];
-
     private int _usageGen;
     private CancellationTokenSource? _toastCts;
 
@@ -165,7 +162,14 @@ public sealed partial class MainViewModel : ObservableObject
 
         IsEmpty = Profiles.Count == 0;
         // 이전 선택을 유지하고, 처음 열렸으면 기본 계정을 선택한다.
-        SelectedProfile = Profiles.FirstOrDefault(r => r.Profile.Id == selectedId) ?? Profiles.FirstOrDefault(r => r.IsActive);
+        // 고른 계정이 지워졌으면 아무것도 고르지 않는다 — 기본 계정으로 옮겨 가면 Delete 를 한 번 더 누른 손이 그 계정까지 지운다.
+        SelectedProfile = Profiles.FirstOrDefault(r => r.Profile.Id == selectedId) ?? (_selectedOnce ? null : Profiles.FirstOrDefault(r => r.IsActive));
+        _selectedOnce |= SelectedProfile is not null;
+        // 고른 행은 그대로인데 그 행의 상태(기본 계정·로그인)가 바뀌었을 수 있다 → 버튼이 눌리는지 다시 묻는다.
+        SwitchCommand.NotifyCanExecuteChanged();
+        LaunchCommand.NotifyCanExecuteChanged();
+        ReloginCommand.NotifyCanExecuteChanged();
+        DeleteProfileCommand.NotifyCanExecuteChanged();
 
         // 설정에서 "앱 안의 탭으로 열기"를 바꿨을 수 있다 → 버튼 글자를 다시 맞춘다.
         OnPropertyChanged(nameof(ShowTabsIntro));
@@ -181,16 +185,19 @@ public sealed partial class MainViewModel : ObservableObject
         _ = RefreshUsageAsync(forceUsage);
     }
 
+    private bool _selectedOnce;
+
     /// <summary>
     /// 이 PC 의 기본 로그인(~/.claude)이 목록에 없는 계정이면 안내 띠로 알린다 — "캡처"라는 개념을 몰라도
     /// [목록에 추가] 한 번으로 등록되게. 사용자가 [무시]한 이메일은 다시 묻지 않는다.
     /// </summary>
     private void UpdateHomeLogin()
     {
-        string? email = File.Exists(AppPaths.ClaudeCredentials) ? ClaudeConfig.FromClaudeJson(ClaudeConfig.HomeConfigPath)?.Email : null;
+        var account = File.Exists(AppPaths.ClaudeCredentials) ? ClaudeConfig.FromClaudeJson(ClaudeConfig.HomeConfigPath) : null;
+        string? email = account?.Email;
         HomeLoginEmail = email;
         HasHomeLogin = File.Exists(AppPaths.ClaudeCredentials);
-        bool listed = email is not null && _store.Data.Profiles.Any(p => string.Equals(p.Email, email, StringComparison.OrdinalIgnoreCase));
+        bool listed = account is not null && _store.FindAccount(account) is not null;
         ShowUnlistedHomeLogin = email is not null && !listed
             && !string.Equals(_store.Data.IgnoredHomeEmail, email, StringComparison.OrdinalIgnoreCase);
     }
@@ -324,13 +331,16 @@ public sealed partial class MainViewModel : ObservableObject
                 try
                 {
                     _store.CommitRelogin(p);
+                    _usage.Forget(p.Id); // 앞 로그인의 한도를 보이지 않게
+                    _reloginErrors.Remove(p.Id);
                     string done = L.Tr("ToastReloginDone", $"{p.Name} ({account.Email})");
                     ShowToast(done, ToastKind.Success);
                     LoginCompleted?.Invoke(done);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    _dialogs.ShowError(ex.Message); // 임시 폴더는 남아 있다 — 다음에 목록을 다시 그릴 때 다시 옮긴다
+                    // 임시 폴더는 남아 있다 — 다음에 목록을 다시 그릴 때 다시 옮긴다. 같은 오류를 그릴 때마다 띄우지는 않는다.
+                    if (_reloginErrors.Add(p.Id)) _dialogs.ShowError(ex.Message);
                 }
             }
         }
@@ -338,6 +348,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     private bool _finishingLogins;
+    private readonly HashSet<string> _reloginErrors = [];
 
     /// <summary>
     /// 로그인 창을 띄워 둔 프로필에 자격증명이 생겼으면(로그인 완료) 토스트로 알린다. 같은 이메일이 이미 다른 프로필에
@@ -345,6 +356,15 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     private void AnnounceCompletedLogins()
     {
+        // 이름을 아직 안 정한 새 계정: 로그인 정보가 생겼으면 이름을 붙인다(앱이 꺼진 사이에 끝난 로그인도).
+        foreach (var p in _store.Data.Profiles.Where(p => p.AwaitsName && !string.IsNullOrEmpty(p.Email) && _store.HasCredentials(p)).ToList())
+        {
+            _store.Rename(p, SuggestName(p.Email, p.OrganizationName));
+            var (kind, status) = ResolveStatus(p, true, p.Id == _store.Data.ActiveProfileId);
+            Find(p)?.Sync(p.Id == _store.Data.ActiveProfileId, true, kind, status,
+                p.KeepSessionAlive, DescribeKeepAlive(p).Summary, DescribeKeepAlive(p).Tip);
+            Changed?.Invoke();
+        }
 
         foreach (string id in _pendingLogins.ToList())
         {
@@ -353,17 +373,7 @@ public sealed partial class MainViewModel : ObservableObject
             _pendingLogins.Remove(id);
             CloseLoginTabs(p);
 
-            if (_autoName.Remove(id) && p.Name == L["NewAccountName"])
-            {
-                _store.Rename(p, SuggestName(p.Email, p.OrganizationName));
-                var (kind, status) = ResolveStatus(p, true, p.Id == _store.Data.ActiveProfileId);
-                Find(p)?.Sync(p.Id == _store.Data.ActiveProfileId, true, kind, status,
-                    p.KeepSessionAlive, DescribeKeepAlive(p).Summary, DescribeKeepAlive(p).Tip);
-                Changed?.Invoke();
-            }
-
-            var duplicate = string.IsNullOrEmpty(p.Email) ? null
-                : _store.Data.Profiles.FirstOrDefault(o => o.Id != p.Id && string.Equals(o.Email, p.Email, StringComparison.OrdinalIgnoreCase));
+            var duplicate = ProfileStore.SavedAccount(p) is { } account ? _store.FindAccount(account, except: p) : null;
             if (duplicate is not null)
             {
                 string warning = L.Tr("ToastLoginDuplicate", p.Email!, duplicate.Name);
@@ -418,7 +428,7 @@ public sealed partial class MainViewModel : ObservableObject
 
             // 토큰 갱신이 거부되면(만료·폐기) 사용량을 못 읽는 데서 끝나지 않고 계정을 쓸 수 없다
             // → "활성"이 아니라 "다시 로그인 필요"로 보여준다.
-            p.NeedsRelogin = result.NeedsRelogin;
+            if (result.State != UsageState.Unavailable) p.NeedsRelogin = result.NeedsRelogin; // 물어보지 못한 것은 되살아난 것이 아니다
             (item.StatusKind, item.Status) = ResolveStatus(p, true, p.Id == activeId);
 
             p.LastUsage = result.Usage;
@@ -576,9 +586,8 @@ public sealed partial class MainViewModel : ObservableObject
 
         var acct = ClaudeConfig.FromClaudeJson(ClaudeConfig.HomeConfigPath);
 
-        // 같은 계정(이메일)이 이미 등록돼 있으면 중복 추가하지 않는다.
-        if (acct?.Email is { Length: > 0 } email
-            && _store.Data.Profiles.FirstOrDefault(p => string.Equals(p.Email, email, StringComparison.OrdinalIgnoreCase)) is { } dup)
+        // 같은 계정(이메일과 조직)이 이미 등록돼 있으면 중복 추가하지 않는다.
+        if (acct?.Email is { Length: > 0 } email && _store.FindAccount(acct) is { } dup)
         {
             ShowToast(L.Tr("MsgCaptureDuplicate", email, dup.Name), ToastKind.Info);
             return;
@@ -629,7 +638,6 @@ public sealed partial class MainViewModel : ObservableObject
 
         // 이름은 묻지 않는다 — 로그인이 끝나면 계정 정보(조직명·이메일)로 정하고, 그 전까지는 "새 계정"으로 보인다.
         var p = _store.CreateForLogin(L["NewAccountName"]);
-        _autoName.Add(p.Id);
         try
         {
             // 평범한 claude 대신 `claude auth login` 으로 띄운다 — 로그인 화면이 곧바로 열린다.
@@ -720,9 +728,10 @@ public sealed partial class MainViewModel : ObservableObject
     public string? AutoSwitch(Profile from, Profile to)
     {
         if (_store.Data.ActiveProfileId != from.Id || !_store.HasCredentials(to)) return null;
+        HomeState before;
         try
         {
-            _store.SwitchTo(to);
+            before = _store.SwitchTo(to);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException)
         {
@@ -732,7 +741,7 @@ public sealed partial class MainViewModel : ObservableObject
         Changed?.Invoke();
         string room = to.LastUsage is { } usage ? AccountAdvisor.Headroom(usage, DateTimeOffset.Now).ToString("0") : "?";
         string text = L.Tr("AutoSwitched", from.Name, to.Name, room);
-        ShowToast(text, ToastKind.Info, L["ToastUndo"], new RelayCommand(() => DoSwitch(from)), ToastWithActionDuration);
+        ShowToast(text, ToastKind.Info, L["ToastUndo"], new RelayCommand(() => UndoSwitch(before)), ToastWithActionDuration);
         return text;
     }
 
@@ -745,16 +754,15 @@ public sealed partial class MainViewModel : ObservableObject
 
         // 묻지 않고 바로 바꾸고, 되돌리기를 준다(전환은 언제든 되돌릴 수 있는 동작이다).
         // 이미 떠 있는 기본 claude 창은 시작할 때의 계정을 계속 쓰므로, 그런 창이 있으면 그 사실을 함께 알린다.
-        var previous = _store.Active;
         bool running = IsClaudeRunning();
         try
         {
-            _store.SwitchTo(p);
+            var before = _store.SwitchTo(p);
             ReloadFromStore();
             Changed?.Invoke();
             string text = L.Tr(running ? "ToastSwitchedRunning" : "ToastSwitched", p.Name);
-            if (previous is not null && previous.Id != p.Id && _store.HasCredentials(previous))
-                ShowToast(text, running ? ToastKind.Info : ToastKind.Success, L["ToastUndo"], new RelayCommand(() => DoSwitch(previous)));
+            if (before.CanRestore)
+                ShowToast(text, running ? ToastKind.Info : ToastKind.Success, L["ToastUndo"], new RelayCommand(() => UndoSwitch(before)));
             else
                 ShowToast(text, running ? ToastKind.Info : ToastKind.Success);
             return true;
@@ -764,6 +772,19 @@ public sealed partial class MainViewModel : ObservableObject
             _dialogs.ShowError(ex.Message);
             return false;
         }
+    }
+
+    /// <summary>전환 토스트의 [되돌리기]: 목록에 없던 로그인이나 직접 넣어 둔 연결 정보도 바꾸기 전으로 돌아간다.</summary>
+    private void UndoSwitch(HomeState before)
+    {
+        try
+        {
+            _store.RestoreHome(before);
+            ShowToast(L["ToastSwitchUndone"], ToastKind.Success);
+        }
+        catch (Exception ex) { _dialogs.ShowError(ex.Message); }
+        ReloadFromStore();
+        Changed?.Invoke();
     }
 
     private bool CanLaunch(ProfileItemViewModel? item) => Target(item) is { HasCredentials: true };
@@ -841,6 +862,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 _store.Restore(deleted);
                 ReloadFromStore();
+                SelectedProfile = Find(p);
                 Changed?.Invoke();
                 ShowToast(L.Tr("ToastRestored", p.Name));
             }

@@ -10,7 +10,8 @@ namespace ClaudeAccountSwitcher.Services;
 /// 다시 받아 두는 값이라(<see cref="FetchedAt"/>), 로그인 때 굳은 자격증명의 subscriptionType 보다 최신이다.
 /// </remarks>
 public sealed record OAuthAccountInfo(string Raw, string? Email, string? DisplayName, string? OrganizationName, string? PlanDisplayName,
-    string? OrganizationType = null, string? OrganizationRateLimitTier = null, DateTime? FetchedAt = null);
+    string? OrganizationType = null, string? OrganizationRateLimitTier = null, DateTime? FetchedAt = null,
+    string? AccountUuid = null, string? OrganizationUuid = null);
 
 /// <summary>
 /// Claude Code 의 계정 정보(oauthAccount)를 다룬다.
@@ -57,7 +58,9 @@ public static class ClaudeConfig
         Str(oa, "organizationType"),
         Str(oa, "organizationRateLimitTier"),
         oa.TryGetProperty("profileFetchedAt", out var f) && f.ValueKind == JsonValueKind.Number && f.TryGetInt64(out long ms)
-            ? DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime : null);
+            ? DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime : null,
+        Str(oa, "accountUuid"),
+        Str(oa, "organizationUuid"));
 
     private static string? Str(JsonElement obj, string name) =>
         obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
@@ -69,34 +72,41 @@ public static class ClaudeConfig
     /// </summary>
     public static void RemoveOAuthAccount(string claudeJsonPath)
     {
-        try
+        if (!File.Exists(claudeJsonPath)) return;
+        // 못 고쳐도 로그인 실행 자체는 진행한다.
+        Update(claudeJsonPath, root =>
         {
-            if (!File.Exists(claudeJsonPath)) return;
-
-            string text = File.ReadAllText(claudeJsonPath);
-            if (JsonNode.Parse(text) is not JsonObject root || !root.ContainsKey("oauthAccount")) return;
-
+            if (!root.ContainsKey("oauthAccount")) return false;
             Backup(claudeJsonPath, "claude.json-relogin");
-            root.Remove("oauthAccount");
-            SavePreservingStyle(claudeJsonPath, root, text);
-        }
-        catch { /* best effort — 실패해도 로그인 실행 자체는 진행한다 */ }
+            return root.Remove("oauthAccount");
+        });
     }
 
-    /// <summary>~/.claude.json 의 oauthAccount 를 주어진 JSON 객체로 교체한다(교체 전 백업).</summary>
-    public static void PatchHomeOAuthAccount(string rawOAuthAccountJson) => PatchOAuthAccount(HomeConfigPath, rawOAuthAccountJson);
+    /// <summary>~/.claude.json 의 oauthAccount 를 주어진 JSON 객체로 교체한다(교체 전 백업). 못 했으면 false.</summary>
+    public static bool PatchHomeOAuthAccount(string rawOAuthAccountJson) => PatchOAuthAccount(HomeConfigPath, rawOAuthAccountJson);
 
-    /// <summary>주어진 .claude.json 의 oauthAccount 를 주어진 JSON 객체로 교체한다(교체 전 백업). 파일이 없으면 아무것도 하지 않는다.</summary>
-    public static void PatchOAuthAccount(string path, string rawOAuthAccountJson)
+    /// <summary>
+    /// 주어진 .claude.json 의 oauthAccount 를 주어진 JSON 객체로 교체한다(교체 전 백업). 파일이 없으면 아무것도 하지 않는다.
+    /// claude 와 같은 잠금을 쥐고 고친다 — 쥐지 못했거나 파일을 읽을 수 없으면 건드리지 않고 false.
+    /// </summary>
+    public static bool PatchOAuthAccount(string path, string rawOAuthAccountJson)
     {
-        if (!File.Exists(path)) return;
+        if (!File.Exists(path)) return true;
+        JsonObject? account = JsonTree.ParseObject(rawOAuthAccountJson);
+        return Update(path, root =>
+        {
+            if (JsonNode.DeepEquals(root["oauthAccount"], account)) return false;
+            Backup(path, "claude.json");
+            root["oauthAccount"] = account;
+            return true;
+        });
+    }
 
-        string text = File.ReadAllText(path);
-        Backup(path, "claude.json");
-
-        if (JsonNode.Parse(text)?.AsObject() is not { } root) return;
-        root["oauthAccount"] = JsonNode.Parse(rawOAuthAccountJson);
-        SavePreservingStyle(path, root, text);
+    /// <summary>그 .claude.json 을 읽고 고칠 수 있는 꼴인지(깨진 파일이면 false, 없으면 true).</summary>
+    public static bool IsReadable(string path)
+    {
+        try { return !File.Exists(path) || JsonTree.ParseObject(File.ReadAllText(path)) is not null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return false; }
     }
 
     /// <summary>
@@ -107,28 +117,13 @@ public static class ClaudeConfig
     /// </summary>
     public static void ApproveApiKey(string claudeJsonPath, string apiKey)
     {
-        try
+        string tail = apiKey.Length > 20 ? apiKey[^20..] : apiKey;
+        // 못 올려도 claude 가 한 번 묻는 것으로 끝난다.
+        Update(claudeJsonPath, root =>
         {
-            string tail = apiKey.Length > 20 ? apiKey[^20..] : apiKey;
-            bool exists = File.Exists(claudeJsonPath);
-            string text = exists ? File.ReadAllText(claudeJsonPath) : "";
-            if ((exists ? JsonNode.Parse(text) : new JsonObject()) is not JsonObject root) return;
-
-            if (root["customApiKeyResponses"] is not JsonObject responses)
-            {
-                responses = new JsonObject();
-                root["customApiKeyResponses"] = responses;
-            }
-            if (responses["approved"] is not JsonArray approved)
-            {
-                approved = new JsonArray();
-                responses["approved"] = approved;
-            }
-            if (responses["rejected"] is not JsonArray rejected)
-            {
-                rejected = new JsonArray();
-                responses["rejected"] = rejected;
-            }
+            if (root["customApiKeyResponses"] is not JsonObject responses) root["customApiKeyResponses"] = responses = [];
+            if (responses["approved"] is not JsonArray approved) responses["approved"] = approved = [];
+            if (responses["rejected"] is not JsonArray rejected) responses["rejected"] = rejected = [];
 
             bool approvedAlready = approved.Any(IsTail);
             bool wasRejected = false;
@@ -138,15 +133,12 @@ public static class ClaudeConfig
                 rejected.RemoveAt(i);
                 wasRejected = true;
             }
-            if (approvedAlready && !wasRejected) return; // 이미 승인돼 있다 — 쓰지 않는다
-
+            if (approvedAlready && !wasRejected) return false; // 이미 승인돼 있다 — 쓰지 않는다
             if (!approvedAlready) approved.Add(tail);
-            if (Path.GetDirectoryName(claudeJsonPath) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
-            SavePreservingStyle(claudeJsonPath, root, text);
+            return true;
 
             bool IsTail(JsonNode? node) => node is JsonValue v && v.TryGetValue(out string? s) && s == tail;
-        }
-        catch { /* best effort — 못 올려도 claude 가 한 번 묻는 것으로 끝난다 */ }
+        });
     }
 
     /// <summary>
@@ -163,7 +155,7 @@ public static class ClaudeConfig
             if (hold is null) return false;
             bool exists = File.Exists(path);
             string text = exists ? File.ReadAllText(path) : "";
-            if ((exists ? JsonNode.Parse(text) : new JsonObject()) is not JsonObject root) return false;
+            if ((exists ? JsonTree.ParseObject(text) : []) is not { } root) return false;
             if (!mutate(root)) return true;
             SavePreservingStyle(path, root, text);
             return true;

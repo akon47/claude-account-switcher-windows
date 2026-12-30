@@ -257,7 +257,7 @@ public static class SharedConfig
         if (!File.Exists(claudeJson)) return [];
         try
         {
-            return JsonNode.Parse(File.ReadAllText(claudeJson)) is JsonObject root && root["mcpServers"] is JsonObject servers
+            return JsonTree.ParseObject(File.ReadAllText(claudeJson)) is { } root && root["mcpServers"] is JsonObject servers
                 ? servers.Where(s => s.Value is JsonObject).ToDictionary(s => s.Key, s => s.Value!) : [];
         }
         catch (JsonException ex) { throw new IOException(ex.Message, ex); } // 쓰는 중 — "서버가 없다"로 읽으면 넣어 둔 것을 지우게 된다

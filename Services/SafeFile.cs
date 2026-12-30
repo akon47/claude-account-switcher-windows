@@ -31,6 +31,25 @@ internal static class SafeFile
         }
     }
 
+    /// <summary>
+    /// <paramref name="source"/> 의 사본으로 <paramref name="destination"/> 을 바꾼다. 읽는 쪽(claude)이 반쯤 적힌 파일을 보지 않게 옆에 적은 뒤
+    /// 바꿔 끼우고, 바꿔 끼울 수 없으면(누가 지우기를 막고 열어 두었다) 덮어쓴다. 실패하면 임시 사본을 남기지 않는다(로그인이 들어 있다).
+    /// </summary>
+    public static void CopyOver(string source, string destination)
+    {
+        string temp = destination + ".cas-tmp";
+        try
+        {
+            File.Copy(source, temp, overwrite: true);
+            try { File.Move(temp, destination, overwrite: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { File.Copy(source, destination, overwrite: true); }
+        }
+        finally
+        {
+            try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 남아도 다음에 덮인다 */ }
+        }
+    }
+
     /// <summary>백업 폴더에서 그 꼴의 파일을 새것부터 <paramref name="keep"/>개만 남긴다.</summary>
     public static void Prune(string directory, string pattern, int keep)
     {

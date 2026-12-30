@@ -12,6 +12,9 @@ public sealed class Profile
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "";
 
+    /// <summary>아직 이름을 정하지 않은 새 계정("새 계정"). 로그인이 끝나면 계정 정보로 이름을 붙인다 — 그 사이 앱을 껐다 켜도 잊지 않게 적어 둔다.</summary>
+    public bool AwaitsName { get; set; }
+
     /// <summary>로그인 방법. 구독(기본)이면 아래 구독 정보가, API 키면 <see cref="ApiBaseUrl"/> 쪽이 의미가 있다.</summary>
     public AccountKind Kind { get; set; }
 

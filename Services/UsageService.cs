@@ -123,8 +123,10 @@ public sealed class UsageService
 
     // 계정별 결과 캐시. 사용량은 자주 부를 필요가 없고 과도한 호출은 429 를 유발하므로 TTL 동안 캐시한다.
     private static readonly TimeSpan CacheTtl = TimeSpan.FromMinutes(5);
-    private readonly Dictionary<string, (UsageResult Result, DateTime At, long Stamp)> _cache = [];
+    private readonly Dictionary<string, (UsageResult Result, DateTime At, long Stamp, string? Account)> _cache = [];
     private readonly Lock _cacheLock = new();
+    // 계정마다 한 번에 하나씩 묻는다: 관리 창과 감시자가 같은 순간에 물으면 같은 갱신 토큰을 두 번 써서 한쪽이 거부된다.
+    private readonly Dictionary<string, SemaphoreSlim> _asking = [];
 
     /// <summary>
     /// 화면 확인용(--screenshot --demo): 서버에 묻지 않고 이 함수가 주는 결과를 쓴다(계정 Id → 결과). 평소에는 null.
@@ -148,34 +150,107 @@ public sealed class UsageService
         if (SampleSource?.Invoke(cacheKey) is { } sample) return sample;
         if (credentialsPaths.Count == 0) return UsageResult.Unauthorized; // 저장된 자격증명 자체가 없음
 
-        long stamp = Stamp(credentialsPaths);
+        var askedAt = DateTime.UtcNow;
+        if (Cached(credentialsPaths, cacheKey, force ? null : CacheTtl) is { } known) return known;
+
+        SemaphoreSlim turn;
+        lock (_cacheLock) turn = _asking.TryGetValue(cacheKey, out var t) ? t : _asking[cacheKey] = new(1, 1);
+        await turn.WaitAsync();
+        try
+        {
+            // 기다리는 사이에 다른 쪽이 받아 온 값이면 다시 묻지 않는다.
+            if (Cached(credentialsPaths, cacheKey, force ? DateTime.UtcNow - askedAt : CacheTtl) is { } arrived) return arrived;
+            return await AskAsync(credentialsPaths, cacheKey);
+        }
+        finally { turn.Release(); }
+    }
+
+    // 이 나이보다 어린 저장값(로그인 파일이 그대로일 때만). PC 의 시계가 뒤로 갔으면 나이가 음수다 — 믿지 않는다.
+    private UsageResult? Cached(IReadOnlyList<string> paths, string key, TimeSpan? ttl)
+    {
+        if (ttl is null) return null;
+        long stamp = Stamp(paths);
         lock (_cacheLock)
         {
-            if (!force && _cache.TryGetValue(cacheKey, out var c)
-                && c.Stamp == stamp && DateTime.UtcNow - c.At < CacheTtl)
-            {
-                return c.Result;
-            }
+            return _cache.TryGetValue(key, out var c) && c.Stamp == stamp && DateTime.UtcNow - c.At is var age && age >= TimeSpan.Zero && age < ttl ? c.Result : null;
         }
+    }
 
-        var result = await FetchFirstUsableAsync(credentialsPaths);
-        long after = Stamp(credentialsPaths); // 조회 중 토큰이 갱신됐을 수 있다
+    private async Task<UsageResult> AskAsync(IReadOnlyList<string> paths, string key)
+    {
+        long before = Stamp(paths);
+        // 화면 스레드에서 돌리지 않는다 — 앱이 끝날 때 화면 스레드가 진행 중인 토큰 갱신을 기다린다(FinishRefreshes).
+        var result = await Task.Run(() => FetchFirstUsableAsync(paths));
+        long after = Stamp(paths); // 조회 중 토큰이 갱신됐을 수 있다
+        if (result.NeedsRelogin && after != before)
+        {
+            // 묻는 사이에 로그인 파일이 바뀌었다(다시 로그인 · claude 의 갱신): 거부된 것은 옛 토큰이다 — 새것으로 한 번 더.
+            result = await Task.Run(() => FetchFirstUsableAsync(paths));
+            after = Stamp(paths);
+        }
+        string? account = paths.Select(CredentialsSync.AccountOf).FirstOrDefault(a => a is not null);
 
         lock (_cacheLock)
         {
-            if (result.State is UsageState.Unavailable
-                && _cache.TryGetValue(cacheKey, out var prev) && prev.Result.State is UsageState.Ok)
+            if (result.State is UsageState.Unavailable && _cache.TryGetValue(key, out var prev))
             {
-                // 일시적 실패: 마지막 정상값을 유지하되 At 을 갱신해 잠시 재시도하지 않는다(백오프).
-                var stale = prev.Result with { IsStale = true };
-                _cache[cacheKey] = (stale, DateTime.UtcNow, after);
-                return stale;
+                // 일시적 실패: 마지막 정상값을 유지하되 At 을 갱신해 잠시 재시도하지 않는다(백오프). 그 사이 다른 계정으로 로그인했으면 남의 값이다.
+                if (prev.Result.State is UsageState.Ok && (prev.Account is null || account is null || prev.Account == account))
+                    result = prev.Result with { IsStale = true };
+                // 거부됐던 로그인이 그대로면 물어보지 못했다고 되살아난 것이 아니다.
+                else if (prev.Result.NeedsRelogin && prev.Stamp == after)
+                    result = prev.Result;
             }
-
-            _cache[cacheKey] = (result, DateTime.UtcNow, after);
+            _cache[key] = (result, DateTime.UtcNow, after, account);
         }
-        if (result is { State: UsageState.Ok, Usage: { } fresh }) Fetched?.Invoke(cacheKey, fresh);
+        if (result is { State: UsageState.Ok, IsStale: false, Usage: { } fresh }) Fetched?.Invoke(key, fresh);
         return result;
+    }
+
+    /// <summary>이 계정의 저장값을 버린다(다른 로그인으로 바꿔 넣었을 때 — 앞 로그인의 한도를 보이지 않게).</summary>
+    public void Forget(string cacheKey)
+    {
+        lock (_cacheLock) _cache.Remove(cacheKey);
+    }
+
+    private readonly HashSet<Task> _refreshes = [];
+    private readonly Lock _refreshLock = new();
+    private bool _closing;
+
+    /// <summary>
+    /// 앱이 끝난다: 새 토큰 갱신을 시작하지 않고, 서버에 보내 둔 갱신은 답을 받아 파일에 적을 때까지 기다린다. 서버는 답을 보내면서 옛 토큰을
+    /// 버리므로, 적지 않고 끝나면 그 계정은 다시 로그인해야 한다.
+    /// </summary>
+    /// <param name="closing">정말 끝나는 중인지. Windows 가 끝난다는 소식만 들었으면 false — 사용자가 종료를 취소하면 앱은 계속 돈다.</param>
+    public void FinishRefreshes(TimeSpan limit, bool closing = true)
+    {
+        Task[] running;
+        lock (_refreshLock)
+        {
+            _closing |= closing;
+            running = [.. _refreshes];
+        }
+        try { Task.WaitAll(running, limit); } catch (AggregateException) { /* 실패한 갱신은 적을 것이 없다 */ }
+        CredentialsSync.FlushAllUnsaved();
+    }
+
+    // 갱신하고 곧바로 적는 것까지를 한 덩어리로 지켜본다.
+    private async Task<(RefreshedTokens? Tokens, bool Rejected)> RefreshAsync(string path, IReadOnlyList<string> siblings, string refresh)
+    {
+        Task<(RefreshedTokens?, bool)> work;
+        lock (_refreshLock)
+        {
+            if (_closing) return (null, false);
+            work = Task.Run(async () =>
+            {
+                var (tokens, rejected) = await TryRefreshAsync(refresh);
+                if (tokens is not null) CredentialsSync.StoreRefreshed(path, siblings, refresh, tokens.Access, tokens.Refresh, tokens.ExpiresAtMs);
+                return (tokens, rejected);
+            });
+            _refreshes.Add(work);
+        }
+        try { return await work; }
+        finally { lock (_refreshLock) _refreshes.Remove(work); }
     }
 
     /// <summary>
@@ -188,7 +263,7 @@ public sealed class UsageService
         {
             bool cached = _cache.TryGetValue(cacheKey, out var c) && c.Result is { State: UsageState.Ok, Usage: not null };
             var merged = SessionUsage.Merge(cached ? c.Result.Usage : known, session, weekly, DateTimeOffset.Now);
-            if (cached && !ReferenceEquals(merged, c.Result.Usage)) _cache[cacheKey] = (c.Result with { Usage = merged }, c.At, c.Stamp);
+            if (cached && !ReferenceEquals(merged, c.Result.Usage)) _cache[cacheKey] = (c.Result with { Usage = merged }, c.At, c.Stamp, c.Account);
             return merged;
         }
     }
@@ -211,7 +286,7 @@ public sealed class UsageService
     /// (오프라인·429 상황에서 후보마다 호출을 반복하지 않기 위해).
     /// **모든** 후보가 거부돼야 "다시 로그인 필요"로 확정한다 — 하나라도 살아 있으면 계정은 멀쩡하다.
     /// </summary>
-    private static async Task<UsageResult> FetchFirstUsableAsync(IReadOnlyList<string> paths)
+    private async Task<UsageResult> FetchFirstUsableAsync(IReadOnlyList<string> paths)
     {
         // 같은 로그인의 사본(~/.claude 와 계정 폴더)이 어긋나 있으면 먼저 맞춘다 — 한쪽에서 갱신하면 다른 쪽은 죽은 토큰을 쥐고 있다.
         CredentialsSync.Sync(paths);
@@ -226,7 +301,7 @@ public sealed class UsageService
     }
 
     /// <param name="siblings">같은 계정의 자격증명 사본들(이 경로 포함) — 갱신한 토큰을 함께 적고, 어느 사본에서든 claude 가 돌고 있는지 본다.</param>
-    private static async Task<UsageResult> FetchWithRefreshAsync(string credentialsPath, IReadOnlyList<string> siblings)
+    private async Task<UsageResult> FetchWithRefreshAsync(string credentialsPath, IReadOnlyList<string> siblings)
     {
         try
         {
@@ -236,7 +311,7 @@ public sealed class UsageService
             // 그것으로 물으면 거부당해 멀쩡한 계정이 "다시 로그인 필요"로 보인다.
             if (!AppPaths.IsReadOnly && !CredentialsSync.FlushUnsaved(credentialsPath)) return UsageResult.Unavailable;
 
-            var (token, refresh, expiresAt) = ReadTokens(credentialsPath);
+            if (ReadTokens(credentialsPath) is not var (token, refresh, expiresAt)) return UsageResult.Unavailable; // 쓰는 중이거나 잠겨 있다
             if (token is null) return UsageResult.Unauthorized; // 자격증명 파일에 토큰이 없다
 
             // 이 로그인을 쓰는 claude 가 돌고 있으면 갱신은 그쪽에 맡긴다 — 같은 리프레시 토큰으로 동시에 갱신하면
@@ -251,12 +326,8 @@ public sealed class UsageService
                 if (refresh is null) return UsageResult.Unauthorized; // 만료됐는데 갱신 수단이 없다
                 if (claudeOwnsRefresh) return UsageResult.Unavailable; // 곧 claude 가 갱신해 파일에 쓴다(다음 조회 때 반영)
 
-                var (tokens, rejected) = await TryRefreshAsync(refresh);
-                if (tokens is { } r1)
-                {
-                    token = r1.Access;
-                    CredentialsSync.StoreRefreshed(credentialsPath, siblings, refresh, r1.Access, r1.Refresh, r1.ExpiresAtMs);
-                }
+                var (tokens, rejected) = await RefreshAsync(credentialsPath, siblings, refresh);
+                if (tokens is { } r1) (token, refresh) = (r1.Access, r1.Refresh);
                 else if (rejected)
                 {
                     return UsageResult.Unauthorized; // 리프레시 토큰이 폐기됨 → 재로그인만이 답
@@ -273,10 +344,9 @@ public sealed class UsageService
             if (refresh is null) return UsageResult.Unauthorized;
             if (claudeOwnsRefresh) return UsageResult.Unavailable;
 
-            var (retry, retryRejected) = await TryRefreshAsync(refresh);
+            var (retry, retryRejected) = await RefreshAsync(credentialsPath, siblings, refresh);
             if (retry is not { } r2) return retryRejected ? UsageResult.Unauthorized : UsageResult.Unavailable;
 
-            CredentialsSync.StoreRefreshed(credentialsPath, siblings, refresh, r2.Access, r2.Refresh, r2.ExpiresAtMs);
             var (usage2, unauthorized2) = await FetchUsageAsync(r2.Access);
             if (usage2 is not null) return new(usage2, UsageState.Ok, await FetchPlanAsync(r2.Access));
             return unauthorized2 ? UsageResult.Unauthorized : UsageResult.Unavailable;
@@ -472,20 +542,27 @@ public sealed class UsageService
         catch { return false; }
     }
 
-    private static (string? Token, string? Refresh, DateTimeOffset? ExpiresAt) ReadTokens(string path)
+    // 토큰을 읽는다. 다른 프로그램이 파일을 쥐고 있거나 쓰는 중이라 읽을 수 없으면 null — "토큰이 없다"(다시 로그인)와 다르다.
+    private static (string? Token, string? Refresh, DateTimeOffset? ExpiresAt)? ReadTokens(string path)
     {
-        try
+        for (int attempt = 0; attempt < 3; attempt++)
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(path));
-            if (!doc.RootElement.TryGetProperty("claudeAiOauth", out var o) || o.ValueKind != JsonValueKind.Object)
-                return (null, null, null);
+            if (attempt > 0) Thread.Sleep(60);
+            try
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(path));
+                if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("claudeAiOauth", out var o) || o.ValueKind != JsonValueKind.Object)
+                    return (null, null, null);
 
-            string? t = o.TryGetProperty("accessToken", out var a) ? a.GetString() : null;
-            string? r = o.TryGetProperty("refreshToken", out var rf) ? rf.GetString() : null;
-            DateTimeOffset? exp = o.TryGetProperty("expiresAt", out var e) && e.ValueKind == JsonValueKind.Number
-                ? DateTimeOffset.FromUnixTimeMilliseconds(e.GetInt64()) : null;
-            return (t, r, exp);
+                DateTimeOffset? exp = o.TryGetProperty("expiresAt", out var e) && e.ValueKind == JsonValueKind.Number && e.TryGetInt64(out long ms)
+                    ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;
+                return (Text(o, "accessToken"), Text(o, "refreshToken"), exp);
+            }
+            catch (JsonException) when (attempt == 2) { return (null, null, null); } // 쓰는 중이 아니라 깨진 파일이다 — 다시 로그인해야 한다
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { /* 다시 */ }
         }
-        catch { return (null, null, null); }
+        return null;
+
+        static string? Text(JsonElement o, string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : null;
     }
 }

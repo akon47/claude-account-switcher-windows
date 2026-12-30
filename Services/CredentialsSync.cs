@@ -32,7 +32,13 @@ public static class CredentialsSync
 
     private sealed record Refreshed(string Replaces, string Access, string Refresh, long ExpiresAtMs);
 
-    private sealed record Copy(string Path, JsonObject Root, JsonObject Login, string? Account, string? Refresh, long ExpiresAtMs);
+    private sealed record Copy(string Path, JsonObject Root, JsonObject Login, string? Account, string? Refresh, long ExpiresAtMs, long LoginEndsAtMs);
+
+    /// <summary>
+    /// 로그인 파일을 바꾸는 일들(사본 맞추기 · 갱신한 토큰 적기 · 계정 전환)을 한 번에 하나씩. 전환이 옛 토큰을 ~/.claude 로 옮기는 사이에
+    /// 갱신한 새 토큰이 적히면 ~/.claude 에 죽은 토큰이 남는다.
+    /// </summary>
+    public static readonly Lock Gate = new();
 
     /// <summary>
     /// 사본들 가운데 가장 나중에 갱신된 로그인(액세스 토큰이 끝나는 시각이 가장 늦은 것)을 같은 계정의 뒤처진 사본에 옮긴다.
@@ -41,43 +47,138 @@ public static class CredentialsSync
     public static void Sync(IReadOnlyList<string> paths)
     {
         if (paths.Count < 2 || AppPaths.IsReadOnly) return;
-        try
+        lock (Gate)
         {
-            var copies = paths.Select(Read).OfType<Copy>().Where(c => c.Account is not null && c.ExpiresAtMs > 0).ToList();
-            if (copies.Count < 2) return;
-            var newest = copies.MaxBy(c => c.ExpiresAtMs)!;
-            foreach (var copy in copies)
+            try
             {
-                if (copy.ExpiresAtMs >= newest.ExpiresAtMs || copy.Account != newest.Account || IsRefreshing(copy.Path)) continue;
-                copy.Root[Section] = newest.Login.DeepClone();
-                Write(copy.Path, copy.Root);
+                var copies = paths.Select(Read).OfType<Copy>().Where(c => c.Account is not null && c.ExpiresAtMs > 0).ToList();
+                if (copies.Count < 2) return;
+                var newest = copies.Aggregate((a, b) => Order(b, a) > 0 ? b : a);
+                foreach (var copy in copies)
+                {
+                    if (Order(newest, copy) <= 0 || copy.Account != newest.Account || IsRefreshing(copy.Path)) continue;
+                    copy.Root[Section] = newest.Login.DeepClone();
+                    Write(copy.Path, copy.Root);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { /* 다음에 다시 */ }
+        }
+    }
+
+    /// <summary>
+    /// 두 로그인 가운데 어느 쪽이 나중 것인지(양수면 a). 먼저 로그인 자체의 기한을 본다 — 써도 늘어나지 않고 새로 로그인해야 뒤로 가므로, 기한이
+    /// 더 늦은 쪽이 새로 한 로그인이다(옛 로그인을 방금 갱신했어도 새 로그인을 덮으면 안 된다). 같은 로그인이면 나중에 갱신된 쪽.
+    /// </summary>
+    private static int Order(Copy a, Copy b)
+    {
+        if (a.LoginEndsAtMs > 0 && b.LoginEndsAtMs > 0 && Math.Abs(a.LoginEndsAtMs - b.LoginEndsAtMs) > 60_000)
+            return a.LoginEndsAtMs.CompareTo(b.LoginEndsAtMs);
+        return a.ExpiresAtMs.CompareTo(b.ExpiresAtMs);
+    }
+
+    /// <summary>
+    /// 같은 계정의 두 사본 중 <paramref name="candidate"/> 의 로그인이 <paramref name="current"/> 의 것보다 나중 것인지. 읽을 수 없는 후보는 새것이 아니고,
+    /// 지금 것이 없거나 읽을 수 없으면 후보가 새것이다. 두 사본의 토큰이 같으면 새것이 아니다 — 파일 시각만 다른 것을 새것으로 읽으면,
+    /// 옮길 것도 없는데 그 파일에 든 다른 로그인(MCP 서버)만 옛것으로 되돌아간다.
+    /// </summary>
+    public static bool IsNewer(string candidate, string current)
+    {
+        if (TryRead(candidate) is not { } a) return false;
+        if (TryRead(current) is not { } b) return true;
+        if (a.Refresh is not null && a.Refresh == b.Refresh && a.ExpiresAtMs == b.ExpiresAtMs) return false;
+        int order = Order(a, b);
+        // 끝나는 시각으로 가릴 수 없으면 나중에 쓰인 파일이 새것이다.
+        return order != 0 ? order > 0 : File.GetLastWriteTimeUtc(candidate) > File.GetLastWriteTimeUtc(current);
+    }
+
+    /// <summary>그 로그인 파일이 어느 계정·조직의 것인지("계정/조직"). 예전 로그인 파일에는 없다(null).</summary>
+    public static string? AccountOf(string path) => TryRead(path)?.Account;
+
+    /// <summary>
+    /// <paramref name="source"/> 의 구독 로그인만 <paramref name="destination"/> 으로 옮긴다. 그 파일에 든 다른 것(MCP 서버의 로그인)은 그대로 둔다.
+    /// 받을 파일이 없거나 읽을 수 없으면 통째로 복사한다. 옮기지 못하면 예외.
+    /// </summary>
+    public static void CopyLogin(string source, string destination)
+    {
+        if (TryRead(source) is not { } from) throw new IOException($"Could not read {Path.GetFileName(source)}.");
+        if (ParseFile(destination) is { } root)
+        {
+            root[Section] = from.Login.DeepClone();
+            if (!Write(destination, root)) throw new IOException($"Could not write {Path.GetFileName(destination)}.");
+        }
+        else SafeFile.CopyOver(source, destination);
+    }
+
+    /// <summary>
+    /// <paramref name="source"/> 에만 있는 MCP 서버 로그인 같은 나머지 값을 <paramref name="destination"/> 에 더한다(구독 로그인은 건드리지 않는다).
+    /// 양쪽에 다 있는 것은 더 나중에 끝나는 쪽을 둔다. ~/.claude 를 떠나는 계정이 터미널에서 해 둔 MCP 로그인을 잃지 않게 하는 데 쓴다.
+    /// </summary>
+    public static void MergeOthers(string source, string destination)
+    {
+        if (ParseFile(source) is not { } from || ParseFile(destination) is not { } to) return;
+        bool changed = false;
+        foreach (var (name, value) in from.Where(p => p.Key != Section && p.Value is not null).ToList())
+        {
+            if (to[name] is null) { to[name] = value!.DeepClone(); changed = true; continue; }
+            if (value is not JsonObject entries || to[name] is not JsonObject known) continue;
+            foreach (var (key, entry) in entries.Where(e => e.Value is not null))
+            {
+                if (known[key] is { } current && Expiry(entry!) <= Expiry(current)) continue;
+                known[key] = entry!.DeepClone();
+                changed = true;
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { /* 다음에 다시 */ }
+        if (changed) Write(destination, to);
+
+        static long Expiry(JsonNode node) => node is JsonObject o && o["expiresAt"] is JsonValue v && v.TryGetValue(out long ms) ? ms : 0;
+    }
+
+    private static JsonObject? ParseFile(string path)
+    {
+        try { return File.Exists(path) ? JsonTree.ParseObject(File.ReadAllText(path)) : null; }
+        catch (JsonException) { return null; }
+    }
+
+    private static Copy? TryRead(string path)
+    {
+        try { return Read(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
     /// <summary>
     /// 앱이 <paramref name="replaces"/>(옛 갱신 토큰)로 갱신해 받은 새 토큰을 적는다 — 그 옛 토큰을 쥐고 있는 사본 모두에, 토큰 세 값만.
-    /// 그 사이 다른 로그인으로 바뀐 파일(다시 로그인 · claude 가 먼저 갱신)은 덮지 않는다. <paramref name="path"/> 에 적지 못하면 쥐고 있다가
+    /// 그 사이 다른 로그인으로 바뀐 파일(다시 로그인 · claude 가 먼저 갱신)은 덮지 않는다. 적지 못한 파일은 쥐고 있다가
     /// 다음에 다시 적는다(<see cref="FlushUnsaved"/>).
     /// </summary>
     public static void StoreRefreshed(string path, IReadOnlyList<string> siblings, string replaces, string access, string refresh, long expiresAtMs)
     {
         Refreshed tokens = new(replaces, access, refresh, expiresAtMs);
-        if (!Apply(path, tokens)) Unsaved[path] = tokens;
-        foreach (string sibling in siblings)
+        lock (Gate)
         {
-            if (!SamePath(sibling, path)) Apply(sibling, tokens);
+            // 묻고 답하는 사이에 이 계정으로 전환했으면 ~/.claude 도 옛 토큰을 쥐고 있다 — 처음에 사본으로 알려 준 것만 보면 놓친다.
+            foreach (string copy in siblings.Append(path).Append(AppPaths.ClaudeCredentials).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!Apply(copy, tokens)) Unsaved[copy] = tokens;
+            }
         }
     }
 
     /// <summary>적지 못해 쥐고 있던 새 토큰을 다시 적어 본다. 쥔 것이 없거나 적었으면 true — false 면 그 파일의 토큰은 이미 죽은 옛것이다.</summary>
     public static bool FlushUnsaved(string path)
     {
-        if (!Unsaved.TryGetValue(path, out var tokens)) return true;
-        if (!Apply(path, tokens)) return false;
-        Unsaved.TryRemove(path, out _);
-        return true;
+        lock (Gate)
+        {
+            if (!Unsaved.TryGetValue(path, out var tokens)) return true;
+            if (!Apply(path, tokens)) return false;
+            Unsaved.TryRemove(path, out _);
+            return true;
+        }
+    }
+
+    /// <summary>쥐고 있는 새 토큰을 모두 적어 본다(claude 를 띄우기 직전 · 앱이 끝날 때).</summary>
+    public static void FlushAllUnsaved()
+    {
+        foreach (string path in Unsaved.Keys) FlushUnsaved(path);
     }
 
     /// <summary>
@@ -110,11 +211,12 @@ public static class CredentialsSync
     private static Copy? Read(string path)
     {
         if (!File.Exists(path)) return null;
-        if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject root || root[Section] is not JsonObject login) return null;
+        if (JsonTree.ParseObject(File.ReadAllText(path)) is not { } root || root[Section] is not JsonObject login) return null;
         long expires = login["expiresAt"] is JsonValue value && value.TryGetValue(out long ms) ? ms : 0;
         // 로그인은 계정과 조직에 묶인다: 같은 사람이 개인·팀 조직으로 따로 로그인한 사본은 서로 다른 로그인이다.
         string? account = Text(login, "accountUuid") is { } uuid ? $"{uuid}/{Text(login, "organizationUuid")}" : null;
-        return new(path, root, login, account, Text(login, "refreshToken"), expires);
+        long loginEnds = login["refreshTokenExpiresAt"] is JsonValue ends && ends.TryGetValue(out long endsMs) ? endsMs : 0;
+        return new(path, root, login, account, Text(login, "refreshToken"), expires, loginEnds);
 
         static string? Text(JsonObject o, string name) => o[name] is JsonValue v && v.TryGetValue(out string? s) && s.Length > 0 ? s : null;
     }
@@ -141,10 +243,14 @@ public static class CredentialsSync
         try
         {
             File.WriteAllText(path, text);
-            File.Delete(temp);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        finally
+        {
+            // 로그인이 든 임시 파일을 남기지 않는다.
+            try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 다음에 덮인다 */ }
+        }
     }
 
     private static bool IsRefreshing(string credentials)

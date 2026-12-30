@@ -84,24 +84,50 @@ public static class ApiKeyAccount
 
     /// <summary>
     /// 기본 설정 폴더에서 앱이 얹은 연결 정보를 걷어 낸다(구독 계정으로 돌아가거나 기본이던 API 키 계정을 지울 때).
-    /// 거기 있는 키가 <paramref name="known"/>(앱에 등록된 API 키 계정들) 중 하나일 때만 지운다 — 사용자가 직접 넣어 둔
-    /// 키는 앱의 것이 아니므로 그대로 둔다.
+    /// 거기 있는 키가 앱이 얹은 것일 때만 지운다(<paramref name="isOurs"/>) — 사용자가 직접 넣어 둔 키는 그대로 둔다.
+    /// 걷어 냈거나 걷어 낼 것이 없으면 true, 파일을 읽거나 쓸 수 없어 키가 남았을 수 있으면 false.
     /// </summary>
-    public static void ClearHome(IEnumerable<ApiKeySettings> known)
+    public static bool ClearHome(Func<ApiKeySettings, bool> isOurs)
     {
-        if (Read(AppPaths.ClaudeHome) is not { } current || !known.Any(k => k.Key == current.Key)) return;
-
         string path = ClaudeSettingsJson.PathIn(AppPaths.ClaudeHome);
+        if (ClaudeSettingsJson.Read(path) is null) return false;
+        if (Read(AppPaths.ClaudeHome) is not { } current || !isOurs(current)) return true;
+
         Backup(path);
-        ClaudeSettingsJson.Update(path, root =>
+        SetHomeEnv(null);
+        return ClaudeSettingsJson.Read(path) is not null && (Read(AppPaths.ClaudeHome) is not { } left || !isOurs(left));
+    }
+
+    /// <summary>기본 설정 폴더에 지금 든 연결 변수 넷(전환을 되돌릴 때 그대로 되살린다). 하나도 없으면 null.</summary>
+    public static IReadOnlyDictionary<string, string>? HomeEnv()
+    {
+        if (ClaudeSettingsJson.Read(ClaudeSettingsJson.PathIn(AppPaths.ClaudeHome))?[Env] is not JsonObject env) return null;
+        var values = Managed.Where(n => Str(env, n) is not null).ToDictionary(n => n, n => Str(env, n)!);
+        return values.Count > 0 ? values : null;
+    }
+
+    /// <summary>기본 설정 폴더의 연결 변수 넷을 통째로 맞춘다(null = 모두 걷어 낸다). 맞췄으면 true.</summary>
+    public static bool SetHomeEnv(IReadOnlyDictionary<string, string>? values)
+    {
+        ClaudeSettingsJson.Update(ClaudeSettingsJson.PathIn(AppPaths.ClaudeHome), root =>
         {
-            if (root[Env] is not JsonObject env) return false;
+            if (root[Env] is not JsonObject env)
+            {
+                if (values is null) return false;
+                root[Env] = env = [];
+            }
             bool changed = false;
-            foreach (string name in Managed) changed |= env.Remove(name);
+            foreach (string name in Managed) changed |= Set(env, name, values?.GetValueOrDefault(name));
             if (env.Count == 0) root.Remove(Env);
             return changed;
         });
+        var now = HomeEnv();
+        return Managed.All(n => now?.GetValueOrDefault(n) == values?.GetValueOrDefault(n));
     }
+
+    /// <summary>키를 드러내지 않고 "그 키인지"만 알아볼 수 있는 값(profiles.json 에 적는다).</summary>
+    public static string Fingerprint(string key) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key)));
 
     /// <summary>목록에 보여 줄 키 끝자리("…ab12"). 짧은 키는 끝자리도 드러내지 않는다.</summary>
     public static string Hint(string key) => key.Length >= 12 ? "…" + key[^4..] : "…";

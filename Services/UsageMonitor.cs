@@ -23,7 +23,7 @@ public sealed class UsageMonitor
     private readonly UsageService _usage;
     private readonly DispatcherTimer _timer;
     private readonly Dictionary<(string Id, bool Weekly), double> _seen = [];
-    private readonly HashSet<(string Id, bool Weekly)> _alerted = [];
+    private readonly Dictionary<(string Id, bool Weekly), DateTimeOffset?> _alerted = []; // 알린 한도 → 그 한도가 풀리는 시각
     private bool _busy;
 
     public UsageMonitor(ProfileStore store, UsageService usage, UsageHistory history, Terminal.TerminalService terminals)
@@ -108,8 +108,11 @@ public sealed class UsageMonitor
         if (window is null) return false;
         bool known = _seen.TryGetValue((id, weekly), out double before);
         _seen[(id, weekly)] = window.RemainingPercent;
-        if (window.RemainingPercent > RecoveredPercent) _alerted.Remove((id, weekly)); // 한도가 다시 찼다 — 다음에 또 알린다
+        // 한도가 다시 찼으면 다음에 또 알린다. 쉬던 탭의 claude 는 예전 값을 되풀이해 알려 준다 — 알린 그 한도의(또는 더 앞의) 값이면 찬 것이 아니다.
+        if (window.RemainingPercent > RecoveredPercent && _alerted.TryGetValue((id, weekly), out var alertedReset)
+            && (window.ResetsAt is null || alertedReset is null || window.ResetsAt > alertedReset + TimeSpan.FromMinutes(5)))
+            _alerted.Remove((id, weekly));
         // 조회한 값과 탭이 알려 준 값은 조금씩 어긋나 10% 언저리를 오갈 수 있다. 그래서 다시 찰 때까지는 한 번만.
-        return known && before > LowPercent && window.RemainingPercent is > 0 and <= LowPercent && _alerted.Add((id, weekly));
+        return known && before > LowPercent && window.RemainingPercent is > 0 and <= LowPercent && _alerted.TryAdd((id, weekly), window.ResetsAt);
     }
 }

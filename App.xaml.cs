@@ -105,6 +105,7 @@ public partial class App : Application
             if (staged.InstallStaged(startup: true)) return;
             staged.RestartRequested -= RestartForUpdate;
         }
+        _store.FinishInterruptedSwitch(); // 기본 계정을 바꾸다 꺼졌으면 마저
         _store.PruneOrphanDirs();   // 목록에 없고 데이터도 없는 빈 프로필 폴더 정리
         ProfileStore.PurgeDeleted(); // 30일 지난 삭제 보관 폴더 정리
         Theming.ThemeManager.Apply(_store.Data.Theme); // 창을 만들기 전에(밝게·어둡게·Windows 설정 따라가기)
@@ -763,6 +764,9 @@ public partial class App : Application
         }
         _sessionEnding = true;
         _terminals.SystemShuttingDown = true;
+        // 서버에 보내 둔 토큰 갱신의 답을 받아 적는다. 오래 붙들면 Windows 가 앱을 끊으므로 잠깐만.
+        _services.GetRequiredService<UsageService>().FinishRefreshes(TimeSpan.FromSeconds(4), closing: false);
+        _store.FlushSave();
         base.OnSessionEnding(e);
     }
 
@@ -1997,6 +2001,8 @@ public partial class App : Application
         _watcher?.Dispose();
         _relay?.Dispose();
         _tray?.Dispose();
+        if (_mainVm is not null) _services.GetRequiredService<UsageService>().FinishRefreshes(TimeSpan.FromSeconds(8));
+        _store?.FlushSave();
         _instance?.Dispose();
         (_services as IDisposable)?.Dispose();
         base.OnExit(e);
