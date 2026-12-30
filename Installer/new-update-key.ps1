@@ -12,10 +12,13 @@
     -PromoteReserve <경로>  (주 키를 잃었을 때) 예비 키 파일을 암호로 풀어 그 개인키를 시크릿에 올린다. 그 뒤의 릴리스는 예비 키로
                             서명된다 — 앱에는 예비 공개키가 이미 들어 있으므로 사용자들은 그대로 업데이트를 받는다. 새 키는 만들지 않는다.
 
-  키를 바꿀 때: 새 키를 만들어(-Name 을 달리) 공개키를 더한 버전을 **예전 키로 서명해** 먼저 내보낸 다음, 시크릿을 새 키로 바꾼다.
+  키를 바꿀 때: 지금 쓰는 시크릿을 덮어쓰면 이미 깔린 앱이 다음 업데이트를 거절하고, 옛 키는 다시 꺼낼 수 없다. 그래서 새 키는 다른 이름의
+  시크릿에 올린다: ① -Name 과 -SecretName 을 달리해 만들고 ② 공개키를 더한 버전을 **예전 키로 서명해** 먼저 내보낸 다음 ③ release.yml 의
+  서명 단계가 새 시크릿을 쓰게 바꾼다. (공개키가 이미 있는데 쓰는 중인 시크릿에 올리려 하면 이 스크립트가 멈춘다.)
   gh CLI 로그인 필요(저장소 시크릿을 쓸 수 있는 권한).
 
     powershell -File Installer\new-update-key.ps1 [-Name 2026] [-ReserveKeyFile D:\safe\cas-update-reserve.key]
+    powershell -File Installer\new-update-key.ps1 -Name 2028 -SecretName UPDATE_SIGNING_KEY_2028
     powershell -File Installer\new-update-key.ps1 -PromoteReserve D:\safe\cas-update-reserve.key
 #>
 #Requires -Version 5
@@ -74,7 +77,13 @@ New-Item -ItemType Directory -Force $keysDir | Out-Null
 if ($Name -notmatch '^[A-Za-z0-9_-]+$') { throw '이름에는 영문·숫자·-·_ 만 쓸 수 있습니다.' }
 $publicFile = Join-Path $keysDir "$Name.pub"
 if (Test-Path $publicFile) { throw "이미 있습니다: $publicFile  (다른 -Name 을 주세요. 있는 키를 덮어쓰지 않습니다.)" }
-if ($ReserveKeyFile -and (Test-Path $ReserveKeyFile)) { throw "이미 있습니다: $ReserveKeyFile" }
+# 이미 깔린 앱은 저장소에 있는 공개키만 안다 — 그 짝인 시크릿을 새 키로 덮어쓰면 자동 업데이트가 끊긴다.
+if ($SecretName -eq 'UPDATE_SIGNING_KEY' -and (Get-ChildItem $keysDir -Filter *.pub)) {
+  throw "쓰고 있는 키가 있습니다. 시크릿 $SecretName 을 덮어쓰면 이미 깔린 앱이 업데이트를 받지 못합니다. -SecretName 을 달리해 만드세요(머리말의 `"키를 바꿀 때`")."
+}
+# .NET 은 프로세스의 현재 폴더를, PowerShell 은 자기 현재 위치를 본다 — 상대 경로는 PowerShell 쪽으로 풀어 둔다.
+if ($ReserveKeyFile) { $ReserveKeyFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReserveKeyFile) }
+if ($ReserveKeyFile -and (Test-Path -LiteralPath $ReserveKeyFile)) { throw "이미 있습니다: $ReserveKeyFile" }
 
 # 예비 키의 암호는 아무것도 만들기 전에 받는다 — 주 키를 등록한 뒤에 암호에서 멈추면 반쯤 된 상태가 남는다.
 if ($ReserveKeyFile -and -not $ReservePassword) {

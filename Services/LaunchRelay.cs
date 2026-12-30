@@ -7,8 +7,8 @@ namespace ClaudeAccountSwitcher.Services;
 
 /// <summary>
 /// 탐색기 메뉴가 잠깐 띄우는 실행(<c>--launch</c>)이 트레이에 떠 있는 앱에게 "이 계정으로 이 폴더를 열어 달라"고 넘기는 통로.
-/// 앱 안 탭은 상주하는 앱만 품을 수 있어서, 탭으로 열기를 켠 사용자의 탐색기 메뉴는 이 통로로 상주 앱에 부탁한다
-/// (상주 앱이 없으면 보내기가 실패하고, 부른 쪽이 예전처럼 새 창으로 연다).
+/// 앱 안 탭은 상주하는 앱만 품을 수 있고, 새 창으로 열 때도 설정 파일(profiles.json)을 적는 프로세스는 하나여야 서로 덮어쓰지 않는다
+/// (상주 앱이 없으면 보내기가 실패하고, 부른 쪽이 스스로 새 창으로 연다).
 /// <para>이름 있는 파이프이고 같은 Windows 사용자만 붙을 수 있다(<see cref="PipeOptions.CurrentUserOnly"/>).</para>
 /// </summary>
 public sealed class LaunchRelay : IDisposable

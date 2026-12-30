@@ -42,6 +42,9 @@ public static class UpdateService
 
     private static readonly HttpClient Http = CreateClient();
 
+    /// <summary>받는 도중 이만큼 아무것도 오지 않으면 끊긴 것으로 본다(잠들었다 깬 PC, 바뀐 네트워크 — 연결은 살아 있는데 더 오지 않는다).</summary>
+    public static TimeSpan StallTimeout { get; set; } = TimeSpan.FromSeconds(45);
+
     /// <summary>
     /// 시험용: 최신 릴리스를 묻는 주소를 바꾼다(<c>--sandbox … --update-feed</c> 로만 정해진다). 서명 확인은 그대로다 —
     /// 주소를 바꿔도 앱에 든 공개키로 서명된 것만 설치된다.
@@ -112,7 +115,26 @@ public static class UpdateService
     /// 확인하지 못하면 <see cref="UpdateVerificationException"/> — 받은 파일은 지운다. progress 로 받은 바이트를 보고한다.
     /// </summary>
     public static async Task<VerifiedInstaller> DownloadAsync(UpdateInfo info, IProgress<UpdateProgress>? progress = null, CancellationToken ct = default) =>
-        (await FetchAsync(info, _ => Path.Combine(Path.GetTempPath(), $"Claude-Account-Switcher-Setup-{info.Tag}.exe"), progress, ct)).Installer;
+        (await FetchAsync(info, _ => Path.Combine(Path.GetTempPath(), $"{TempInstallerPrefix}{info.Tag}.exe"), progress, ct)).Installer;
+
+    private const string TempInstallerPrefix = "Claude-Account-Switcher-Setup-";
+
+    /// <summary>
+    /// 업데이트 창으로 받아 설치한 설치 파일을 임시 폴더에서 치운다(하나에 약 50MB — 치우지 않으면 업데이트할 때마다 쌓인다).
+    /// 지금 받고 있거나 돌고 있는 것은 잠겨 있어 지워지지 않는다. 다음에 다시 한다.
+    /// </summary>
+    public static void RemoveUsedInstallers(string? folder = null)
+    {
+        try
+        {
+            foreach (string file in Directory.EnumerateFiles(folder ?? Path.GetTempPath(), TempInstallerPrefix + "v*.exe"))
+            {
+                try { File.Delete(file); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 다음에 */ }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 다음에 */ }
+    }
 
     private static async Task<(VerifiedInstaller Installer, byte[] Manifest, string Signature)> FetchAsync(
         UpdateInfo info, Func<UpdateManifest, string> pathOf, IProgress<UpdateProgress>? progress, CancellationToken ct)
@@ -223,7 +245,10 @@ public static class UpdateService
         try
         {
             folder ??= AppPaths.StagedUpdateDir;
-            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            if (!Directory.Exists(folder)) return;
+            // 버전을 적은 파일은 맨 끝에 지운다 — 설치 파일이 잠겨 도중에 그만둬도, 다음에 켜질 때 "치울 것이 있다"를 안다.
+            foreach (string file in Directory.EnumerateFiles(folder).OrderBy(f => Path.GetFileName(f) == StagedReleaseName).ToList()) File.Delete(file);
+            Directory.Delete(folder, recursive: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 설치 프로그램이 아직 돌고 있다 등 — 다음에 켜질 때 지운다 */ }
     }
@@ -241,12 +266,24 @@ public static class UpdateService
         using MemoryStream buffer = new();
         byte[] chunk = new byte[8192];
         int n;
-        while ((n = await src.ReadAsync(chunk, ct)) > 0)
+        while ((n = await ReadAsync(src, chunk, ct)) > 0)
         {
             if (buffer.Length + n > Limit) return null;
             buffer.Write(chunk, 0, n);
         }
         return buffer.ToArray();
+    }
+
+    // 한참 아무것도 오지 않으면 기다리지 않는다 — HttpClient 의 제한 시간은 머리글을 받을 때까지만 재고, 본문은 끝없이 기다린다.
+    private static async Task<int> ReadAsync(Stream source, Memory<byte> buffer, CancellationToken ct)
+    {
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        stall.CancelAfter(StallTimeout);
+        try { return await source.ReadAsync(buffer, stall.Token); }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new HttpRequestException("The download stalled.", ex);
+        }
     }
 
     private static async Task DownloadToAsync(string url, string path, long expected, IProgress<UpdateProgress>? progress, CancellationToken ct)
@@ -260,7 +297,7 @@ public static class UpdateService
         byte[] buffer = new byte[81920];
         long read = 0;
         int n;
-        while ((n = await src.ReadAsync(buffer, ct)) > 0)
+        while ((n = await ReadAsync(src, buffer, ct)) > 0)
         {
             read += n;
             if (read > expected) throw new UpdateVerificationException(UpdateFailure.FileMismatch, "The installer is larger than the signed manifest says.");

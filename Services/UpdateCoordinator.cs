@@ -91,7 +91,11 @@ public sealed partial class UpdateCoordinator : ObservableObject
     public void StartPeriodic()
     {
         _timer = new DispatcherTimer { Interval = FirstCheckDelay };
-        _timer.Tick += async (_, _) => await CheckQuietlyAsync();
+        _timer.Tick += async (_, _) =>
+        {
+            _ = Task.Run(() => UpdateService.RemoveUsedInstallers()); // 지난번에 설치하고 남은 것
+            await CheckQuietlyAsync();
+        };
         _timer.Start();
     }
 
@@ -177,13 +181,19 @@ public sealed partial class UpdateCoordinator : ObservableObject
         if (staged <= UpdateService.CurrentVersion) { UpdateService.DiscardStaged(); return false; } // 이미 그 버전이다(지난번에 설치됐다)
         string version = staged.ToString(3);
         bool skipped = string.Equals(_store.Data.SkippedUpdateVersion, version, StringComparison.OrdinalIgnoreCase);
-        if (skipped || !CanInstallAtStartup(_store.Data.AutoInstallUpdates, startup ? TimeSpan.Zero : DateTime.UtcNow - _startedAt,
+        if (skipped || !_store.Data.AutoUpdateCheck || !CanInstallAtStartup(_store.Data.AutoInstallUpdates, startup ? TimeSpan.Zero : DateTime.UtcNow - _startedAt,
                 !startup && IsInUse?.Invoke() == true, _terminals.LiveLocalCount, _store.Data.AutoInstallTriedVersion, version)) return false;
         if (UpdateService.TakeStaged() is not { } installer) return false; // 받아 둔 것이 바뀌었다 — 지웠다. 다음 확인 때 다시 받는다
 
         _store.Data.AutoInstallTriedVersion = version;
         _store.Save();
-        Install(installer);
+        // 백신·정책이 실행을 막을 수 있다. 여기서 예외가 나가면 켜지던 앱이 트레이도 없이 멈춘다 — 평소처럼 켜지고 새 버전이 있다고 알리기만 한다.
+        try { Install(installer); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or System.IO.IOException or InvalidOperationException)
+        {
+            installer.Dispose();
+            return false;
+        }
         return true;
     }
 

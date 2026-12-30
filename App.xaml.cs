@@ -228,7 +228,7 @@ public partial class App : Application
         updates.RestartRequested += RestartForUpdate;
         updates.IsWindowVisible = () => _window is { IsVisible: true };
         // 켜질 때 알아서 업데이트: 창을 하나라도 쓰고 있으면 하지 않는다(늘 떠 있는 작은 창은 쓰는 것으로 치지 않는다).
-        updates.IsInUse = () => Windows.OfType<Window>().Any(w => w.IsVisible && w is not StatusPillWindow);
+        updates.IsInUse = () => DialogService.IsPicking || Windows.OfType<Window>().Any(w => w.IsVisible && w is not StatusPillWindow);
         // 새 버전: 창이 보이면 안내 띠로 충분하고, 트레이에만 있으면 알림(누르면 업데이트 창).
         updates.Found += version =>
         {
@@ -1080,13 +1080,10 @@ public partial class App : Application
         _store.Load();
         if (_store.Data.Profiles.FirstOrDefault(x => x.Id == id) is not { } p) { Shutdown(); return true; }
 
-        // 탭으로 열기를 켠 사용자: 탭은 트레이에 떠 있는 앱만 품을 수 있으므로 그 앱에 넘긴다(확인·폴더 준비도 거기서 한다).
-        // 그 앱이 떠 있지 않으면 넘기기가 실패하고, 아래에서 예전처럼 새 창으로 연다.
-        if (_store.Data is { OpenInApp: true, RunAsAdmin: false })
-        {
-            Controls.NativeMethods.AllowSetForegroundWindow(Controls.NativeMethods.AsfwAny); // 받는 앱이 대화 창을 앞으로 가져올 수 있게
-            if (LaunchRelay.TrySend(id, dir)) { Shutdown(); return true; }
-        }
+        // 트레이에 앱이 떠 있으면 그 앱에 넘긴다(확인·폴더 준비도 거기서 한다). 탭은 그 앱만 품을 수 있고, 새 창으로 열 때도 최근 폴더·"이 선택
+        // 기억하기"를 두 프로세스가 따로 저장하면 서로 덮어쓴다. 떠 있지 않으면 넘기기가 실패하고, 아래에서 스스로 새 창을 연다.
+        Controls.NativeMethods.AllowSetForegroundWindow(Controls.NativeMethods.AsfwAny); // 받는 앱이 창을 앞으로 가져올 수 있게
+        if (LaunchRelay.TrySend(id, dir)) { Shutdown(); return true; }
 
         Theming.ThemeManager.Apply(_store.Data.Theme);
         Theming.ThemeManager.Glass = _store.Data.WindowGlass;

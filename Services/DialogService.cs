@@ -99,20 +99,32 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
             AddExtension = true,
             OverwritePrompt = true,
         };
-        return dlg.ShowDialog() == true ? dlg.FileName : null;
+        return Pick(dlg) ? dlg.FileName : null;
     }
 
     public string? ShowOpenFile(string title, string filter)
     {
         Microsoft.Win32.OpenFileDialog dlg = new() { Title = title, Filter = filter, CheckFileExists = true };
-        return dlg.ShowDialog() == true ? dlg.FileName : null;
+        return Pick(dlg) ? dlg.FileName : null;
     }
 
     public string? PickFolder(string title, string? initialDir)
     {
         Microsoft.Win32.OpenFolderDialog dlg = new() { Title = title };
         if (!string.IsNullOrEmpty(initialDir) && System.IO.Directory.Exists(initialDir)) dlg.InitialDirectory = initialDir;
-        return dlg.ShowDialog() == true ? dlg.FolderName : null;
+        return Pick(dlg) ? dlg.FolderName : null;
+    }
+
+    private static int _picking;
+
+    /// <summary>파일·폴더 고르기 창이 떠 있는지. 이 창들은 WPF 의 창 목록에 없어서, 보지 않으면 고르는 도중에 "아무도 쓰지 않는다"로 보인다.</summary>
+    public static bool IsPicking => _picking > 0;
+
+    private static bool Pick(Microsoft.Win32.CommonDialog dialog)
+    {
+        _picking++;
+        try { return dialog.ShowDialog() == true; }
+        finally { _picking--; }
     }
 
     public Task<bool> RunWithProgress(string title, string status, Func<IProgress<double>, CancellationToken, Task> work) =>

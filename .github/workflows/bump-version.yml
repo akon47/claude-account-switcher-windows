@@ -1,7 +1,7 @@
 name: bump-version
 
 # 수동 실행: 버전을 올려 csproj 에 반영하고 커밋 + vX.Y.Z 태그를 만든다.
-# 태그가 푸시되면 release.yml 이 이어서 빌드·릴리스한다.
+# GITHUB_TOKEN 으로 민 태그는 다른 워크플로를 깨우지 않으므로, 그 태그에서 release.yml 을 직접 실행한다.
 on:
   workflow_dispatch:
     inputs:
@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  actions: write   # release.yml 실행
 
 jobs:
   bump:
@@ -20,14 +21,18 @@ jobs:
 
       - name: Update csproj <Version> and tag
         shell: bash
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          v="${{ github.event.inputs.version }}"
+          v="$VERSION"
           v="${v#v}"
           if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Invalid version: $v (expected X.Y.Z)"; exit 1
           fi
-          if git rev-parse "v$v" >/dev/null 2>&1; then
+          # checkout 은 태그를 받아 오지 않는다 → 원격에 묻는다.
+          if [ -n "$(git ls-remote --tags origin "refs/tags/v$v")" ]; then
             echo "Tag v$v already exists"; exit 1
           fi
           sed -i -E "s|<Version>[^<]*</Version>|<Version>${v}</Version>|" Claude-Account-Switcher.csproj
@@ -36,4 +41,6 @@ jobs:
           git add Claude-Account-Switcher.csproj
           git commit -m "chore: release v${v}"
           git tag "v${v}"
-          git push origin HEAD --tags
+          # 둘 다 되거나 둘 다 안 되게(태그가 거절됐는데 버전 커밋만 main 에 남지 않게).
+          git push --atomic origin HEAD "refs/tags/v${v}"
+          gh workflow run release.yml --ref "v${v}"

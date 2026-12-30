@@ -44,6 +44,9 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
     private readonly SynchronizationContext? _ui = SynchronizationContext.Current;
     private CancellationTokenSource? _cancellation;
     private UpdateInfo? _release;
+
+    // "그만 받을까요?"를 묻는 동안 — 답을 듣기 전에는 다 받아도 설치로 넘어가지 않는다.
+    private TaskCompletionSource? _cancelQuestion;
     private bool _isDownloadFailed;
     private readonly DownloadRateEstimator _rate = new();
     private long _reportedAt;
@@ -222,6 +225,7 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
         _received = 0;
         _rate.Reset();
         _cancellation = new CancellationTokenSource();
+        VerifiedInstaller? installer = null;
         try
         {
             // 찾아 둔 뒤에 더 새 버전이 나왔으면 그것을 받는다 — 안 그러면 한 단계 낮은 버전이 깔려 업데이트를 또 해야 한다.
@@ -232,7 +236,9 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
             }
 
             if (latest.Tag != info.Tag) SetRelease(info = latest);
-            var installer = await updates.DownloadAsync(info, this, _cancellation.Token);
+            installer = await updates.DownloadAsync(info, this, _cancellation.Token);
+            if (_cancelQuestion is { } question) await question.Task;
+            _cancellation.Token.ThrowIfCancellationRequested();
 
             ProgressDetail = "";
             Show(UpdateStage.Applying, L["UpdApplying"], L["UpdApplyingBody"]);
@@ -240,6 +246,7 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
             TaskbarState = TaskbarItemProgressState.Indeterminate;
             await Task.Delay(900, _cancellation.Token); // 창이 왜 꺼지는지 읽을 시간
             updates.Install(installer);
+            installer = null; // 설치 프로그램이 돌고 있다 — 앱이 끝날 때까지 쥐고 있는다
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested) { CloseRequested?.Invoke(); }
         catch (UpdateVerificationException ex)
@@ -253,6 +260,7 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
             _isDownloadFailed = true;
             ShowError(L["UpdDownloadFailed"], ex);
         }
+        finally { installer?.Dispose(); } // 창을 닫았거나 실행이 막혔다 — 쥐고 있으면 다시 받을 때 그 파일을 바꾸지 못한다
     }
 
     [RelayCommand(CanExecute = nameof(HasSecondary))]
@@ -261,11 +269,30 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
         if (Stage is UpdateStage.Checking or UpdateStage.Downloading)
         {
             // 아직 받은 것이 없으면 잃을 것도 없으니 묻지 않는다.
-            if (Stage == UpdateStage.Downloading && _received > 0 && !dialogs.Confirm(L["UpdTitle"], L["UpdCancelAsk"])) return;
+            if (Stage == UpdateStage.Downloading && _received > 0 && !ConfirmCancel()) return;
             _cancellation?.Cancel();
+            _cancelQuestion?.SetResult();
+            _cancelQuestion = null;
             return;
         }
         CloseRequested?.Invoke();
+    }
+
+    // 그만두겠다고 하면 true — 기다리던 쪽은 부른 쪽이 취소를 걸고 나서 깨운다(먼저 깨우면 설치로 넘어간다).
+    private bool ConfirmCancel()
+    {
+        TaskCompletionSource question = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _cancelQuestion = question;
+        bool stop = false;
+        try { return stop = dialogs.Confirm(L["UpdTitle"], L["UpdCancelAsk"]); }
+        finally
+        {
+            if (!stop)
+            {
+                _cancelQuestion = null;
+                question.SetResult();
+            }
+        }
     }
 
     /// <summary>이 버전 건너뛰기</summary>
