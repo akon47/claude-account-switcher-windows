@@ -57,6 +57,9 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     /// <summary>일하다 멈춘 뒤 이만큼 기다렸다 알린다(훅의 "기다린다" 소식이 올 틈).</summary>
     private static readonly TimeSpan IdleNotifyDelay = TimeSpan.FromSeconds(1.5);
 
+    /// <summary>claude 가 무엇을 묻고 있다는데 훅의 소식이 아직이면 이만큼 더 기다린다(바쁜 PC 에서는 훅을 돌릴 PowerShell 이 켜지는 데만 몇 초가 걸린다).</summary>
+    private static readonly TimeSpan HookPatience = TimeSpan.FromSeconds(15);
+
     private DateTime? _idleNotifyAt;
     private ProgramStatus? _reported;
     private bool _waiting;
@@ -562,17 +565,28 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         return _pty is not null;
     }
 
+    // claude 가 스스로 적어 두는 상태(sessions\<pid>.json)로 본다. 읽지 못하면 묻고 있지 않은 것으로 친다.
+    private bool AsksUser()
+    {
+        try { return ClaudeSessions.Find(ClaudeSessions.LiveSessions(Profile.ConfigDir), Status?.SessionId, WorkingDirectory) is { AsksUser: true }; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     /// <summary>한 번씩 불러 "일하는 중"·"끝났어요" 표시를 맞춘다(탭 서비스의 타이머).</summary>
     public void Tick(DateTime now)
     {
         if (_idleNotifyAt is { } due && now >= due)
         {
+            bool stopped = Program is null && !IsBusy && !IsExited;
+            // 물으며 멈춘 것을 "끝났어요"라고 하지 않는다 — 훅이 늦으면 그 알림에 이어 권한 확인 창이 또 떴다.
+            bool asks = stopped && HasAttentionHooks && AsksUser();
+            if (asks && now - due < HookPatience) return;
             _idleNotifyAt = null;
-            if (Program is null && !IsBusy && !IsExited)
+            if (stopped)
             {
                 if (!IsWatched) HasUnread = true;
                 // 훅이 걸려 있는데 "기다린다"는 소식이 없었다 = 일을 마쳤다. 훅이 없으면 끝났는지 확인이 필요한지 모른다.
-                AttentionRequested?.Invoke(this, HasAttentionHooks ? new ProgramStatus(ProgramState.Done, null, null) : null);
+                AttentionRequested?.Invoke(this, HasAttentionHooks ? new ProgramStatus(asks ? ProgramState.Blocked : ProgramState.Done, null, null) : null);
             }
         }
         if (Program is not null || _titleDriven || _idleNotifyAt is not null) return; // 프로그램이 상태를 알려 준다(직접 또는 창 제목으로) — 어림할 필요가 없다

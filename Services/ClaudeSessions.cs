@@ -7,7 +7,8 @@ namespace ClaudeAccountSwitcher.Services;
 /// <summary>돌고 있는 대화 하나.</summary>
 /// <param name="Version">돌고 있는 claude 의 버전 — 설치된 것은 그 사이 더 새것으로 바뀌었을 수 있다.</param>
 /// <param name="RunsShell">대화는 쉬고 있지만 뒤에서 명령(개발 서버 등)이 돌고 있다. claude 를 끄면 함께 꺼진다.</param>
-public sealed record LiveSession(string SessionId, string Folder, string? Version, bool RunsShell);
+/// <param name="AsksUser">사용자에게 무엇을 물으며(권한 확인 등) 멈춰 있다. 훅보다 먼저 적힌다.</param>
+public sealed record LiveSession(string SessionId, string Folder, string? Version, bool RunsShell, bool AsksUser = false);
 
 /// <summary>
 /// 설정 폴더에서 지금 돌고 있는 claude 를 센다. claude 는 실행 중인 프로세스마다 <c>&lt;configdir&gt;\sessions\&lt;pid&gt;.json</c>
@@ -47,7 +48,8 @@ public static class ClaudeSessions
                 using var doc = Read(file);
                 if (doc is null) continue;
                 if (doc.RootElement.TryGetProperty("sessionId", out var id) && id.GetString() is { Length: > 0 } session)
-                    found.Add(new(session, Text(doc.RootElement, "cwd") ?? "", Text(doc.RootElement, "version"), Text(doc.RootElement, "status") == "shell"));
+                    found.Add(new(session, Text(doc.RootElement, "cwd") ?? "", Text(doc.RootElement, "version"), Text(doc.RootElement, "status") == "shell",
+                        Text(doc.RootElement, "status") == "waiting"));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { /* 방금 끝났거나 쓰는 중 */ }
         }

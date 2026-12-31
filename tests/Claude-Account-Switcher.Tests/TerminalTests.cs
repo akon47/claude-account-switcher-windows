@@ -454,6 +454,48 @@ public class TerminalTests
         session.Dispose();
     }
 
+    // 권한을 물으며 멈췄는데 훅이 늦으면 "작업이 끝났어요"가 먼저 뜨고 권한 확인 창이 이어 떴다. claude 가 적어 둔 상태가 "묻는 중"이면 기다린다.
+    [Fact]
+    public void A_question_whose_hook_is_late_is_not_reported_as_finished()
+    {
+        using var home = new FakeHome();
+        Profile p = new() { Id = "p1", Name = "A" };
+        string folder = Path.Combine(home.Root, "work"), sessions = Path.Combine(p.ConfigDir, "sessions");
+        Directory.CreateDirectory(sessions);
+        using var me = Process.GetCurrentProcess();
+        void Status(string status) => File.WriteAllText(Path.Combine(sessions, me.Id + ".json"), new System.Text.Json.Nodes.JsonObject
+        {
+            ["pid"] = me.Id, ["procStart"] = me.StartTime.ToFileTimeUtc().ToString(), ["sessionId"] = "s", ["cwd"] = folder, ["status"] = status,
+        }.ToJsonString());
+        TerminalSession session = new(p, new ShellCommand("cmd.exe", "", folder, null), TerminalKind.Chat) { HasAttentionHooks = true };
+        List<ProgramStatus?> notified = [];
+        session.AttentionRequested += (_, status) => notified.Add(status);
+        var due = DateTime.Now;
+        void Stop() => typeof(TerminalSession).GetField("_idleNotifyAt", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(session, due);
+
+        Status("waiting");
+        Stop();
+        session.Tick(due.AddSeconds(5));
+        Assert.Empty(notified);
+        Assert.False(session.HasUnread);
+        session.ReportWaiting(new ProgramStatus(ProgramState.Blocked, ProgramStatus.Permission, null)); // 늦게 온 훅
+        session.Tick(due.AddSeconds(6));
+        Assert.Equal(ProgramStatus.Permission, Assert.Single(notified)!.Kind);
+        session.NoteUserAction();
+
+        notified.Clear();
+        Stop();
+        session.Tick(due.AddSeconds(16)); // 훅이 끝내 오지 않았다 — 끝났다고 하지 않고 확인이 필요하다고 한다
+        Assert.Equal(ProgramState.Blocked, Assert.Single(notified)!.State);
+
+        notified.Clear();
+        Status("idle");
+        Stop();
+        session.Tick(due.AddSeconds(1));
+        Assert.Equal(ProgramState.Done, Assert.Single(notified)!.State);
+        session.Dispose();
+    }
+
     private static string RunHook(string script, string? statusFile, string stdin)
     {
         ProcessStartInfo info = new("powershell.exe")
