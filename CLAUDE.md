@@ -122,7 +122,7 @@
   (확인 단계가 사전 릴리스를 건너뛴다). 시험: `StagedUpdateTests` 5개(정상 · 받아 둔 뒤 바뀐 파일 · 다른 키 · 이미 그 버전 · 버전 불일치) +
   `StartupUpdateTests`. **끝까지는 안 해 봤다**: 진짜 릴리스 피드로 받아 두고 다음 시작에 적용되는 것(서명된 두 버전이 있어야 한다 — 위 "끝까지
   가는 시험"의 Sandbox 방식에 `--apply-update` 대신 평소 시작을 쓰면 된다. 지금은 `--sandbox` 에서 자동 확인이 돌지 않는다).
-- **버전**: csproj `<Version>`(현재 0.28.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.28.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -791,6 +791,10 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
     **부른 순간에** 정한다(시험의 가짜 폴더가 풀린 뒤 진짜 폴더를 만지지 않게 — 실제로 `%TEMP%\ClaudeAccountSwitcher\import` 를 비운 것 같다).
   - **확인하지 못한 것**: 진짜 서버 · 브라우저 로그인 · 진짜 한도, 진짜 마우스 · 입력기 · 트레이 알림, PC 끄기 · 절전 · UAC, 여러 모니터, Windows 10. 의심으로 남긴 것: 작업 관리자에서 끈 자동 실행이
     켜짐으로 보일 수 있음 · 앞 알림을 눌러도 마지막 알림의 동작이 될 수 있음 · 권한을 여럿 물을 때의 창 제목 · 설치 폴더를 바꿔 다시 설치하면 옛 폴더가 남을 수 있음.
+- **0.28.1**(2026-12-31): ① **같은 권한 확인 카드가 둘 뜨던 것**(사용자가 겪음): claude(2.1.358)가 하위 작업의 물음 하나에 `PermissionRequest` 훅을 두 번 부를 때가 있다(언제인지는 재현하지 못했다).
+  하위 작업 · 도구 · 내용이 같은 물음이 떠 있으면 카드를 더하지 않고 답을 두 훅에 함께 준다(`ApprovalRequest.Ids`). ② **권한을 묻는데 "작업이 끝났어요"가 먼저 뜨던 것**: 멈추고 1.5초 안에 훅이
+  안 오면 끝난 것으로 봤는데, 훅(PowerShell)은 바쁜 PC 에서 몇 초 걸린다. claude 가 `sessions\<pid>.json` 에 곧바로 적는 `"status":"waiting"` 을 보고 기다린다(`TerminalSession.AsksUser`).
+  **시험할 때**: 권한을 건너뛰는 방식에서도 `cd $변수` 뒤의 `rm -rf 폴더/*` 는 묻는다. 시험용 claude 창은 한꺼번에 여러 개 띄우지 않는다(돌리던 중 PC 가 블루스크린으로 꺼졌다 — 까닭은 모른다).
 
 ## 남은 일 / 다음 후보
 
