@@ -122,7 +122,7 @@
   (확인 단계가 사전 릴리스를 건너뛴다). 시험: `StagedUpdateTests` 5개(정상 · 받아 둔 뒤 바뀐 파일 · 다른 키 · 이미 그 버전 · 버전 불일치) +
   `StartupUpdateTests`. **끝까지는 안 해 봤다**: 진짜 릴리스 피드로 받아 두고 다음 시작에 적용되는 것(서명된 두 버전이 있어야 한다 — 위 "끝까지
   가는 시험"의 Sandbox 방식에 `--apply-update` 대신 평소 시작을 쓰면 된다. 지금은 `--sandbox` 에서 자동 확인이 돌지 않는다).
-- **버전**: csproj `<Version>`(현재 0.27.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.28.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -774,6 +774,23 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
 - **0.27.1**(2026-12-28): **펼침 목록의 값이 마우스 휠에 바뀌던 것** — WPF 는 닫혀 있어도 포커스가 남은 ComboBox 의 값을 휠로 바꾼다. 설정에서 값을 고른 뒤
   화면을 굴리면 다른 값이 골라져 저장됐다. `Behaviors/Control/ComboBoxWheelBehavior`(ComboBox 스타일이 켠다)가 휠을 부모에게 넘긴다. 값은 ComboBox 의 클래스 처리기가
   바꾸므로 `OnMouseWheel` 재정의로는 막지 못하고 Preview 단계에서 막아야 한다. 시험: `ComboBoxWheelTests`.
+- **0.28.0**(2026-12-31): **전체 버그 점검**(사용자 요청 — 새 기능 없음). 영역마다 동시성 · 깨지거나 잠긴 파일 · 중간에 꺼짐 · 보안 · 누수 · 화면 어긋남을 따로 보고, 찾은 것은
+  다른 에이전트가 반박해 재현된 것만 확정했다(높음 14 · 보통 60 · 낮음 111). 고친 내용은 0.27.1 뒤의 `fix:` 커밋 제목과 시험에 있다. 시험 536개. **다시 깨기 쉬운 것**:
+  - **claude 와 같이 쓰는 파일**: 설정 JSON 은 `JsonNode.Parse` 가 아니라 `JsonTree.ParseObject` 로 읽는다(같은 키가 둘인 파일에서 나중에 예외). 대화 파일은 `SharedFile` 로 연다
+    (평소 방식은 claude 가 쓰는 동안 못 열거나 claude 의 쓰기를 막는다). 대화의 글은 `JsonText.Of`(반쪽 이모지).
+  - **설정 나누기**(`SharedConfig`): 바꾸기 **전에** 기록에 `Working` 을 적는다. 기록이 깨졌거나 도중에 꺼졌으면 `Adopt` 가 원본과 똑같은 것을 우리 것으로 되찾는다. 지우기 전에
+    `InOwnFolder` · `SafeFile.IsSame` 으로 원본이 아닌지 본다. 끄고도 남은 것은 `McpWatchService` 가 다시 걷는다.
+  - **네트워크 폴더**: 끊긴 NAS 는 `Directory.Exists` 하나에 20초 넘게 걸린다 — 화면 스레드에서는 `FolderProbe` 로 묻는다. 남이 적었을 수 있는 경로(번들 · 백업)는
+    `SessionFolders.MayAsk` 를 먼저 거친다(묻는 것만으로 로그인 정보를 내민다). **남은 곳**: 켜질 때 탭을 다시 여는 `PrepareReopen` 은 아직 그 자리에서 묻는다(끊겨 있으면 켜지는 것이 늦고 그 탭은 돌아오지 않는다).
+  - **탐색기 메뉴의 실행**(`--launch`)은 탭을 쓰지 않아도 트레이 앱이 떠 있으면 늘 넘긴다 — 두 프로세스가 profiles.json 을 서로 덮지 않게.
+  - **명령 탭이 쉬는지**는 프롬프트마다 바뀌는 번호 제목(`Launcher.PromptTitle`)으로 안다(`TerminalSession.IsAtPrompt`). 명령 번호는 글자로 시작해야 한다 — `12e34567` 은 PowerShell 이 수로 읽는다.
+  - **탭이 열린 채 "앱 안의 탭"이나 상태줄을 꺼도** 그 계정의 훅 · 상태줄은 남긴다(`LaunchService.FeedsTabs`). 도는 claude 가 설정을 다시 읽기 때문이다.
+  - **번들**: 작업 폴더를 담거나 풀 때 로그인 · 열쇠 · `.git` · `.vscode` 등은 빼고(`Walk` · `MayExtract`) 연결은 따라가지 않는다. 받은 번들의 메모리 · 되감기 기록은 옮기지 않는다.
+  - **업데이트**: 받다가 45초 동안 아무것도 안 오면 그만둔다(`StallTimeout`). `new-update-key.ps1` 은 공개키가 이미 있으면 멈춘다(예비 키는 `-SecretName` 을 다르게).
+  - **시험**: 창을 띄우는 시험은 `UiThread`(보이지 않는 데스크톱의 UI 스레드 하나)를 함께 쓴다 — `Application` 을 또 만들지 말 것. 백그라운드 일을 띄우는 코드는 폴더 자리를
+    **부른 순간에** 정한다(시험의 가짜 폴더가 풀린 뒤 진짜 폴더를 만지지 않게 — 실제로 `%TEMP%\ClaudeAccountSwitcher\import` 를 비운 것 같다).
+  - **확인하지 못한 것**: 진짜 서버 · 브라우저 로그인 · 진짜 한도, 진짜 마우스 · 입력기 · 트레이 알림, PC 끄기 · 절전 · UAC, 여러 모니터, Windows 10. 의심으로 남긴 것: 작업 관리자에서 끈 자동 실행이
+    켜짐으로 보일 수 있음 · 앞 알림을 눌러도 마지막 알림의 동작이 될 수 있음 · 권한을 여럿 물을 때의 창 제목 · 설치 폴더를 바꿔 다시 설치하면 옛 폴더가 남을 수 있음.
 
 ## 남은 일 / 다음 후보
 
