@@ -79,6 +79,34 @@ function Run-Setup([string]$exe, [string[]]$extra = @()) {
   Stop-App  # 설치가 끝나면 앱을 띄울 수 있다 — 다음 단계와 겹치지 않게 끈다
 }
 
+# 명령 하나를 로그인해 있는 화면에서 보통 권한으로 돌리고(예약 작업) 그 종료 코드를 돌려준다.
+function Invoke-OnDesktop([string]$command, [int]$minutes = 20) {
+  for ($i = 0; $i -lt 30 -and -not (Get-Process explorer -ErrorAction SilentlyContinue); $i++) { Start-Sleep 5 }
+  if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { throw 'nobody is logged on to the desktop' }
+  $script = "$Out\on-desktop.ps1"; $exit = "$Out\on-desktop.exit"
+  Remove-Item $exit -ErrorAction SilentlyContinue
+  # 예약 작업은 이 창의 환경 변수를 물려받지 않는다
+  $vars = 'Path', 'CAS_CLAUDE_EXE', 'DOTNET_CLI_UI_LANGUAGE', 'DOTNET_NOLOGO', 'DOTNET_CLI_TELEMETRY_OPTOUT' | ForEach-Object {
+    "`$env:$_ = '$([Environment]::GetEnvironmentVariable($_).Replace("'", "''"))'" }
+  ($vars + "Set-Location '$root'" + $command + "Set-Content '$exit' `$LASTEXITCODE") | Set-Content -Encoding UTF8 $script
+  $name = 'cas-vm-test'
+  $action = New-ScheduledTaskAction -Execute powershell.exe -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script`""
+  $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+  Register-ScheduledTask $name -Action $action -Principal $principal -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries) -Force -ErrorAction Stop | Out-Null
+  try {
+    Start-ScheduledTask $name -ErrorAction Stop
+    for ($i = 0; $i -lt $minutes * 30 -and -not (Test-Path $exit); $i++) { Start-Sleep 2 }
+    if (-not (Test-Path $exit)) { throw "the desktop run did not finish in $minutes minutes" }
+    Start-Sleep 1
+    [int](Get-Content $exit)
+  }
+  finally {
+    Stop-ScheduledTask $name -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask $name -Confirm:$false
+    Remove-Item $script, $exit -ErrorAction SilentlyContinue
+  }
+}
+
 $setup = $null
 if (-not $Installer) {
 Step 'claude' {
@@ -92,9 +120,16 @@ Step 'claude' {
 }
 
 Step 'unit' {
-  dotnet test "$root\tests\Claude-Account-Switcher.Tests" --nologo --logger 'console;verbosity=normal' *> "$Out\unit.log"
+  $test = "dotnet test '$root\tests\Claude-Account-Switcher.Tests' --nologo --logger 'console;verbosity=normal' *> '$Out\unit.log'"
+  if ((Get-Process -Id $PID).SessionId -ne 0) {
+    Invoke-Expression $test
+    $code = $LASTEXITCODE
+  }
+  # ssh 로 들어온 세션(0)에는 화면이 없고 관리자의 백업 권한이 켜져 있다: 다이얼로그가 떠도 그 아래 창이 꺼지지 않고, 읽지 못하게 막은
+  # 폴더도 읽힌다. 앱은 그런 곳에서 돌지 않으므로 로그인해 있는 화면에서 보통 권한으로 돌린다.
+  else { $code = Invoke-OnDesktop $test }
   $summary = Select-String -Path "$Out\unit.log" -Pattern '^\s*(Total tests|Passed|Failed|Skipped):' | ForEach-Object { $_.Line.Trim() }
-  if ($LASTEXITCODE -ne 0) { throw "dotnet test failed`n$($summary -join "`n")`n$((Select-String -Path "$Out\unit.log" -Pattern '^\s*Failed ' | Select-Object -First 10 | ForEach-Object Line) -join "`n")" }
+  if ($code -ne 0) { throw "dotnet test failed`n$($summary -join "`n")`n$((Select-String -Path "$Out\unit.log" -Pattern '^\s*Failed ' | Select-Object -First 10 | ForEach-Object Line) -join "`n")" }
   $summary -join "`n"
 }
 
