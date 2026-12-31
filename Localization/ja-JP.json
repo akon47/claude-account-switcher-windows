@@ -562,6 +562,7 @@
   "TermRunLines": "{0} 行",
   "TermRunTitle": "このコマンドを実行しますか？",
   "TermRunAsk": "{1} で実行します。\n\n{0}",
+  "TermRunAskReuse": "開いている「{1}」タブで続けて実行します。フォルダーと変数は、そのタブの今の状態のままです。\n\n{0}",
   "TermRunOk": "実行",
   "TermShellTab": "コマンド",
   "PillPermission": "許可を待っています",

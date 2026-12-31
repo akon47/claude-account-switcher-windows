@@ -562,6 +562,7 @@
   "TermRunLines": "{0} baris",
   "TermRunTitle": "Jalankan perintah ini?",
   "TermRunAsk": "Dijalankan di {1}.\n\n{0}",
+  "TermRunAskReuse": "Dijalankan di tab “{1}” yang terbuka, dengan folder dan variabel yang sedang berlaku di sana.\n\n{0}",
   "TermRunOk": "Jalankan",
   "TermShellTab": "Perintah",
   "PillPermission": "Menunggu izin",

@@ -9,6 +9,8 @@
         ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False" Topmost="True"
         FontFamily="Segoe UI" FontSize="13"
         b:CornerPopupBehavior.IsEnabled="True">
+    <!-- 여러 개가 쌓여 화면보다 길어지면 굴린다(창의 최대 높이는 CornerPopupBehavior 가 정한다) -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
     <ItemsControl ItemsSource="{Binding Requests}" Focusable="False">
         <ItemsControl.ItemTemplate>
             <DataTemplate>
@@ -90,4 +92,5 @@
             </DataTemplate>
         </ItemsControl.ItemTemplate>
     </ItemsControl>
+    </ScrollViewer>
 </Window>

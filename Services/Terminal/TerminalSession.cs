@@ -60,6 +60,7 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     private DateTime? _idleNotifyAt;
     private ProgramStatus? _reported;
     private bool _waiting;
+    private DateTime _lastUserAction;
     private bool _flushQueued;
     private ITerminalProcess? _pty;
     private bool _repaintAfterAttach;
@@ -88,6 +89,19 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     public bool SurvivesApp => _pty is { SurvivesApp: true } && !IsExited;
 
     public Profile Profile { get; }
+
+    /// <summary>탭에 보이는 계정 이름. 계정 이름을 바꾸면 <see cref="NotifyAccountChanged"/> 로 다시 그린다.</summary>
+    public string AccountName => Profile.Name;
+
+    /// <summary>계정의 이름이나 이메일이 바뀌었을 수 있다.</summary>
+    public void NotifyAccountChanged()
+    {
+        OnPropertyChanged(nameof(AccountName));
+        OnPropertyChanged(nameof(TabTip));
+    }
+
+    /// <summary>다시 시작해서 이 탭의 자리를 이어받은 탭.</summary>
+    public TerminalSession? Successor { get; set; }
 
     public TerminalKind Kind { get; }
 
@@ -194,9 +208,10 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     /// 훅이 알려 왔다: claude 가 권한 확인이나 질문의 답을 기다린다. 사용자가 이 탭에서 무엇이든 하면(키·클릭·붙여넣기 —
     /// <see cref="NoteUserAction"/>) 답한 것으로 보고 푼다. 그 뒤는 다시 창 제목으로 읽는다.
     /// </summary>
-    public void ReportWaiting(ProgramStatus status)
+    /// <param name="at">기다리기 시작한 때(UTC). 그 뒤에 사용자가 이 탭에서 무엇을 했으면 이미 답한 물음이다.</param>
+    public void ReportWaiting(ProgramStatus status, DateTime? at = null)
     {
-        if (IsExited || _disposed) return;
+        if (IsExited || _disposed || at < _lastUserAction) return;
         _idleNotifyAt = null; // "멈췄어요"보다 이쪽이 정확하다
         _waiting = true;
         Program = status;
@@ -204,6 +219,13 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
 
     /// <summary>사용자가 이 탭에 무엇을 했다(키를 눌렀다 · 눌렀다 · 붙여넣었다).</summary>
     public void NoteUserAction()
+    {
+        _lastUserAction = DateTime.UtcNow;
+        ClearWaiting();
+    }
+
+    /// <summary>이 탭의 키·클릭이 아닌 길로 물음에 답했다(구석의 확인 창 · 다시 일하기 시작했다).</summary>
+    public void ClearWaiting()
     {
         if (!_waiting) return;
         _waiting = false;
@@ -217,7 +239,7 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         if (working is not { } busy) return;
         // 물음이 떠 있는 동안 claude 의 제목은 "쉬는 중"이다(2.1.355 에서 확인) — 다시 일하기 시작했으면 답한 것이다
         // (이 탭의 키·클릭이 아닌 길로 답했을 때를 위한 것).
-        if (_waiting && busy) NoteUserAction();
+        if (_waiting && busy) ClearWaiting();
         if (Program is not null) return;
         _titleDriven = true;
         if (busy)
@@ -492,9 +514,10 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     }
 
     // 창에서 쓰는 탭이 되면 "안 보는 사이 끝남" 표시를 지운다(다른 칸에 보이기만 하는 탭은 아직 본 것이 아니다).
+    // 닫혀 있거나 뒤에 있는 창에서 쓰는 탭이 된 것(옆 탭이 저절로 닫혔다)은 본 것이 아니다 — 그 창이 앞으로 올 때 지운다.
     partial void OnIsActiveChanged(bool value)
     {
-        if (value) MarkSeen();
+        if (value && IsWatched) MarkSeen();
     }
 
     // 읽기 스레드: 바이트를 글자로 바꿔(조각 경계에 걸린 글자는 디코더가 이어 준다) 모아 두고, UI 스레드에 한 번만 예약한다.

@@ -562,6 +562,7 @@
   "TermRunLines": "{0} líneas",
   "TermRunTitle": "¿Ejecutar este comando?",
   "TermRunAsk": "Se ejecuta en {1}.\n\n{0}",
+  "TermRunAskReuse": "Se ejecuta en la pestaña abierta «{1}», con la carpeta y las variables que tiene ahora.\n\n{0}",
   "TermRunOk": "Ejecutar",
   "TermShellTab": "Comando",
   "PillPermission": "Esperando permiso",

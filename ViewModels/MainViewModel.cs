@@ -819,7 +819,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (!_store.HasCredentials(p)) { _dialogs.ShowInfo(L["MsgLaunchTitle"], L[p.IsApiKey ? "MsgNeedKey" : "MsgLaunchNeedLogin"]); return; }
         try
         {
-            if (await _launch.LaunchNewWindowAsync(p, folder) && !_launch.OpensTabs) ShowToast(L.Tr("ToastLaunched", p.Name, Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder));
+            p = _launch.ConfirmFolderAccount(p, folder); // 폴더에 정한 계정으로 바꿔 열 수 있다 — 알림도 그 계정으로 말한다
+            if (await _launch.LaunchNewWindowAsync(p, folder, askFolderAccount: false) && !_launch.OpensTabs) ShowToast(L.Tr("ToastLaunched", p.Name, Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder));
         }
         catch (Exception ex) { _dialogs.ShowError(ex.Message); }
     }

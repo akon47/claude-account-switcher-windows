@@ -92,7 +92,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     }
 
     /// <summary>이 폴더에 다른 계정을 정해 뒀으면 어느 계정으로 열지 묻는다.</summary>
-    private Profile ConfirmFolderAccount(Profile chosen, string folder)
+    public Profile ConfirmFolderAccount(Profile chosen, string folder)
     {
         if (FolderAccounts.Find(store.Data, folder) is not { } bound || bound.Id == chosen.Id || !store.HasCredentials(bound)) return chosen;
         return dialogs.Confirm(L["FolderAccountTitle"], L.Tr("FolderAccountAsk", bound.Name, folder), L.Tr("FolderAccountUse", bound.Name), L.Tr("FolderAccountKeep", chosen.Name))
@@ -114,6 +114,10 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         terminals.Open(source.Profile, Launcher.PrepareShell(source.Profile, source.WorkingDirectory, shell, line), TerminalKind.Shell);
         return null;
     }
+
+    /// <summary>이 명령을 돌리면 이어 쓸 명령 탭. 새로 열 것이면 null.</summary>
+    public TerminalSession? FindReusableShell(TerminalSession source, CommandBlock block) =>
+        block.Shell == CommandShell.Cmd ? null : FindIdleShell(source);
 
     private TerminalSession? FindIdleShell(TerminalSession source) => terminals.Sessions.FirstOrDefault(s =>
         s is { Kind: TerminalKind.Shell, IsExited: false } && s.Profile.Id == source.Profile.Id && s.WorkingDirectory == source.WorkingDirectory

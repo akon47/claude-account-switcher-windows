@@ -562,6 +562,7 @@
   "TermRunLines": "{0} 行",
   "TermRunTitle": "要运行此命令吗？",
   "TermRunAsk": "在 {1} 中运行。\n\n{0}",
+  "TermRunAskReuse": "将在已打开的“{1}”标签页中继续运行，文件夹和变量沿用该标签页当前的状态。\n\n{0}",
   "TermRunOk": "运行",
   "TermShellTab": "命令",
   "PillPermission": "正在等待许可",

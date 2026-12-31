@@ -562,6 +562,7 @@
   "TermRunLines": "{0} lignes",
   "TermRunTitle": "Exécuter cette commande ?",
   "TermRunAsk": "S'exécute dans {1}.\n\n{0}",
+  "TermRunAskReuse": "S'exécute dans l'onglet ouvert « {1} », avec le dossier et les variables qui y sont actuellement définis.\n\n{0}",
   "TermRunOk": "Exécuter",
   "TermShellTab": "Commande",
   "PillPermission": "En attente d'autorisation",

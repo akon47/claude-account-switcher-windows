@@ -184,6 +184,7 @@ public static class TabDrag
         {
             int button = SystemParameters.SwapButtons ? NativeMethods.VkRButton : NativeMethods.VkLButton;
             if (!_dragging) _watch!.Stop();
+            else if ((NativeMethods.GetAsyncKeyState(NativeMethods.VkEscape) & 0x8000) != 0) Cancel(); // 마우스가 멈춰 있으면 이동 소식이 없다
             else if ((NativeMethods.GetAsyncKeyState(button) & 0x8000) == 0) Finish();
         }, Application.Current.Dispatcher);
         _watch.Start();
@@ -325,6 +326,23 @@ public static class TabDrag
     }
 
     /// <summary>
+    /// 끌기를 시작할 때 센 자리(끌리는 탭을 뺀 <paramref name="others"/> 가운데 몇째 앞인지)를 지금의 탭 줄에서 찾는다. 끄는 사이에 탭이
+    /// 닫히거나 새로 열렸을 수 있으므로 번호가 아니라 그 자리의 이웃 탭으로 찾는다.
+    /// </summary>
+    public static int InsertAt(IList<TerminalSession> tabs, IReadOnlyList<TerminalSession> others, int slot)
+    {
+        foreach (var after in others.Skip(slot))
+        {
+            if (tabs.IndexOf(after) is var at and >= 0) return at;
+        }
+        foreach (var before in others.Take(slot).Reverse())
+        {
+            if (tabs.IndexOf(before) is var at and >= 0) return at + 1;
+        }
+        return tabs.Count;
+    }
+
+    /// <summary>
     /// 자기 탭 줄 안에서 끄는 동안: 끌리는 탭은 마우스를 따라 좌우로 움직이고(탭 줄 밖으로는 나가지 않는다), 그 탭의 가운데가 옆 탭의
     /// 가운데를 지나면 그 탭이 끌리는 탭의 폭만큼 미끄러져 자리를 내준다. 모델(탭의 순서)은 놓을 때 한 번만 바꾼다 — 끄는 동안에는
     /// 그리는 자리만 옮기므로(RenderTransform) 탭의 화면 요소가 다시 만들어지지 않고, 마우스를 붙잡은 것도 풀리지 않는다.
@@ -342,6 +360,7 @@ public static class TabDrag
         private readonly double[] _left, _width, _shift;
         private readonly TerminalSession _session;
         private readonly PaneGroup _group;
+        private readonly List<TerminalSession> _others;
         private readonly int _at, _pressedX;
         private readonly double _scale;
         private int _slot;
@@ -356,6 +375,7 @@ public static class TabDrag
             _shift = new double[items.Count];
             _scale = VisualTreeHelper.GetDpi(tab).DpiScaleX;
             _slot = at;
+            _others = [.. group.Tabs.Where(tab => !ReferenceEquals(tab, session))];
         }
 
         /// <summary>끌기를 시작한 탭으로 준비한다. 탭이 하나뿐이면(바꿀 순서가 없다) null.</summary>
@@ -432,7 +452,7 @@ public static class TabDrag
 
             if (_slot != _at)
             {
-                _group.Window.Workspace.Move(_session, _group, _slot > _at ? _slot + 1 : _slot);
+                _group.Window.Workspace.Move(_session, _group, InsertAt(_group.Tabs, _others, _slot));
                 _panel.UpdateLayout();
             }
             if (_panel.Children.OfType<FrameworkElement>().FirstOrDefault(item => ReferenceEquals(item.DataContext, _session)) is not { } landed) return;

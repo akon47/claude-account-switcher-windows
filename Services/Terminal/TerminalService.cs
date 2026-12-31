@@ -244,11 +244,16 @@ public sealed class TerminalService : IDisposable
 
     private void CheckLimit(TerminalSession session, TerminalStatus status)
     {
-        // 주간 한도를 다 썼으면 5시간 한도가 풀려도 쓸 수 없다 — 주간이 풀리는 때를 기다린다.
-        UsageWindow? exhausted = status.Weekly is { RemainingPercent: <= 0 } weekly ? weekly
-            : status.Session is { RemainingPercent: <= 0 } window ? window : null;
-        if (exhausted is null) _limitNotified.Remove(session.Id);
-        else if (session.Kind == TerminalKind.Chat && _limitNotified.TryAdd(session.Id, exhausted.ResetsAt)) LimitReached?.Invoke(session);
+        // 초기화 시각이 지난 값은 이미 풀린 한도다(claude 는 답이 오지 않아도 예전 값을 다시 알려 준다).
+        var now = DateTimeOffset.Now;
+        var spent = new[] { status.Session, status.Weekly }.OfType<UsageWindow>().Where(w => w.RemainingPercent <= 0 && !(w.ResetsAt <= now)).ToList();
+        if (spent.Count == 0) { _limitNotified.Remove(session.Id); return; }
+        if (session.Kind != TerminalKind.Chat) return;
+
+        // 둘 다 썼으면 더 늦게 풀리는 쪽까지 쓸 수 없다. 5시간 한도로 알린 뒤 주간까지 다 썼으면 기다릴 때도 늦춘다(다시 알리지는 않는다).
+        DateTimeOffset? until = spent.Any(w => w.ResetsAt is null) ? null : spent.Max(w => w.ResetsAt);
+        if (_limitNotified.TryAdd(session.Id, until)) LimitReached?.Invoke(session);
+        else if (until is not null) _limitNotified[session.Id] = until;
     }
 
     private void CheckLimitReset(TerminalSession session, DateTimeOffset now)
@@ -331,9 +336,9 @@ public sealed class TerminalService : IDisposable
         {
             if (!session.IsExited)
             {
+                CheckLimitReset(session, now); // 새 상태를 읽기 전에: "이제 남아 있다"는 상태가 먼저 오면 풀렸다고 알릴 일이 지워진다
                 ReadStatus(session);
                 ReadEvents(session);
-                CheckLimitReset(session, now);
             }
             session.Tick(now);
         }
@@ -361,7 +366,7 @@ public sealed class TerminalService : IDisposable
             // 가장 최근 것만 뜻이 있다(지나간 물음은 이미 답했다).
             string[] lines = added[..end].Split('\n');
             if (lines.Select(AttentionHooks.Parse).LastOrDefault(status => status is not null) is { } waiting)
-                session.ReportWaiting(waiting);
+                session.ReportWaiting(waiting, file.LastWriteTimeUtc);
             foreach (string id in lines.Select(AttentionHooks.ParseRequestId).OfType<string>()) PermissionRequested?.Invoke(session, id);
         }
         catch (IOException) { /* 적는 중 — 다음 틱에 다시 */ }

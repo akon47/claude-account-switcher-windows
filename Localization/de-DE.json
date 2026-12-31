@@ -562,6 +562,7 @@
   "TermRunLines": "{0} Zeilen",
   "TermRunTitle": "Diesen Befehl ausführen?",
   "TermRunAsk": "Wird in {1} ausgeführt.\n\n{0}",
+  "TermRunAskReuse": "Wird im offenen Tab „{1}“ ausgeführt – mit dem Ordner und den Variablen, die dort gerade gelten.\n\n{0}",
   "TermRunOk": "Ausführen",
   "TermShellTab": "Befehl",
   "PillPermission": "Wartet auf Erlaubnis",

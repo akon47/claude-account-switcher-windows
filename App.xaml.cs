@@ -123,7 +123,7 @@ public partial class App : Application
         };
         // 권한 확인을 화면 구석의 창에서 답하기. 탭에 다시 붙기 전에 켜 둬야 그 탭들도 받는다.
         var approvals = _services.GetRequiredService<ApprovalService>();
-        approvals.ShouldShow = session => _store.Data.TerminalNotifications && !IsWatching(session) && CanShowPopup();
+        approvals.ShouldShow = session => !IsWatching(session) && CanShowPopup(); // 알림을 꺼도 답하는 창은 뜬다 — 따로 켜고 끄는 설정이다
         approvals.Requests.CollectionChanged += (_, _) => ShowApprovals(approvals);
         _services.GetRequiredService<ApprovalViewModel>().OpenTabRequested += OpenTab;
         approvals.Enabled = _store.Data.ApproveFromPopup;
@@ -244,8 +244,25 @@ public partial class App : Application
     {
         _store.Data.ReopenTerminals = _terminalWindows.Values.Any(w => w.IsVisible);
         _store.Save();
+        BeginExit();
         Shutdown();
     }
+
+    private bool _exiting;
+
+    /// <summary>
+    /// 앱이 스스로 끝난다: 지금의 배치를 적고, 이 뒤에 창이 닫히는 것은 사용자가 닫은 것으로 치지 않는다 — 떼어 낸 창의 탭을 대화 창으로 돌려보낸
+    /// 배치가 적히면 다음에 켜질 때 그 창이 사라져 있고, "트레이에 남아 있어요" 같은 안내도 틀린 말이 된다.
+    /// </summary>
+    private void BeginExit()
+    {
+        _layoutSave?.Stop();
+        if (_workspace is not null) SaveTerminalLayout(); // 받아 둔 업데이트를 켜자마자 적용할 때는 아직 없다
+        _exiting = true;
+    }
+
+    /// <summary>앱이나 Windows 가 끝나는 중인지.</summary>
+    private bool IsEnding => _exiting || _sessionEnding;
 
     private static IServiceProvider BuildServiceProvider() => new ServiceCollection()
         .AddSingleton<ProfileStore>()
@@ -626,6 +643,7 @@ public partial class App : Application
             _window = _services.GetRequiredService<MainWindow>();
             _window.Closing += (_, args) =>
             {
+                if (IsEnding) return;
                 args.Cancel = true; // 닫지 말고 트레이로 숨김
                 _window!.Hide();
                 ShowCloseToTrayHintOnce();
@@ -678,6 +696,7 @@ public partial class App : Application
             {
                 window.Closing += (_, args) =>
                 {
+                    if (IsEnding) return;
                     args.Cancel = true;
                     window.Hide();
                     ShowTerminalHideHintOnce();
@@ -769,7 +788,7 @@ public partial class App : Application
 
     private void SaveTerminalLayout()
     {
-        if (_sessionEnding) return; // 끝나는 중에 탭이 사라져 바뀐 배치는 적지 않는다
+        if (IsEnding) return; // 끝나는 중에 탭이 사라져 바뀐 배치는 적지 않는다
         _store.Data.TerminalLayout = _workspace.CaptureLayout();
         _store.Save();
     }
@@ -787,7 +806,11 @@ public partial class App : Application
         {
             _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
             {
-                if (_services.GetRequiredService<ApprovalService>().Requests.Any(r => r.Session == session)) { FlashTaskbar(session); return; }
+                if (_services.GetRequiredService<ApprovalService>().Requests.Any(r => r.Session == session))
+                {
+                    if (_store.Data.TerminalNotifications) FlashTaskbar(session);
+                    return;
+                }
                 _approvalChecked.Add(session.Id);
                 OnTerminalAttention(session, status);
             });
@@ -897,12 +920,12 @@ public partial class App : Application
     /// </summary>
     private void ReturnTabsOnClose(TerminalWindow window, TerminalWindowViewModel vm) => window.Closing += (_, _) =>
     {
-        if (_terminalWindows.Remove(vm)) _workspace.CloseWindow(vm);
+        if (!IsEnding && _terminalWindows.Remove(vm)) _workspace.CloseWindow(vm);
     };
 
     private void CloseTerminalWindow(TerminalWindowViewModel vm)
     {
-        if (_terminalWindows.Remove(vm, out var window)) window.Close();
+        if (_terminalWindows.Remove(vm, out var window)) DialogService.CloseWhenFree(window);
     }
 
     // ---------------------------------------------------------------- 작은 창(대화 창을 닫아 둔 동안)
@@ -940,7 +963,7 @@ public partial class App : Application
     /// <summary>작은 창을 지금 보여야 하는지 따져 띄우거나 내린다.</summary>
     private void UpdateStatusPill()
     {
-        if (_pillTimer is null) return; // 화면 확인(--screenshot)에서는 쓰지 않는다
+        if (_pillTimer is null || IsEnding) return; // 화면 확인(--screenshot)에서는 쓰지 않는다
         bool any = _terminals.Sessions.Count > 0;
         _pillTimer.IsEnabled = any;
         if (!any) _pillDismissed = false;
@@ -1039,6 +1062,7 @@ public partial class App : Application
             _store.Data.TerminalKeepRunningHintShown = true;
             _store.Save();
         }
+        BeginExit();
         Shutdown();
     }
 
@@ -1055,6 +1079,7 @@ public partial class App : Application
     private void OnDataChanged()
     {
         RebuildMenu();
+        _workspace?.RefreshAccounts();
         if (!_sandboxed && ExplorerMenu.IsInstalled()) ExplorerMenu.Sync(_store.Data.Profiles);
     }
 

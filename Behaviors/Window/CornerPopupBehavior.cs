@@ -12,6 +12,12 @@ public static class CornerPopupBehavior
 {
     private const double Gap = 12;
 
+    /// <summary>다른 창과의 사이.</summary>
+    private const double Beside = 8;
+
+    /// <summary>자리가 아무리 좁아도 이만큼은 쓴다(버튼 한 줄은 보이게).</summary>
+    private const double MinRoom = 160;
+
     /// <summary>
     /// 그 구석에 이미 떠 있는 다른 창의 자리(DIP). 있으면 그 창을 가리지 않게 바로 위에 놓는다. 없으면 null 을 돌려준다.
     /// </summary>
@@ -37,12 +43,21 @@ public static class CornerPopupBehavior
         window.Loaded += (_, _) => Place(window);
     }
 
+    // 이 창이 쓸 수 있는 높이. 같은 쪽 구석에 다른 창이 있으면 그 위(위쪽 구석에 있으면 그 아래)만.
+    private static double Room(Window window, Rect area)
+    {
+        double top = area.Top + Gap, bottom = area.Bottom - Gap;
+        if (Occupied?.Invoke() is not { } taken || taken.Right <= window.Left || taken.Left >= window.Left + window.ActualWidth) return bottom - top;
+        return taken.Top + taken.Height / 2 > area.Top + area.Height / 2 ? taken.Top - Beside - top : bottom - taken.Bottom - Beside;
+    }
+
     private static void Place(Window window)
     {
         Rect area = SystemParameters.WorkArea;
         window.Left = area.Right - window.ActualWidth - Gap;
+        window.MaxHeight = Math.Max(MinRoom, Room(window, area)); // 내용이 넘치면 창 안에서 굴린다 — 화면 위로 나간 것은 볼 수도 누를 수도 없다
         window.Top = area.Bottom - window.ActualHeight - Gap;
         if (Occupied?.Invoke() is { } taken && taken.IntersectsWith(new Rect(window.Left, window.Top, window.ActualWidth, window.ActualHeight)))
-            window.Top = taken.Top - window.ActualHeight - 8;
+            window.Top = taken.Top - window.ActualHeight - Beside;
     }
 }

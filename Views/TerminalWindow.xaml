@@ -382,7 +382,7 @@
                             />
                         <TextBlock
                             x:Name="Name"
-                            Text="{Binding Profile.Name}"
+                            Text="{Binding AccountName}"
                             VerticalAlignment="Center"
                             Foreground="{DynamicResource SoftAshBrush}"
                             TextTrimming="CharacterEllipsis"
@@ -710,19 +710,17 @@
             >
             <DockPanel LastChildFill="True">
                 <!-- 오른쪽. 세로로는 막대를 채운다(가운데로 모으면 버튼에 올렸을 때의 네모가 막대보다 낮아진다) -->
-                <StackPanel
-                    DockPanel.Dock="Right"
-                    Orientation="Horizontal"
-                    >
+                <ctrl:FooterPanel DockPanel.Dock="Right">
                     <TextBlock
+                        ctrl:FooterPanel.DropOrder="4"
                         Text="{Binding ModelText}"
                         VerticalAlignment="Center"
                         Foreground="{DynamicResource SoftAshBrush}"
                         ToolTip="{loc:Loc TermModelTip}"
                         />
-                    <ContentControl Content="{Binding Context}" Focusable="False" />
-                    <ContentControl Content="{Binding PrimaryUsage}" Focusable="False" />
-                    <ContentControl Content="{Binding SecondaryUsage}" Focusable="False" />
+                    <ContentControl ctrl:FooterPanel.DropOrder="2" Content="{Binding Context}" Focusable="False" />
+                    <ContentControl ctrl:FooterPanel.DropOrder="1" Content="{Binding PrimaryUsage}" Focusable="False" />
+                    <ContentControl ctrl:FooterPanel.DropOrder="3" Content="{Binding SecondaryUsage}" Focusable="False" />
                     <!-- 탭이 켜진 뒤 MCP 서버가 바뀌었다: 누르면 켜 둔 채 불러온다(서버를 빼거나 고쳤으면 다시 시작) -->
                     <Button
                         Margin="8 0 0 0"
@@ -801,6 +799,8 @@
                         </StackPanel>
                     </Button>
                     <TextBlock
+                        ctrl:FooterPanel.DropOrder="1"
+                        TextTrimming="CharacterEllipsis"
                         Text="{Binding UsageNote}"
                         Margin="16 0 0 0"
                         VerticalAlignment="Center"
@@ -820,7 +820,7 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                </StackPanel>
+                </ctrl:FooterPanel>
 
                 <!-- 왼쪽: 뱃지 · 이름 · 계정은 제 크기대로, 폴더는 남는 자리를 쓰고 모자라면 말줄임(창이 좁아도 오른쪽 한도 표시를 가리지 않는다) -->
                     <!-- 위 2 · 아래 3: 글자 상자는 아래쪽에 내림 글자 자리를 두므로, 같은 여백을 주면 대문자가 위로 치우쳐 보인다(픽셀로 잼) -->

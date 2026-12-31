@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using ClaudeAccountSwitcher.Controls;
 using ClaudeAccountSwitcher.Models;
 
@@ -40,15 +41,20 @@ public static class WindowPlacementBehavior
 
     private static void OnSourceInitialized(object? sender, EventArgs e)
     {
-        if (sender is not Window w || GetPlacement(w) is not { Width: > 0, Height: > 0 } p) return;
+        if (sender is not Window w) return;
+        if (GetPlacement(w) is not { Width: > 0, Height: > 0 } p)
+        {
+            FitToScreen(w);
+            return;
+        }
 
         // 최소 크기보다 작거나 가상 화면(모든 모니터)과 겹치지 않으면 기억값을 버리고 기본 위치로.
-        if (p.Width < w.MinWidth || p.Height < w.MinHeight) return;
+        if (p.Width < w.MinWidth || p.Height < w.MinHeight) { FitToScreen(w); return; }
         Rect saved = new(p.Left, p.Top, p.Width, p.Height);
         Rect screen = new(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
                           SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
         Rect visible = Rect.Intersect(saved, screen);
-        if (visible.IsEmpty || visible.Width < 100 || visible.Height < 60) return; // 타이틀바를 잡을 만큼은 보여야 한다
+        if (visible.IsEmpty || visible.Width < 100 || visible.Height < 60) { FitToScreen(w); return; } // 타이틀바를 잡을 만큼은 보여야 한다
 
         w.WindowStartupLocation = WindowStartupLocation.Manual;
         // 값을 먼저 다 읽어 둔 것(saved)으로 놓는다: 하나를 바꿀 때마다 "자리가 바뀌었다"가 와서 기억값(p)이 그 순간의 자리로 고쳐진다.
@@ -60,6 +66,14 @@ public static class WindowPlacementBehavior
         if (maximized) w.WindowState = WindowState.Maximized;
     }
 
+    // 처음 여는 창: 기본 크기가 화면보다 크면 줄이고 그만큼 안으로 들인다. 안 그러면 가운데에 놓여 제목 표시줄이 화면 위로 나간다.
+    private static void FitToScreen(Window w)
+    {
+        if (FloatingWindow.WorkAreaOf(w) is not { } area) return;
+        if (w.Width > area.Width) (w.Width, w.Left) = (area.Width, area.Left);
+        if (w.Height > area.Height) (w.Height, w.Top) = (area.Height, area.Top);
+    }
+
     private static void OnClosing(object? sender, EventArgs e)
     {
         if (sender is Window w && Remember(w) && GetSaveCommand(w) is { } cmd && cmd.CanExecute(null)) cmd.Execute(null);
@@ -69,7 +83,8 @@ public static class WindowPlacementBehavior
     public static bool Remember(Window w)
     {
         if (GetPlacement(w) is not { } p) return false;
-        if (w.WindowState == WindowState.Minimized) return false; // 최소화 상태는 기억하지 않는다
+        // 최소화 상태는 기억하지 않는다. 최소화되는 순간에는 창이 화면 밖(-32000)으로 옮겨졌다는 소식이 WindowState 보다 먼저 오므로 창에 직접 묻는다.
+        if (w.WindowState == WindowState.Minimized || NativeMethods.IsIconic(new WindowInteropHelper(w).Handle)) return false;
 
         // 전체 화면이면 그 전의 자리를 기억한다(다음에 켰을 때 제목 표시줄 없는 창으로 시작하지 않게).
         var before = (w as ThemedWindow)?.BeforeFullScreen;

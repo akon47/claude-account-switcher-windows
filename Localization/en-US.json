@@ -562,6 +562,7 @@
   "TermRunLines": "{0} lines",
   "TermRunTitle": "Run this command?",
   "TermRunAsk": "Runs in {1}.\n\n{0}",
+  "TermRunAskReuse": "Runs in the open “{1}” tab, with the folder and variables as they are there now.\n\n{0}",
   "TermRunOk": "Run",
   "TermShellTab": "Command",
   "PillPermission": "Waiting for permission",

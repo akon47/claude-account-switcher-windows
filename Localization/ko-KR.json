@@ -562,6 +562,7 @@
   "TermRunLines": "{0}줄",
   "TermRunTitle": "이 명령을 실행할까요?",
   "TermRunAsk": "{1} 폴더에서 실행해요.\n\n{0}",
+  "TermRunAskReuse": "앞서 쓰던 “{1}” 탭에서 이어서 실행해요. 폴더와 변수는 그 탭에 남아 있는 그대로예요.\n\n{0}",
   "TermRunOk": "실행",
   "TermShellTab": "명령",
   "PillPermission": "권한 확인을 기다려요",

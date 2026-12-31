@@ -562,6 +562,7 @@
   "TermRunLines": "{0} dòng",
   "TermRunTitle": "Chạy lệnh này?",
   "TermRunAsk": "Chạy trong {1}.\n\n{0}",
+  "TermRunAskReuse": "Chạy trong thẻ “{1}” đang mở, với thư mục và biến hiện có ở thẻ đó.\n\n{0}",
   "TermRunOk": "Chạy",
   "TermShellTab": "Lệnh",
   "PillPermission": "Đang chờ cho phép",

@@ -260,8 +260,12 @@ public sealed partial class SettingsViewModel : ObservableObject
             _launch.SetOpensTabs(value);
             OnPropertyChanged();
             OnPropertyChanged(nameof(OpensInWindowAnyway));
+            OnPropertyChanged(nameof(CanSetTabs));
         }
     }
+
+    /// <summary>탭에 관한 설정을 바꿀 수 있는지. 탭으로 열기를 껐어도 이미 열린 탭에는 그 설정들이 그대로 듣는다.</summary>
+    public bool CanSetTabs => OpenInApp || _terminals.Sessions.Count > 0;
 
     /// <summary>앱 안 탭에서 Claude 가 일을 마치거나 확인을 기다릴 때 알릴지.</summary>
     /// <summary>터미널 글꼴 선택지(Name 이 null 이면 자동).</summary>

@@ -241,7 +241,6 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     private async Task ReopenClosed()
     {
         if (Workspace.TakeClosed() is not { } closed) return;
-        if (!Workspace.Store.Data.Profiles.Contains(closed.Profile)) return; // 그 사이 계정이 지워졌다
 
         var group = ActiveGroup;
         Workspace.PlaceNextIn(() => group);
@@ -286,6 +285,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         string configDir = s.Profile.ConfigDir;
         string? id = Workspace.Terminals.Describe(s).SessionId;
         string? running = await Task.Run(() => ClaudeSessions.LiveSessions(configDir).FirstOrDefault(live => live.SessionId == id)?.Version);
+        if (!IsOpen(s)) return; // 기다리는 사이에 탭을 닫았다 — 할 말이 없다
         if (ClaudeCli.ParseVersion(running) is not { } version || version < ReloadMinVersion)
         {
             s.McpNeedsRestart = true; // 그 명령으로 되는지 모르는 버전이다 — 버튼도 그렇게 바꾸고 묻는다
@@ -293,8 +293,10 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
             return;
         }
         if (await s.RunClaudeCommandAsync(ReloadCommandText)) s.MarkMcpLoaded();
-        else Workspace.Dialogs.ShowInfo(L["TermMcpTitle"], L["TermMcpDraft"]);
+        else if (IsOpen(s)) Workspace.Dialogs.ShowInfo(L["TermMcpTitle"], L["TermMcpDraft"]);
     }
+
+    private bool IsOpen(TerminalSession s) => Workspace.Terminals.Sessions.Contains(s);
 
     /// <summary>옛 claude 가 대화 기록을 마저 적고 끝나기를 기다리는 시간. 넘으면 그냥 연다.</summary>
     private static readonly TimeSpan ExitWait = TimeSpan.FromSeconds(5);
@@ -307,13 +309,13 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     private async Task Restart(TerminalSession? session)
     {
         if (Target(session) is not { Kind: TerminalKind.Chat } s) return;
-        if (!s.IsExited && (s.IsBusy || s.NeedsAttention || await RunsShellAsync(s))
-            && !Workspace.Dialogs.Confirm(L["TermRestart"], L["TermRestartBusy"], L["TermRestartOk"], L["TermCloseKeep"], danger: true))
-            return;
+        bool stopsWork = await StopsWorkAsync(s);
+        if (!IsOpen(s) || (stopsWork && !ConfirmStop())) return;
         try
         {
             if (await Workspace.Launch.PrepareRestartAsync(s) is not var (command, tab)) return;
-            if (!Workspace.Terminals.Sessions.Contains(s)) return; // 준비하는 사이에 닫혔다
+            // 준비(claude 업데이트 등)하는 사이에 닫혔거나, 쉬고 있던 claude 가 일을 시작했을 수 있다.
+            if (!IsOpen(s) || (!stopsWork && await StopsWorkAsync(s) && !ConfirmStop()) || !IsOpen(s)) return;
             var fresh = Workspace.Replace(s, command, tab);
             string configDir = s.Profile.ConfigDir;
             long deadline = Environment.TickCount64 + (long)ExitWait.TotalMilliseconds;
@@ -323,10 +325,15 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         }
         catch (Exception ex) { Workspace.Dialogs.ShowError(ex.Message); }
         finally { Workspace.ClearNextPlacement(); }
+
+        bool ConfirmStop() => Workspace.Dialogs.Confirm(L["TermRestart"], L["TermRestartBusy"], L["TermRestartOk"], L["TermCloseKeep"], danger: true);
     }
 
-    private async Task<bool> RunsShellAsync(TerminalSession s)
+    // 지금 다시 시작하면 멈추는 일이 있는지.
+    private async Task<bool> StopsWorkAsync(TerminalSession s)
     {
+        if (s.IsExited) return false;
+        if (s.IsBusy || s.NeedsAttention) return true;
         var tab = Workspace.Terminals.Describe(s);
         string configDir = s.Profile.ConfigDir;
         return await Task.Run(() => ClaudeSessions.Find(ClaudeSessions.LiveSessions(configDir), tab.SessionId, tab.WorkingDirectory)) is { RunsShell: true };
@@ -341,6 +348,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     {
         if (Target(session) is not { Kind: TerminalKind.Chat } s) return;
         if (Workspace.Dialogs.ShowInput(L["TermRenameTitle"], L.Tr("TermRenameMessage", s.Profile.Name), s.TabDetail, L.Tr("TermRenameHint", s.AutoDetail)) is not { } name) return;
+        while (s.Successor is { } next) s = next; // 이름을 적는 사이에 다시 시작됐다 — 이어받은 탭의 이름이다
         s.CustomName = name.Length == 0 || name == s.AutoDetail ? null : name;
     }
 
@@ -442,7 +450,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     // 칸은 탭이 실제로 열리는 순간에 만든다 — 폴더 선택이나 권한 확인에서 취소하면 빈 칸이 남지 않는다.
     private Task SplitNewAsync(TerminalSession? session, SplitSide side) =>
         Target(session) is { } s && Workspace.Find(s) is { } group
-            ? OpenAsync(s.Profile, s.WorkingDirectory, () => Workspace.AddGroupBeside(group, side), sameAsTab: true)
+            ? OpenAsync(s.Profile, s.WorkingDirectory, () => Workspace.IsPlaced(group) ? Workspace.AddGroupBeside(group, side) : null, sameAsTab: true)
             : Task.CompletedTask;
 
     /// <summary>이 탭을 오른쪽에 새 칸을 만들어 옮긴다.</summary>
@@ -621,6 +629,10 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
 
     private int _commandsGen;
 
+    /// <summary>메뉴의 명령들이 어느 탭의 어느 대화 것인지.</summary>
+    private TerminalSession? _commandsSource;
+    private string? _commandsTranscript;
+
     private async Task RefreshCommandsAsync()
     {
         int gen = ++_commandsGen;
@@ -633,6 +645,13 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
             _ => null,
         };
         string? transcript = session?.Status?.TranscriptPath;
+        if (!ReferenceEquals(session, _commandsSource) || transcript != _commandsTranscript)
+        {
+            // 다른 대화의 명령을 새 명령을 읽는 동안 남겨 두면, 그 사이에 눌러 엉뚱한 대화의 명령을 돌리게 된다.
+            (_commandsSource, _commandsTranscript) = (session, transcript);
+            CommandMenu.Clear();
+            CommandsText = null;
+        }
         IReadOnlyList<CommandBlock> blocks = [];
         if (transcript is not null)
         {
@@ -659,13 +678,20 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     // 메뉴에는 첫 줄만 보이므로, 돌리기 전에 전체를 보여 주고 확인받는다.
     private void RunCommandBlock(TerminalSession session, CommandBlock block)
     {
-        if (!Workspace.Dialogs.Confirm(L["TermRunTitle"], L.Tr("TermRunAsk", block.Text, session.WorkingDirectory), L["TermRunOk"])) return;
+        // 쓰던 명령 탭에서 이어 돌리면 그 탭에서 cd 한 폴더에서 돈다 — 대화의 폴더라고 말하지 않는다.
+        string ask = Workspace.Launch.FindReusableShell(session, block) is { } shell
+            ? L.Tr("TermRunAskReuse", block.Text, shell.TabDetail) : L.Tr("TermRunAsk", block.Text, session.WorkingDirectory);
+        if (!Workspace.Dialogs.Confirm(L["TermRunTitle"], ask, L["TermRunOk"])) return;
         if (Workspace.Find(session) is not { } group) return;
         // 명령 탭이 이미 어느 칸에 있으면 그 칸에, 없으면 아래에 칸을 나눠 대화와 결과를 함께 본다.
         Workspace.PlaceNextIn(() => Root.Groups.FirstOrDefault(g => g.Tabs.Any(t => t.Kind == TerminalKind.Shell)) ?? Workspace.AddGroupBeside(group, SplitSide.Bottom));
         try
         {
-            if (Workspace.Launch.RunCommand(session, block) is { } reused) Select(reused);
+            if (Workspace.Launch.RunCommand(session, block) is { } reused)
+            {
+                Select(reused);
+                Workspace.Show(reused); // 다른 창에 있는 탭일 수 있다
+            }
         }
         catch (Exception ex) { Workspace.Dialogs.ShowError(ex.Message); }
         finally { Workspace.ClearNextPlacement(); }
@@ -715,7 +741,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         (UpdateText, UpdateTip) = Selected is { IsExited: false, McpChanged: false, Update: { } update }
             ? (L.Tr("TermUpdateReady", update.Installed), L.Tr("TermUpdateTip", update.Running, update.Installed)) : (null, null);
 
-    private void RefreshFooter()
+    internal void RefreshFooter()
     {
         RefreshUpdate();
         (ModelText, Context, PrimaryUsage, SecondaryUsage, UsageNote, UsageNoteTip, UsageNoteIsWarning, IsLimitReached) = (null, null, null, null, null, null, false, false);
@@ -747,15 +773,18 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
             return;
         }
 
+        // 로그인이 풀렸으면 남아 있는 한도는 옛 값이다 — 그것을 보이면 왜 안 되는지 알 수 없다.
+        if (p.NeedsRelogin)
+        {
+            (UsageNote, UsageNoteIsWarning) = (L["StatusExpired"], true);
+            return;
+        }
+
         // 한도는 계정의 것이다: 앱이 조회한 값과 이 계정의 탭들이 claude 에게 들은 값 가운데 가장 새것(TerminalWorkspace 가 계정에 모아 둔다).
         // 이 탭이 들은 값을 한 번 더 합쳐도 결과는 같다 — 모으기 전에 그려지는 순간을 위한 것이다.
         var usage = SessionUsage.Merge(p.LastUsage, status?.Session, status?.Weekly, DateTimeOffset.Now);
         var (session, weekly) = (usage.Session, usage.Weekly);
-        if (session is null && weekly is null)
-        {
-            if (p.NeedsRelogin) (UsageNote, UsageNoteIsWarning) = (L["StatusExpired"], true);
-            return;
-        }
+        if (session is null && weekly is null) return;
 
         string tip = UsageFormatter.Detail(usage);
         if (session is not null && !usage.WeeklyExhausted)

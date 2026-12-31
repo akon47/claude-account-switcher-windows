@@ -228,7 +228,7 @@
                             Style="{StaticResource ToggleRow}"
                             Content="{loc:Loc SetTermNotify}"
                             IsChecked="{Binding TerminalNotifications, Mode=TwoWay}"
-                            IsEnabled="{Binding OpenInApp}"
+                            IsEnabled="{Binding CanSetTabs}"
                             />
                         <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetTermNotifyDesc}" />
                         <!-- PC 를 껐다 켜도 열어 둔 탭 다시 열기 -->
@@ -236,7 +236,7 @@
                             Style="{StaticResource ToggleRow}"
                             Content="{loc:Loc SetRestoreTabs}"
                             IsChecked="{Binding RestoreTabs, Mode=TwoWay}"
-                            IsEnabled="{Binding OpenInApp}"
+                            IsEnabled="{Binding CanSetTabs}"
                             />
                         <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetRestoreTabsDesc}" />
                         <!-- 대화 창을 닫아 둔 동안 화면에 떠 있는 작은 창 -->
@@ -244,17 +244,17 @@
                             Style="{StaticResource ToggleRow}"
                             Content="{loc:Loc SetPill}"
                             IsChecked="{Binding StatusPill, Mode=TwoWay}"
-                            IsEnabled="{Binding OpenInApp}"
+                            IsEnabled="{Binding CanSetTabs}"
                             />
                         <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetPillDesc}" />
                         <CheckBox
                             Style="{StaticResource ToggleRow}"
                             Content="{loc:Loc SetApprove}"
                             IsChecked="{Binding ApproveFromPopup, Mode=TwoWay}"
-                            IsEnabled="{Binding OpenInApp}"
+                            IsEnabled="{Binding CanSetTabs}"
                             />
                         <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetApproveDesc}" />
-                        <Grid Margin="0 12 0 0" IsEnabled="{Binding OpenInApp}">
+                        <Grid Margin="0 12 0 0" IsEnabled="{Binding CanSetTabs}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" SharedSizeGroup="SettingLabel" />
                                 <ColumnDefinition Width="*" />
@@ -279,7 +279,7 @@
                             Style="{StaticResource ToggleRow}"
                             Content="{loc:Loc SetKeepAwake}"
                             IsChecked="{Binding KeepAwakeWhileWorking, Mode=TwoWay}"
-                            IsEnabled="{Binding OpenInApp}"
+                            IsEnabled="{Binding CanSetTabs}"
                             />
                         <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetKeepAwakeDesc}" />
                         <ctrl:WordWrapTextBlock Style="{StaticResource SectionDesc}" Margin="0 16 0 10" Text="{loc:Loc SetShellDesc}" />

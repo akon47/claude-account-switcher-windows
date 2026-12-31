@@ -562,6 +562,7 @@
   "TermRunLines": "{0} satır",
   "TermRunTitle": "Bu komut çalıştırılsın mı?",
   "TermRunAsk": "{1} klasöründe çalışır.\n\n{0}",
+  "TermRunAskReuse": "Açık olan “{1}” sekmesinde, oradaki geçerli klasör ve değişkenlerle çalışır.\n\n{0}",
   "TermRunOk": "Çalıştır",
   "TermShellTab": "Komut",
   "PillPermission": "İzin bekliyor",

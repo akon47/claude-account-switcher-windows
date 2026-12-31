@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Interop;
+using ClaudeAccountSwitcher.Controls;
 using ClaudeAccountSwitcher.Localization;
 using ClaudeAccountSwitcher.Models;
 using ClaudeAccountSwitcher.ViewModels;
@@ -157,7 +159,7 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
         {
             vm.CancelRequested -= cts.Cancel;
             vm.CanCancel = true; // 끝났으니 닫기를 막지 않는다(닫기 동작이 Cancel 을 부르지만 구독을 끊어 두어 무해)
-            if (dlg.IsVisible) dlg.Close(); // 사용자가 X 로 이미 닫았으면 중복 닫기 방지
+            if (dlg.IsVisible) CloseWhenFree(dlg); // 사용자가 X 로 이미 닫았으면 중복 닫기 방지
         }
     }
 
@@ -168,7 +170,29 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
     private static bool Show(Window dlg)
     {
         SetOwner(dlg);
+        // 긴 글은 창 안에서 굴린다 — 화면보다 커지면 버튼에 닿을 수 없다.
+        if (dlg is MessageDialog) dlg.MaxHeight = (dlg.Owner is { } owner ? FloatingWindow.WorkAreaOf(owner) : null)?.Height ?? SystemParameters.WorkArea.Height;
         return dlg.ShowDialog() == true;
+    }
+
+    /// <summary>
+    /// 창을 닫는다. 그 창 위에 다이얼로그가 떠 있으면 숨기기만 했다가 다이얼로그가 끝난 뒤에 닫는다 — 주인 창이 닫히면 딸린 다이얼로그도
+    /// 함께 사라져, 사용자가 답하지도 않은 물음이 "취소"가 된다(그 안에 치던 글도 잃는다).
+    /// </summary>
+    public static void CloseWhenFree(Window window)
+    {
+        nint hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == 0 || NativeMethods.IsWindowEnabled(hwnd)) // 다이얼로그(폴더 선택 창 포함)가 떠 있는 동안 주인 창은 꺼져 있다
+        {
+            window.Close();
+            return;
+        }
+        window.Hide();
+        HwndSource.FromHwnd(hwnd)?.AddHook((nint _, int message, nint wParam, nint _, ref bool _) =>
+        {
+            if (message == NativeMethods.WmEnable && wParam != 0) window.Dispatcher.BeginInvoke(() => CloseWhenFree(window));
+            return 0;
+        });
     }
 
     /// <summary>
@@ -183,9 +207,12 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
 
     private static void SetOwner(Window dlg)
     {
-        var owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive && w != dlg)
-                    ?? Application.Current?.MainWindow;
-        if (owner is not null && owner != dlg && owner.IsVisible) dlg.Owner = owner;
+        var active = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive && w != dlg);
+        var owner = new[] { active, active?.Owner, Application.Current?.MainWindow }.FirstOrDefault(CanOwn);
+        if (owner is not null && owner != dlg) dlg.Owner = owner;
         else dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        // 일이 끝나면 스스로 닫히거나 숨는 창은 주인으로 삼지 않는다 — 그때 다이얼로그까지 함께 닫힌다.
+        static bool CanOwn(Window? w) => w is { IsVisible: true } and not (ProgressDialog or ApprovalWindow or StatusPillWindow);
     }
 }

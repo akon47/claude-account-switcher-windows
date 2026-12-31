@@ -102,6 +102,7 @@ public sealed class PaneSplitView : Grid
         double second = sideBySide ? ColumnDefinitions[2].ActualWidth : RowDefinitions[2].ActualHeight;
         if (first + second <= 0) return;
         _split.Ratio = Math.Clamp(first / (first + second), TerminalWorkspace.MinRatio, TerminalWorkspace.MaxRatio);
+        ApplyRatio(); // 비율이 그대로면(이미 끝까지 간 경계를 더 끌었다) 바뀌었다는 소식이 없다 — 끌린 화면을 되돌린다
     }
 
     private void OnSplitChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

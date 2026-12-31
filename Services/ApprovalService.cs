@@ -66,6 +66,7 @@ public sealed class ApprovalService
 
     private readonly TerminalService _terminals;
     private readonly DispatcherTimer _timer;
+    private DateTime _answerableAt;
     private bool _enabled;
 
     public ApprovalService(TerminalService terminals)
@@ -99,14 +100,17 @@ public sealed class ApprovalService
     public void Answer(ApprovalRequest request, bool allow)
     {
         if (!request.CanAnswer || !Requests.Remove(request)) return;
+        LockAll();
         Write(request.Session, request.Id, allow ? "allow" : "deny");
-        if (!Requests.Any(r => r.Session == request.Session)) request.Session.NoteUserAction();
+        if (!Requests.Any(r => r.Session == request.Session)) request.Session.ClearWaiting();
     }
 
     /// <summary>답하지 않고 닫는다. 터미널의 확인 창은 그대로 남아 거기서 답하면 된다.</summary>
     public void Dismiss(ApprovalRequest request)
     {
-        if (Requests.Remove(request)) Write(request.Session, request.Id, "pass");
+        if (!Requests.Remove(request)) return;
+        LockAll();
+        Write(request.Session, request.Id, "pass");
     }
 
     private void OnRequested(TerminalSession session, string id)
@@ -121,7 +125,15 @@ public sealed class ApprovalService
 
         if (request is null) { Write(session, id, "pass"); return; }
         Requests.Add(request);
+        LockAll();
         _timer.Start();
+    }
+
+    // 요청이 늘거나 줄면 카드들이 밀려 자리가 바뀐다 — 방금까지 다른 요청이 있던 자리를 눌러 엉뚱한 것을 허용하지 않게, 남은 것도 잠깐 잠근다.
+    private void LockAll()
+    {
+        _answerableAt = DateTime.Now + AnswerDelay;
+        foreach (var request in Requests) request.CanAnswer = false;
     }
 
     private void Tick()
@@ -132,7 +144,7 @@ public sealed class ApprovalService
             // 터미널에서 답했거나(기다림이 풀렸다) 탭이 끝났거나, 훅이 곧 포기할 때가 됐다.
             if (!request.Session.NeedsAttention || request.Session.IsExited || !_terminals.Sessions.Contains(request.Session)
                 || now - request.At > TimeSpan.FromSeconds(AttentionHooks.AnswerWaitSeconds - 20)) Dismiss(request);
-            else if (now - request.At > AnswerDelay) request.CanAnswer = true;
+            else if (now > _answerableAt) request.CanAnswer = true;
         }
         if (Requests.Count == 0) _timer.Stop();
     }

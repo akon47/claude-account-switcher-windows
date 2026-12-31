@@ -375,7 +375,8 @@ public sealed class TerminalView : Border
         {
             case NativeMethods.WmMouseActivate:
                 // 다른 창에 있다가 이 창을 고르려고 누른 클릭으로는 링크를 열지 않는다.
-                _activatingClick = Window.GetWindow(this) is not { IsActive: true };
+                // (왼쪽 단추만: 우클릭으로 고른 것까지 적어 두면 한참 뒤의 첫 클릭을 놓친다.)
+                _activatingClick = (int)(lParam.ToInt64() >> 16 & 0xFFFF) == NativeMethods.WmLButtonDown && Window.GetWindow(this) is not { IsActive: true };
                 _session.Touch();
                 break;
 

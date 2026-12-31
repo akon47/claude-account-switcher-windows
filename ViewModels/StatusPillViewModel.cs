@@ -206,7 +206,8 @@ public sealed partial class StatusPillViewModel : ObservableObject
     private void OnSessionChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(TerminalSession.IsBusy) or nameof(TerminalSession.NeedsAttention) or nameof(TerminalSession.HasUnread)
-            or nameof(TerminalSession.IsExited) or nameof(TerminalSession.Program) or nameof(TerminalSession.TabDetail)) Refresh();
+            or nameof(TerminalSession.IsExited) or nameof(TerminalSession.Program) or nameof(TerminalSession.TabDetail)
+            or nameof(TerminalSession.AccountName)) Refresh();
     }
 
     /// <summary>탭들의 지금 상태로 내용을 다시 맞춘다(탭의 상태가 바뀔 때 스스로 부르고, 흐른 시간을 고치려고 App 이 주기적으로도 부른다).</summary>

@@ -189,7 +189,7 @@
                                         Style="{StaticResource HideWhenEmpty}"
                                         Text="{Binding LimitNote}"
                                         />
-                                    <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Foreground="{DynamicResource WhiteBrush}" Text="{Binding Session.Profile.Name}" />
+                                    <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Foreground="{DynamicResource WhiteBrush}" Text="{Binding Session.AccountName}" />
                                     <TextBlock
                                         Margin="7 0 0 0"
                                         VerticalAlignment="Center"

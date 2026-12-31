@@ -41,10 +41,11 @@ public static class ClaudeSessions
         if (!Directory.Exists(dir)) return found;
         foreach (string file in Directory.EnumerateFiles(dir, "*.json"))
         {
-            if (!IsLive(file)) continue;
             try
             {
-                using var doc = JsonDocument.Parse(File.ReadAllText(file));
+                if (!IsLive(file)) continue;
+                using var doc = Read(file);
+                if (doc is null) continue;
                 if (doc.RootElement.TryGetProperty("sessionId", out var id) && id.GetString() is { Length: > 0 } session)
                     found.Add(new(session, Text(doc.RootElement, "cwd") ?? "", Text(doc.RootElement, "version"), Text(doc.RootElement, "status") == "shell"));
             }
@@ -65,11 +66,28 @@ public static class ClaudeSessions
         return here.Count == 1 ? here[0] : null;
     }
 
+    // claude 는 상태가 바뀔 때마다 이 파일을 제자리에서 다시 쓴다 — 그 순간에 걸리면 잠겨 있거나 반만 적혀 있다. 잠깐 뒤에 다시 읽는다.
+    private static JsonDocument? Read(string file)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                return JsonDocument.Parse(stream);
+            }
+            catch (FileNotFoundException) { return null; }
+            catch (Exception ex) when (ex is IOException or JsonException && attempt < 2) { Thread.Sleep(20); }
+            catch (Exception ex) when (ex is IOException or JsonException) { return null; }
+        }
+    }
+
     private static bool IsLive(string file)
     {
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            using var doc = Read(file);
+            if (doc is null) return IsLiveByName(file);
             var root = doc.RootElement;
             if (!root.TryGetProperty("pid", out var p) || !p.TryGetInt32(out int pid)) return false;
 
@@ -85,5 +103,14 @@ public static class ClaudeSessions
             return proc.ProcessName.StartsWith("claude", StringComparison.OrdinalIgnoreCase);
         }
         catch { return false; } // 끝난 pid(ArgumentException)·접근 거부·깨진 파일
+    }
+
+    // 끝내 읽지 못한 파일: 이름의 pid 가 살아 있고 이 파일이 적히기 전부터 돌고 있었으면(pid 를 물려받은 딴 프로그램이 아니다) 도는 것으로 본다.
+    // "끝났다"로 읽으면 쓰고 있는 로그인을 바꾸면서도 알리지 않는다.
+    private static bool IsLiveByName(string file)
+    {
+        if (!File.Exists(file) || !int.TryParse(Path.GetFileNameWithoutExtension(file), out int pid)) return false;
+        using var proc = Process.GetProcessById(pid);
+        return !proc.HasExited && proc.StartTime.ToUniversalTime() <= File.GetLastWriteTimeUtc(file);
     }
 }

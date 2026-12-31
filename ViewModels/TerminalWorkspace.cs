@@ -27,14 +27,21 @@ public sealed class TerminalWorkspace
     private readonly List<ClosedTab> _closed = [];
 
     /// <summary>가장 최근에 닫은 탭(다시 열 수 있는 것). 없으면 null.</summary>
-    public ClosedTab? LastClosed => _closed.Count > 0 ? _closed[^1] : null;
+    public ClosedTab? LastClosed => LastReopenable is var at and >= 0 ? _closed[at] : null;
+
+    // 목록에 없는 계정의 탭은 다시 열 수 없으니 건너뛴다. 버리지는 않는다 — 계정 지우기를 되돌리면 다시 열 수 있다.
+    private int LastReopenable => _closed.FindLastIndex(c => Store is null || Listed(c) is not null);
+
+    private Profile? Listed(ClosedTab closed) => Store.Data.Profiles.FirstOrDefault(p => p.Id == closed.Profile.Id);
 
     /// <summary>가장 최근에 닫은 탭을 꺼낸다(다시 열려고).</summary>
     public ClosedTab? TakeClosed()
     {
-        if (LastClosed is not { } closed) return null;
-        _closed.RemoveAt(_closed.Count - 1);
-        return closed;
+        int at = LastReopenable;
+        if (at < 0) return null;
+        var closed = _closed[at];
+        _closed.RemoveAt(at);
+        return Store is null ? closed : closed with { Profile = Listed(closed)! };
     }
 
     /// <summary>꺼냈던 것을 되돌려 놓는다(다시 여는 도중에 그만뒀을 때).</summary>
@@ -57,8 +64,14 @@ public sealed class TerminalWorkspace
     public const double MaxRatio = 0.85;
 
     private readonly TerminalService _terminals;
-    private Func<PaneGroup?>? _nextPlacement;
+    private readonly AsyncLocal<Placement?> _nextPlacement = new();
     private bool _restoring;
+
+    /// <summary>다음 탭이 놓일 자리의 예약. 한 번만 쓴다.</summary>
+    private sealed class Placement(Func<PaneGroup?> choose)
+    {
+        public Func<PaneGroup?>? Choose { get; set; } = choose;
+    }
 
     public TerminalWorkspace(TerminalService terminals, ProfileStore store, LaunchService launch, UsageService usage, IDialogService dialogs, SessionStore sessions)
     {
@@ -139,17 +152,35 @@ public sealed class TerminalWorkspace
     /// <summary>
     /// 다음에 열리는 탭 하나를 놓을 칸을 정해 둔다(칸을 나누면서 새 탭을 열 때). 탭이 열리지 않고 끝나면(취소)
     /// <see cref="ClearNextPlacement"/> 로 지운다.
+    /// 예약은 그것을 건 흐름(비동기 호출의 줄기)의 것이다 — 준비가 오래 걸리는 사이 다른 길로 열린 탭이 가져가거나, 먼저 끝난 다른 흐름이 지우지 않는다.
     /// </summary>
-    public void PlaceNextIn(Func<PaneGroup?> placement) => _nextPlacement = placement;
+    public void PlaceNextIn(Func<PaneGroup?> placement) => _nextPlacement.Value = new Placement(placement);
 
-    public void ClearNextPlacement() => _nextPlacement = null;
+    public void ClearNextPlacement() => _nextPlacement.Value = null;
+
+    /// <summary>이 칸이 아직 창에 있는지. 탭을 여는 사이에 칸이 접히거나 창이 닫혔을 수 있다.</summary>
+    public bool IsPlaced(PaneGroup group) => Windows.Any(w => w.Root.Groups.Contains(group));
+
+    /// <summary>이 탭이 있는 창을 보이고 앞으로 가져온다.</summary>
+    public void Show(TerminalSession session)
+    {
+        if (Find(session) is { } group) ShowRequested?.Invoke(group.Window);
+    }
+
+    /// <summary>계정의 이름·이메일·로그인이 바뀌었다 — 탭들과 창의 상태 막대가 새 값을 보이게 한다.</summary>
+    public void RefreshAccounts()
+    {
+        foreach (var session in _terminals.Sessions) session.NotifyAccountChanged();
+        foreach (var window in Windows) window.RefreshFooter();
+    }
 
     /// <param name="show">새로 연 탭이면 그 창을 앞으로 가져온다. 다시 붙은 탭은 조용히 놓기만 한다.</param>
     private void Place(TerminalSession session, bool show)
     {
-        var placement = _nextPlacement;
-        _nextPlacement = null;
-        var group = placement?.Invoke() ?? LastActive.ActiveGroup;
+        Func<PaneGroup?>? choose = null;
+        if (_nextPlacement.Value is { } reserved) (choose, reserved.Choose) = (reserved.Choose, null);
+        // 고른 칸이 그사이 사라졌으면 쓰던 창에 연다 — 없는 칸에 넣으면 탭이 어느 창에도 보이지 않는다.
+        var group = choose?.Invoke() is { } chosen && IsPlaced(chosen) ? chosen : LastActive.ActiveGroup;
 
         session.Touched += OnTouched;
         group.Add(session);
@@ -261,7 +292,8 @@ public sealed class TerminalWorkspace
         var group = Find(old);
         int at = group?.Tabs.IndexOf(old) ?? 0;
         PlaceNextIn(() => group);
-        var fresh = _terminals.OpenPending(old.Profile, command, tab);
+        var fresh = _terminals.OpenPending(old.Profile, command, tab with { Name = old.CustomName }); // 준비하는 사이에 이름을 바꿨을 수 있다
+        old.Successor = fresh;
         if (group is not null) Move(fresh, group, at);
         _terminals.Close(old);
         ForgetClosed(tab.SessionId);

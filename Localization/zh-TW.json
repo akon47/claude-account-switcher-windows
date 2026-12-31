@@ -562,6 +562,7 @@
   "TermRunLines": "{0} 行",
   "TermRunTitle": "要執行此指令嗎？",
   "TermRunAsk": "在 {1} 中執行。\n\n{0}",
+  "TermRunAskReuse": "將在已開啟的「{1}」分頁中繼續執行，資料夾和變數沿用該分頁目前的狀態。\n\n{0}",
   "TermRunOk": "執行",
   "TermShellTab": "指令",
   "PillPermission": "正在等待許可",

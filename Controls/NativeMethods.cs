@@ -28,6 +28,7 @@ internal static class NativeMethods
     public const int DwmwaColorNone = unchecked((int)0xFFFFFFFE);
 
     public const int WmMouseWheel = 0x020A;
+    public const int WmEnable = 0x000A;
     public const int MkControl = 0x0008;
     public const int VkEscape = 0x1B;
     public const int VkLButton = 0x01;
@@ -376,6 +377,10 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool IsIconic(nint hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindowEnabled(nint hwnd);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

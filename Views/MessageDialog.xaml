@@ -30,7 +30,27 @@
             </Setter>
         </Style>
     </ctrl:ThemedWindow.Resources>
-    <StackPanel>
+    <!-- 버튼은 늘 보이고, 글이 화면보다 길면 글만 굴린다 -->
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Style="{DynamicResource DialogFooterStyle}">
+            <StackPanel Style="{DynamicResource DialogButtonsPanelStyle}">
+                <Button Content="{Binding CancelText}" IsCancel="True" IsDefault="{Binding IsDanger, Mode=OneTime}"
+                        Visibility="{Binding CancelVisibility}" Style="{DynamicResource DialogButtonStyle}" />
+                <Button Content="{Binding OkText}" IsDefault="{Binding OkIsDefault, Mode=OneTime}" Command="{Binding AcceptCommand}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource DialogPrimaryButtonStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsDanger}" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource VermilionBrush}" />
+                                    <Setter Property="BorderBrush" Value="{DynamicResource VermilionBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </StackPanel>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
         <Grid Margin="24,22,24,24">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -64,23 +84,6 @@
                          Visibility="{Binding HasBody, Converter={StaticResource BoolToVisibility}}" />
             </StackPanel>
         </Grid>
-        <Border Style="{DynamicResource DialogFooterStyle}">
-            <StackPanel Style="{DynamicResource DialogButtonsPanelStyle}">
-                <Button Content="{Binding CancelText}" IsCancel="True" IsDefault="{Binding IsDanger, Mode=OneTime}"
-                        Visibility="{Binding CancelVisibility}" Style="{DynamicResource DialogButtonStyle}" />
-                <Button Content="{Binding OkText}" IsDefault="{Binding OkIsDefault, Mode=OneTime}" Command="{Binding AcceptCommand}">
-                    <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource DialogPrimaryButtonStyle}">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsDanger}" Value="True">
-                                    <Setter Property="Background" Value="{DynamicResource VermilionBrush}" />
-                                    <Setter Property="BorderBrush" Value="{DynamicResource VermilionBrush}" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
-            </StackPanel>
-        </Border>
-    </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
 </ctrl:ThemedWindow>

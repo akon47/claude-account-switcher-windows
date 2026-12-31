@@ -562,6 +562,7 @@
   "TermRunLines": "{0} linhas",
   "TermRunTitle": "Executar este comando?",
   "TermRunAsk": "Executa em {1}.\n\n{0}",
+  "TermRunAskReuse": "Executa na aba aberta “{1}”, com a pasta e as variáveis que estão nela agora.\n\n{0}",
   "TermRunOk": "Executar",
   "TermShellTab": "Comando",
   "PillPermission": "Aguardando permissão",

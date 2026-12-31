@@ -199,10 +199,19 @@ public class FloatingWindow : Window
         _anchorRight = Placement.Right;
         _anchorBottom = Placement.Bottom;
         SetValue(OpensUpwardKey, _anchorBottom);
-        int dx = (int)Math.Round(Math.Max(EdgeGap, Placement.OffsetX) * scale), dy = (int)Math.Round(Math.Max(EdgeGap, Placement.OffsetY) * scale);
+        if (!NativeMethods.GetWindowRect(_hwnd, out var rect)) return;
+        // 기억한 거리가 지금 화면보다 멀 수 있다(해상도가 줄었다 · 작은 모니터로 바뀌었다) — 창이 화면 안에 다 들어오는 데까지만.
+        int dx = Distance(Placement.OffsetX, work.Right - work.Left - (rect.Right - rect.Left));
+        int dy = Distance(Placement.OffsetY, work.Bottom - work.Top - (rect.Bottom - rect.Top));
         _anchor.X = _anchorRight ? work.Right - dx : work.Left + dx;
         _anchor.Y = _anchorBottom ? work.Bottom - dy : work.Top + dy;
         MoveToAnchor();
+
+        int Distance(double offset, int room)
+        {
+            int gap = (int)Math.Round(EdgeGap * scale);
+            return Math.Clamp((int)Math.Round(offset * scale), gap, Math.Max(gap, room - gap));
+        }
     }
 
     private void MoveToAnchor()
@@ -290,6 +299,17 @@ public class FloatingWindow : Window
         NativeMethods.NativePoint center = new() { X = (rect.Left + rect.Right) / 2, Y = (rect.Top + rect.Bottom) / 2 };
         nint monitor = NativeMethods.MonitorFromPoint(center, NativeMethods.MonitorDefaultToNearest);
         return TryGetWorkArea(monitor, out _, out string device, out _) ? device : null;
+    }
+
+    /// <summary>그 창이 있는 모니터의 작업 영역(그 창의 DIP). 아직 뜨지 않은 창이면 null.</summary>
+    public static Rect? WorkAreaOf(Window window)
+    {
+        nint hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == 0 || !NativeMethods.GetWindowRect(hwnd, out var rect)) return null;
+        NativeMethods.NativePoint center = new() { X = (rect.Left + rect.Right) / 2, Y = (rect.Top + rect.Bottom) / 2 };
+        if (!TryGetWorkArea(NativeMethods.MonitorFromPoint(center, NativeMethods.MonitorDefaultToNearest), out var work, out _, out _)) return null;
+        var dpi = VisualTreeHelper.GetDpi(window);
+        return new Rect(work.Left / dpi.DpiScaleX, work.Top / dpi.DpiScaleY, (work.Right - work.Left) / dpi.DpiScaleX, (work.Bottom - work.Top) / dpi.DpiScaleY);
     }
 
     private static nint FindMonitor(string? device)

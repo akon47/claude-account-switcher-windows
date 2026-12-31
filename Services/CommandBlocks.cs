@@ -27,8 +27,16 @@ public static partial class CommandBlocks
     // 기록의 끝에서 이만큼만 읽는다. 마지막 답은 늘 끝에 있다.
     private const int TailBytes = 512 * 1024;
 
-    [GeneratedRegex(@"^(?<indent>[ \t]*)(?<fence>`{3,})(?<lang>[\w-]+)[^\n]*\n(?<body>.*?)^[ \t]*\k<fence>[ \t]*$", RegexOptions.Multiline | RegexOptions.Singleline)]
+    [GeneratedRegex(@"^(?<indent>[ \t]*)(?<fence>`{3,}|~{3,})[ \t]*(?<lang>[\w-]*)(?<rest>.*)$")]
     private static partial Regex FenceRegex();
+
+    // for 의 변수(대화형으로 적은 %f). 배치 파일에서는 %%f 라야 한다.
+    [GeneratedRegex(@"\bfor\b(?<options>[^\n]*?)(?<!%)%(?<name>[a-z])\s+in\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ForVariableRegex();
+
+    // %f · %~nxf 하나. %NAME% 과 이미 %%f 인 것은 아니다.
+    [GeneratedRegex(@"(?<!%)%(?:~(?i:[fdpnxsatz])*(?:\$[^:%\n]+:)?)?(?<name>[A-Za-z])(?!\w*%(?!\w))")]
+    private static partial Regex VariableUseRegex();
 
     [GeneratedRegex(@"^PS [^>\n]*> ?|^\$ ")]
     private static partial Regex PromptRegex();
@@ -36,19 +44,29 @@ public static partial class CommandBlocks
     /// <summary>답 하나의 글에서 명령들을 적힌 순서대로.</summary>
     public static IEnumerable<CommandBlock> Parse(string markdown)
     {
-        foreach (Match m in FenceRegex().Matches(markdown.Replace("\r\n", "\n")))
+        // 줄마다 본다: 이름이 없거나 셸이 아닌 블록도 블록으로 알아야 그 안에 적힌 보기(```powershell …)를 명령으로 치지 않는다.
+        string[] lines = markdown.Replace("\r\n", "\n").Split('\n');
+        for (int i = 0; i < lines.Length; i++)
         {
-            CommandShell? shell = m.Groups["lang"].Value.ToLowerInvariant() switch
+            var open = FenceRegex().Match(lines[i]);
+            if (!open.Success || (open.Groups["fence"].Value[0] == '`' && open.Groups["rest"].Value.Contains('`'))) continue; // 한 줄 안의 `코드`
+            string fence = open.Groups["fence"].Value;
+            int end = Array.FindIndex(lines, i + 1, line => line.Trim() is var mark && mark.Length >= fence.Length && mark.All(c => c == fence[0]));
+            if (end < 0) yield break; // 닫히지 않았다 — 나머지는 모두 그 블록이다
+
+            CommandShell? shell = open.Groups["lang"].Value.ToLowerInvariant() switch
             {
                 "powershell" or "pwsh" or "ps1" or "ps" => CommandShell.PowerShell,
                 "cmd" or "bat" or "batch" or "dos" => CommandShell.Cmd,
                 "bash" or "sh" or "shell" or "zsh" => CommandShell.Bash,
                 _ => null,
             };
+            var body = lines[(i + 1)..end];
+            i = end;
             if (shell is not { } kind) continue;
             // 목록 안의 블록은 들여 쓰여 있다. 앞에 붙은 프롬프트("PS C:\> ", "$ ")도 명령이 아니다.
-            string indent = m.Groups["indent"].Value;
-            string text = string.Join('\n', m.Groups["body"].Value.Split('\n')
+            string indent = open.Groups["indent"].Value;
+            string text = string.Join('\n', body
                 .Select(line => PromptRegex().Replace(line.StartsWith(indent, StringComparison.Ordinal) ? line[indent.Length..] : line, ""))).Trim('\n', ' ');
             if (text.Length > 0) yield return new CommandBlock(kind, text);
         }
@@ -115,7 +133,7 @@ public static partial class CommandBlocks
         if (block.Shell == CommandShell.Cmd)
         {
             file += ".cmd";
-            File.WriteAllText(file, "@chcp 65001 >nul\r\n" + block.Text.Replace("\n", "\r\n") + "\r\n");
+            File.WriteAllText(file, "@chcp 65001 >nul\r\n" + ForBatchFile(block.Text).Replace("\n", "\r\n") + "\r\n");
             return (ShellKind.Cmd, $"\"{file}\"");
         }
 
@@ -127,6 +145,23 @@ public static partial class CommandBlocks
         }
         else File.WriteAllText(file + ".txt", block.Text);
         return (ShellKind.PowerShell, $". claude-run {id}"); // Launcher.PrepareShell 이 심어 둔 함수
+    }
+
+    /// <summary>
+    /// 프롬프트에 치도록 적힌 cmd 명령을 배치 파일에서 똑같이 돌게 고친다: for 의 변수는 프롬프트에서 <c>%f</c>, 파일에서는 <c>%%f</c> 다
+    /// (그대로 두면 파일에서는 문법 오류가 난다).
+    /// </summary>
+    public static string ForBatchFile(string text)
+    {
+        HashSet<char> names = [];
+        foreach (Match m in ForVariableRegex().Matches(text))
+        {
+            char first = m.Groups["name"].Value[0], last = char.IsUpper(first) ? 'Z' : 'z';
+            // for /f 는 조각(tokens)마다 다음 글자를 이어서 쓴다: %a %b %c …
+            bool tokens = m.Groups["options"].Value.Contains("/f", StringComparison.OrdinalIgnoreCase);
+            for (char c = first; c <= (tokens ? last : first); c++) names.Add(c);
+        }
+        return names.Count == 0 ? text : VariableUseRegex().Replace(text, m => names.Contains(m.Groups["name"].Value[0]) ? "%" + m.Value : m.Value);
     }
 
     private static string Quote(string s) => s.Replace("'", "''");
