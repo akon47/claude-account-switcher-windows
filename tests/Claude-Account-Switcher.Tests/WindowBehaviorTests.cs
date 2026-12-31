@@ -76,6 +76,40 @@ public class WindowBehaviorTests
         finally { window.Close(); }
     });
 
+    // claude 가 같은 물음에 훅을 두 번 부를 때가 있다 — 똑같은 카드가 둘 떴다. 카드는 하나고 답은 두 훅 모두에 간다.
+    [Theory]
+    [InlineData(true, "allow")]
+    [InlineData(false, "deny")]
+    [InlineData(null, "pass")]
+    public Task The_same_question_asked_twice_is_one_card(bool? allow, string expected) => UiThread.Run(async () =>
+    {
+        using TabRig rig = new();
+        ApprovalService service = new(rig.Terminals) { Enabled = true, ShouldShow = _ => true };
+        var s = rig.Open(TerminalKind.Chat, hooks: true);
+        Directory.CreateDirectory(Path.GetDirectoryName(s.StatusFile)!);
+        string Request(string agent, string command)
+        {
+            string id = Guid.NewGuid().ToString("N");
+            File.WriteAllText(AttentionHooks.AskFile(s.StatusFile, id), JsonSerializer.Serialize(new { agent_id = agent, tool_name = "Bash", tool_input = new { command } }));
+            File.AppendAllText(AttentionHooks.EventsFile(s.StatusFile), $"PermissionRequest\tBash\t{id}\n");
+            rig.Terminals.ReadNow();
+            return id;
+        }
+        string Answer(string id) => File.ReadAllText(AttentionHooks.AnswerFile(s.StatusFile, id));
+
+        string first = Request("a", "rm -rf x"), again = Request("a", "rm -rf x");
+        var card = Assert.Single(service.Requests);
+        string otherAgent = Request("b", "rm -rf x"), otherCommand = Request("a", "rm -rf y"); // 다른 물음은 따로 묻는다
+        Assert.Equal(3, service.Requests.Count);
+
+        await UiThread.Until(() => card.CanAnswer);
+        if (allow is { } answer) service.Answer(card, answer);
+        else service.Dismiss(card);
+        Assert.Equal([expected, expected], [Answer(first), Answer(again)]);
+        Assert.Equal(2, service.Requests.Count);
+        Assert.False(File.Exists(AttentionHooks.AnswerFile(s.StatusFile, otherAgent)) || File.Exists(AttentionHooks.AnswerFile(s.StatusFile, otherCommand)));
+    });
+
     [Theory]
     [InlineData(1, false)]
     [InlineData(8, false)]

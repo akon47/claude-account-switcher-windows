@@ -12,6 +12,15 @@ public sealed partial class ApprovalRequest(TerminalSession session, string id, 
 {
     public TerminalSession Session { get; } = session;
     public string Id { get; } = id;
+
+    /// <summary>이 카드의 답을 기다리는 훅들의 번호. claude 가 같은 물음에 훅을 두 번 부를 때가 있다(2.1.358, 하위 작업에서) — 그때는 둘 이상이다.</summary>
+    public List<string> Ids { get; } = [id];
+
+    /// <summary>누가(하위 작업) 무엇을 하려는지. 번호만 다르고 이것이 같으면 같은 물음이다.</summary>
+    private string? Key { get; init; }
+
+    public bool IsSameAs(ApprovalRequest other) => Session == other.Session && Key is not null && Key == other.Key;
+
     public string Tool { get; } = tool;
 
     /// <summary>claude 가 덧붙인 설명("테스트 실행" 등). 실제 내용과 다를 수 있어 <see cref="Detail"/> 을 늘 함께 보인다.</summary>
@@ -39,7 +48,10 @@ public sealed partial class ApprovalRequest(TerminalSession session, string id, 
             JsonElement input = root.TryGetProperty("tool_input", out var value) ? value : default;
             string? summary = Text(input, "description");
             string detail = Text(input, "command") is { } command && OnlyKnown(input) ? command : Describe(input);
-            return detail.Length == 0 ? null : new ApprovalRequest(session, id, tool, summary, detail, at);
+            return detail.Length == 0 ? null : new ApprovalRequest(session, id, tool, summary, detail, at)
+            {
+                Key = string.Join('\n', Text(root, "session_id"), Text(root, "agent_id"), tool, input.GetRawText()),
+            };
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { return null; }
     }
@@ -104,7 +116,7 @@ public sealed class ApprovalService
     {
         if (!request.CanAnswer || !Requests.Remove(request)) return;
         LockAll();
-        Write(request.Session, request.Id, allow ? "allow" : "deny");
+        Write(request, allow ? "allow" : "deny");
         if (!Requests.Any(r => r.Session == request.Session)) request.Session.ClearWaiting();
     }
 
@@ -113,7 +125,7 @@ public sealed class ApprovalService
     {
         if (!Requests.Remove(request)) return;
         LockAll();
-        Write(request.Session, request.Id, "pass");
+        Write(request, "pass");
     }
 
     private void OnRequested(TerminalSession session, string id)
@@ -127,6 +139,8 @@ public sealed class ApprovalService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 이미 끝난 요청 */ }
 
         if (request is null) { Write(session, id, "pass"); return; }
+        // 같은 물음이 이미 떠 있으면 카드를 더하지 않고, 그 카드의 답을 이 훅에도 준다.
+        if (Requests.FirstOrDefault(request.IsSameAs) is { } shown) { shown.Ids.Add(id); return; }
         Requests.Add(request);
         LockAll();
         _timer.Start();
@@ -165,6 +179,11 @@ public sealed class ApprovalService
             else File.Delete(file);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 훅은 알리기만 한다 */ }
+    }
+
+    private static void Write(ApprovalRequest request, string answer)
+    {
+        foreach (string id in request.Ids) Write(request.Session, id, answer);
     }
 
     // 훅이 반쯤 쓰인 답을 읽지 않게 다른 이름으로 쓴 뒤 바꾼다. 훅이 이미 끝났으면 요청 파일이 없다 — 답을 남기지 않는다.
