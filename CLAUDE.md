@@ -1124,6 +1124,8 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   **릴리스 전 전체 시험**: `ci/vm-test.ps1 -Version X.Y.Z` — 실제 Windows 11 에서 최신 Claude Code 받기 → 단위·호환 시험 → 설치 파일 빌드 →
   최신 릴리스 설치 후 새 설치 파일로 업데이트(버전·locale·등록 정보) → 설치된 exe 로 화면 46장(모든 페이지 x 한/영, 기본·설정 x 14개 언어) → 조용한 제거.
   결과는 `-Out` 폴더의 `result.json`·`screens\`. 하나라도 실패하면 릴리스하지 않는다.
+  ssh 로 들어가 돌리면 단위 시험은 예약 작업으로 **로그인해 있는 화면에서 보통 권한으로** 돈다(세션 0 에서는 다이얼로그가 떠도 주인 창이 꺼지지 않고,
+  관리자의 백업 권한 때문에 읽기를 막은 폴더도 읽혀 창·권한 시험이 실제와 다르게 나온다).
 - **릴리스 모델**: `main`에 **일반 커밋**을 선형으로 쌓는다(squash/force-push 안 함 — CONTRIBUTING.md 기준).
   배포 시 `<Version>`을 올린 커밋을 푸시하고 `vX.Y.Z` 태그를 밀면 `release` 워크플로가 자기완결 인스톨러를
   빌드해 GitHub Release로 올린다(공개되면 `winget` 워크플로가 PR 생성). 브랜치는 `main` 유지(master로 안 바꿈).
