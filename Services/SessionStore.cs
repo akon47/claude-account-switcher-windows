@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using ClaudeAccountSwitcher.Localization;
 using ClaudeAccountSwitcher.Models;
 
 namespace ClaudeAccountSwitcher.Services;
@@ -68,18 +69,16 @@ public sealed class SessionStore
         List<(string File, DateTime Modified)> candidates = [];
         foreach (string configDir in dirs)
         {
-            string projects = Path.Combine(configDir, ProjectsFolder);
-            if (!Directory.Exists(projects)) continue;
-            try
+            // 대화 본문은 projects\<enc>\ 바로 아래에 있고 파일 이름이 세션 id(GUID)다. 서브에이전트(agent-*.jsonl)·정리 중 남은 사본
+            // (<id>.orphaned-….jsonl)·사이드카 폴더 안의 파일은 이어할 대화가 아니므로 뺀다. 폴더마다 따로 훑는다 — 열 수 없는 폴더가
+            // 하나 있다고 다른 프로젝트의 대화까지 빠지지 않게.
+            foreach (string folder in Children(Path.Combine(configDir, ProjectsFolder), Directory.EnumerateDirectories))
             {
-                candidates.AddRange(Directory.EnumerateFiles(projects, "*.jsonl", SearchOption.AllDirectories)
-                    // 대화 본문은 파일 이름이 세션 id(GUID)다. 서브에이전트(agent-*.jsonl)·정리 중 남은 사본
-                    // (<id>.orphaned-….jsonl)·사이드카 폴더 안의 파일은 이어할 대화가 아니므로 뺀다.
-                    .Where(f => ProjectFolderEncoder.IsSessionId(Path.GetFileNameWithoutExtension(f))
-                                && string.Equals(Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(f))), ProjectsFolder, StringComparison.OrdinalIgnoreCase))
-                    .Select(f => (f, File.GetLastWriteTime(f))));
+                foreach (string file in Children(folder, dir => Directory.EnumerateFiles(dir, "*.jsonl")))
+                {
+                    if (ProjectFolderEncoder.IsSessionId(Path.GetFileNameWithoutExtension(file))) candidates.Add((file, File.GetLastWriteTime(file)));
+                }
             }
-            catch { /* 폴더 접근 실패 — 다른 저장소는 계속 */ }
         }
         candidates.Sort((a, b) => b.Modified.CompareTo(a.Modified));
 
@@ -89,15 +88,23 @@ public sealed class SessionStore
         {
             if (result.Count >= max) break;
             string id = Path.GetFileNameWithoutExtension(file);
-            if (!seen.Add(id)) continue; // 프로필 폴더와 ~/.claude 양쪽에 있으면 더 최근 쪽(앞선 것)만
+            if (seen.Contains(id)) continue; // 프로필 폴더와 ~/.claude 양쪽에 있으면 더 최근 쪽(앞선 것)만
 
             try
             {
                 if (BuildEntry(p, file, id, modified) is { } entry) result.Add(entry);
+                seen.Add(id); // 읽은 뒤에 적는다 — 이 사본을 못 읽었으면 다른 쪽 사본이라도 보인다
             }
             catch { /* 한 파일이 깨져도 나머지는 계속 */ }
         }
         return result;
+    }
+
+    // 폴더 안의 것들. 없거나 열 수 없는 폴더면 비어 있는 것으로 친다.
+    private static List<string> Children(string folder, Func<string, IEnumerable<string>> list)
+    {
+        try { return Directory.Exists(folder) ? [.. list(folder)] : []; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return []; }
     }
 
     /// <summary>트랜스크립트 한 파일을 목록 항목으로. 대화가 아닌 파일(sidechain·세션유지 한마디)이면 null.</summary>
@@ -111,11 +118,16 @@ public sealed class SessionStore
         // 둘 다 대화가 진행되며 파일 끝쪽에 다시 적히므로 꼬리의 마지막 값이 현재 이름. 앞부분(FirstTitle)은 폴백.
         string? name = ReadLastTitle(file) ?? head.FirstTitle;
 
+        // 다른 폴더로 옮겨 이어한 대화(다른 PC 에서 가져온 것 등)는 앞부분에 옛 폴더가 적혀 있다. claude 는 지금 폴더의 이름으로 된
+        // projects 폴더에서 대화를 찾으므로, 이 파일이 놓인 폴더와 맞는 cwd 를 끝쪽에서 찾는다.
+        string projectFolder = Path.GetFileName(Path.GetDirectoryName(file)!);
+        string? cwd = head.Cwd is { } first && ProjectFolderEncoder.Matches(first, projectFolder) ? first : ReadLastCwd(file, projectFolder) ?? head.Cwd;
+
         return new SessionEntry
         {
             SessionId = id,
-            ProjectFolder = Path.GetFileName(Path.GetDirectoryName(file)!),
-            Cwd = head.Cwd ?? "",
+            ProjectFolder = projectFolder,
+            Cwd = cwd ?? "",
             FilePath = file,
             ProfileId = p.Id,
             ProfileName = p.Name,
@@ -135,12 +147,16 @@ public sealed class SessionStore
     ///   — "1번→2번으로 이어하고 2번에서 더 진행한 뒤 다시 1번으로" 가 최신 상태로 열리게.
     /// - 대상이 이미 더 진행됐으면(소스가 대상의 앞부분) 대상 사본을 그대로 이어간다.
     /// - 갈라졌으면 <paramref name="onConflict"/> 에 묻는다(없으면 더 최근에 수정된 쪽).
-    /// 교체할 때 기존 사본은 backups\sessions\ 에 백업한다.
+    /// 교체할 때 기존 사본은 backups\sessions\ 에 백업한다. 갈라진 사본은 백업하지 못하면 바꾸지 않고 예외를 낸다(그 사본에만 있는 대화다).
+    /// </para>
+    /// <para>
+    /// <paramref name="destIsDefault"/>(대상이 기본 계정)면 평소 <c>claude</c> 가 쓰는 ~/.claude 의 사본도 그 계정의 것으로 함께 본다 —
+    /// 거기서 더 진행했으면 그것을 이어간다. ~/.claude 의 파일은 건드리지 않는다.
     /// </para>
     /// <paramref name="overrideProjectFolder"/> 를 주면 소스 폴더명 대신 그걸 대상 enc 폴더로 쓴다
     /// (다른 PC 로 옮겨 작업 폴더가 바뀌었을 때 cwd 로 다시 인코딩한 폴더명 전달).
     /// </summary>
-    public string ImportInto(SessionEntry s, Profile dest, string? overrideProjectFolder = null, SessionConflictResolver? onConflict = null)
+    public string ImportInto(SessionEntry s, Profile dest, string? overrideProjectFolder = null, SessionConflictResolver? onConflict = null, bool destIsDefault = false)
     {
         string projectFolder = string.IsNullOrEmpty(overrideProjectFolder) ? s.ProjectFolder : overrideProjectFolder;
         // 대화 ID 와 폴더 이름은 경로와 명령줄에 그대로 쓰인다. 목록에서 온 것은 늘 이 꼴이고, 아니면 밖에서 꾸며 넣은 것이다.
@@ -150,47 +166,67 @@ public sealed class SessionStore
         Directory.CreateDirectory(destProjects);
         string destFile = Path.Combine(destProjects, s.SessionId + ".jsonl");
 
-        bool samePath = string.Equals(Path.GetFullPath(s.FilePath), Path.GetFullPath(destFile), StringComparison.OrdinalIgnoreCase);
-        bool replaced = false;
-
-        if (samePath)
+        string source = s.FilePath;
+        bool useSelected = false; // 갈라진 사본을 두고 이미 "고른 대화로"라고 답했다
+        string homeFile = Path.Combine(AppPaths.ClaudeHome, ProjectsFolder, projectFolder, s.SessionId + ".jsonl");
+        if (destIsDefault && !SamePath(homeFile, source) && File.Exists(homeFile) && IsAheadOf(homeFile, destFile))
         {
-            // 자기 자신으로 이어하기 — 손댈 것 없음.
+            switch (CompareTranscripts(source, homeFile))
+            {
+                case TranscriptRelation.DestExtendsSource:
+                    source = homeFile;
+                    break;
+                case TranscriptRelation.Diverged when !SamePath(source, destFile):
+                    if (UseSource(source, homeFile)) BackupTranscript(homeFile, s.SessionId, required: true); // 이제 목록에는 고른 쪽만 보인다
+                    else source = homeFile;
+                    useSelected = true;
+                    break;
+            }
+        }
+
+        bool replaced = false;
+        if (SamePath(source, destFile))
+        {
+            // 자기 자신으로 이어하기 — 옮길 것 없음.
         }
         else if (!File.Exists(destFile))
         {
-            File.Copy(s.FilePath, destFile);
+            SharedFile.Copy(source, destFile);
             replaced = true;
         }
         else
         {
-            bool replace = CompareTranscripts(s.FilePath, destFile) switch
+            var relation = CompareTranscripts(source, destFile);
+            replaced = relation is TranscriptRelation.SourceExtendsDest || (relation is TranscriptRelation.Diverged && (useSelected || UseSource(source, destFile)));
+            if (replaced)
             {
-                TranscriptRelation.Identical => false,
-                TranscriptRelation.SourceExtendsDest => true,
-                TranscriptRelation.DestExtendsSource => false,
-                _ => onConflict?.Invoke(new SessionConflict(
-                        File.GetLastWriteTime(s.FilePath), File.GetLastWriteTime(destFile),
-                        new FileInfo(s.FilePath).Length, new FileInfo(destFile).Length))
-                     ?? File.GetLastWriteTimeUtc(s.FilePath) > File.GetLastWriteTimeUtc(destFile),
-            };
-
-            if (replace)
-            {
-                BackupTranscript(destFile, s.SessionId);
-                File.Copy(s.FilePath, destFile, overwrite: true);
-                replaced = true;
+                BackupTranscript(destFile, s.SessionId, required: relation is TranscriptRelation.Diverged);
+                SharedFile.Copy(source, destFile);
+                PruneBackups(); // 복사한 뒤에 — 지금 되살리는 백업이 가장 오래된 것이면 정리가 그것부터 지운다
             }
         }
 
-        // 복사본은 원본의 수정 시각을 물려받는다. 오래된 세션(백업에서 되살린 것 등)이면 claude 가 이어하자마자
-        // 보관 기간이 지났다며 지울 수 있으므로, 지금 이어한 것으로 시각을 맞춘다.
-        if (replaced) TouchNow(destFile);
+        // 오래 쓰지 않은 대화(백업에서 되살린 것 등)면 claude 가 이어하자마자 보관 기간이 지났다며 지울 수 있다 — 지금 이어한 것으로 시각을 맞춘다.
+        TouchNow(destFile);
 
-        CopyLinkedSubAgents(s, destProjects, refresh: replaced);
-        CopyAccountSideData(s, dest, destProjects, refresh: replaced);
+        CopyLinkedSubAgents(source, s.SessionId, destProjects, refresh: replaced);
+        if (!s.IsFromBundle) CopyAccountSideData(source, s.SessionId, dest, destProjects, refresh: replaced);
         return s.SessionId;
+
+        bool UseSource(string from, string to) =>
+            onConflict?.Invoke(new SessionConflict(File.GetLastWriteTime(from), File.GetLastWriteTime(to), new FileInfo(from).Length, new FileInfo(to).Length))
+            ?? File.GetLastWriteTimeUtc(from) > File.GetLastWriteTimeUtc(to);
     }
+
+    private static bool SamePath(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+
+    // 기본 계정의 두 사본(~/.claude 와 계정 폴더) 가운데 ~/.claude 쪽이 지금 것인지: 더 진행됐거나, 갈라졌으면 더 최근에 쓴 쪽(목록에 보이는 쪽).
+    private static bool IsAheadOf(string homeFile, string accountFile) => !File.Exists(accountFile) || CompareTranscripts(homeFile, accountFile) switch
+    {
+        TranscriptRelation.SourceExtendsDest => true,
+        TranscriptRelation.Diverged => File.GetLastWriteTimeUtc(homeFile) > File.GetLastWriteTimeUtc(accountFile),
+        _ => false,
+    };
 
     private static void TouchNow(string file)
     {
@@ -214,10 +250,11 @@ public sealed class SessionStore
         {
             if (f.Name.Length < 36 || !Guid.TryParse(f.Name[..36], out _)) continue;
             string id = f.Name[..36];
-            if (!seen.Add(id)) continue;
+            if (seen.Contains(id)) continue;
             try
             {
                 var head = ScanHead(f.FullName);
+                seen.Add(id); // 읽은 뒤에 — 못 읽은 사본이 그 앞의 사본까지 가리지 않게
                 if (head.IsSidechain || head.IsKeepAlive) continue;
                 result.Add(new SessionEntry
                 {
@@ -258,8 +295,8 @@ public sealed class SessionStore
         const int chunk = 64 * 1024;
         byte[] ba = new byte[chunk];
         byte[] bb = new byte[chunk];
-        using FileStream fa = new(a, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using FileStream fb = new(b, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using FileStream fa = SharedFile.Open(a);
+        using FileStream fb = SharedFile.Open(b);
         long remaining = length;
         while (remaining > 0)
         {
@@ -273,21 +310,37 @@ public sealed class SessionStore
         return true;
     }
 
-    /// <summary>교체 전 대상 사본을 backups\sessions\ 에 보관한다(오래된 것부터 정리). projects 밖이라 claude 는 보지 못한다.</summary>
-    private static void BackupTranscript(string file, string sessionId)
+    /// <summary>
+    /// 교체 전 대상 사본을 backups\sessions\ 에 보관한다. projects 밖이라 claude 는 보지 못한다. <paramref name="required"/> 면(그 사본에만 있는
+    /// 대화가 있다) 보관하지 못했을 때 예외로 알려 교체를 막고, 아니면(새 사본이 다 담고 있다) 그냥 넘어간다.
+    /// </summary>
+    private static void BackupTranscript(string file, string sessionId, bool required)
     {
         try
         {
             string dir = Path.Combine(AppPaths.BackupsDir, SessionBackupsFolder);
             Directory.CreateDirectory(dir);
-            File.Copy(file, Path.Combine(dir, $"{sessionId}-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl"), overwrite: true);
+            string name = Path.Combine(dir, $"{sessionId}-{DateTime.Now:yyyyMMdd-HHmmss}"), target = name + ".jsonl";
+            for (int i = 2; File.Exists(target); i++) target = $"{name}-{i}.jsonl"; // 같은 초에 둘을 바꿔도 앞의 것을 덮지 않는다
+            SharedFile.Copy(file, target);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (required) throw new IOException(LocalizationManager.Instance.Tr("SessBackupFailed", ex.Message), ex);
+        }
+    }
 
+    /// <summary>오래된 백업과 상한을 넘은 백업을 지운다.</summary>
+    private static void PruneBackups()
+    {
+        try
+        {
             DateTime cutoff = DateTime.UtcNow - SessionBackupMaxAge;
-            var files = new DirectoryInfo(dir).GetFiles("*.jsonl").OrderByDescending(f => f.CreationTimeUtc).ToList();
+            var files = new DirectoryInfo(Path.Combine(AppPaths.BackupsDir, SessionBackupsFolder)).GetFiles("*.jsonl").OrderByDescending(f => f.CreationTimeUtc).ToList();
             foreach (var f in files.Where((f, i) => i >= MaxSessionBackups || f.CreationTimeUtc < cutoff))
                 f.Delete();
         }
-        catch { /* best effort — 백업 실패가 이어하기를 막지는 않는다 */ }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 다음에 */ }
     }
 
     /// <summary>
@@ -298,17 +351,17 @@ public sealed class SessionStore
     /// (이어하기 자체엔 없어도 되지만, 대상 계정에서 서브에이전트 상세까지 온전히 재현되도록 가져온다.)
     /// <paramref name="refresh"/> 면 본문을 교체한 경우라, 대상에 이미 있어도 소스가 더 새로우면 덮어쓴다.
     /// </summary>
-    private static void CopyLinkedSubAgents(SessionEntry s, string destProjects, bool refresh)
+    private static void CopyLinkedSubAgents(string source, string sessionId, string destProjects, bool refresh)
     {
         try
         {
-            if (Path.GetDirectoryName(s.FilePath) is not { } srcDir) return;
+            if (Path.GetDirectoryName(source) is not { } srcDir) return;
 
-            string sidecar = Path.Combine(srcDir, s.SessionId);
+            string sidecar = Path.Combine(srcDir, sessionId);
             if (Directory.Exists(sidecar))
-                CopyDirectory(sidecar, Path.Combine(destProjects, s.SessionId), overwriteOlder: refresh);
+                CopyDirectory(sidecar, Path.Combine(destProjects, sessionId), overwriteOlder: refresh);
 
-            foreach (string agentFile in LinkedSubAgentFiles(srcDir, s.SessionId))
+            foreach (string agentFile in LinkedSubAgentFiles(srcDir, sessionId))
             {
                 try { CopyFile(agentFile, Path.Combine(destProjects, Path.GetFileName(agentFile)), overwriteOlder: refresh); }
                 catch { /* 개별 서브에이전트 복사 실패는 무시(이어하기엔 필수 아님) */ }
@@ -320,20 +373,21 @@ public sealed class SessionStore
     /// <summary>
     /// 대화 본문 밖에 있지만 이어서 쓰는 데 필요한 것도 함께 옮긴다:
     /// <c>file-history\&lt;id&gt;\</c>(되감기 /rewind 체크포인트 — 없으면 이어한 대화에서 파일을 되돌릴 수 없다)와
-    /// 프로젝트 메모리 <c>projects\&lt;enc&gt;\memory\</c>(대상에 이미 있는 메모는 덮지 않는다).
+    /// 프로젝트 메모리 <c>projects\&lt;enc&gt;\memory\</c>(대상에 이미 있는 메모는 덮지 않는다). 이 PC 의 계정에서 온 대화만 —
+    /// 번들은 남이 만든 파일일 수 있고, 거기서 온 메모는 그 프로젝트의 다른 대화까지 읽게 된다.
     /// </summary>
-    private static void CopyAccountSideData(SessionEntry s, Profile dest, string destProjects, bool refresh)
+    private static void CopyAccountSideData(string source, string sessionId, Profile dest, string destProjects, bool refresh)
     {
         try
         {
-            if (SessionRetention.ConfigDirOf(s.FilePath) is not { } srcConfig) return; // 번들·백업 — 옮길 것이 없다
+            if (SessionRetention.ConfigDirOf(source) is not { } srcConfig) return; // 백업 — 옮길 것이 없다
             if (string.Equals(Path.GetFullPath(srcConfig).TrimEnd('\\'), Path.GetFullPath(dest.ConfigDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
 
-            string history = Path.Combine(srcConfig, "file-history", s.SessionId);
+            string history = Path.Combine(srcConfig, "file-history", sessionId);
             if (Directory.Exists(history))
-                CopyDirectory(history, Path.Combine(dest.ConfigDir, "file-history", s.SessionId), overwriteOlder: refresh);
+                CopyDirectory(history, Path.Combine(dest.ConfigDir, "file-history", sessionId), overwriteOlder: refresh);
 
-            string memory = Path.Combine(Path.GetDirectoryName(s.FilePath)!, "memory");
+            string memory = Path.Combine(Path.GetDirectoryName(source)!, "memory");
             if (Directory.Exists(memory)) CopyDirectory(memory, Path.Combine(destProjects, "memory"));
         }
         catch { /* best effort — 이어하기 자체는 본문만 있으면 된다 */ }
@@ -367,22 +421,24 @@ public sealed class SessionStore
         foreach (string file in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
         {
             string target = Path.Combine(dest, Path.GetRelativePath(src, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            CopyFile(file, target, overwriteOlder);
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                CopyFile(file, target, overwriteOlder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 딸린 파일 하나 때문에 나머지를 그만두지 않는다 */ }
         }
     }
 
     private static void CopyFile(string src, string dest, bool overwriteOlder)
     {
-        if (!File.Exists(dest)) { File.Copy(src, dest); return; }
-        if (overwriteOlder && File.GetLastWriteTimeUtc(src) > File.GetLastWriteTimeUtc(dest))
-            File.Copy(src, dest, overwrite: true);
+        if (!File.Exists(dest) || (overwriteOlder && File.GetLastWriteTimeUtc(src) > File.GetLastWriteTimeUtc(dest))) SharedFile.Copy(src, dest);
     }
 
     /// <summary>트랜스크립트 앞부분에서 sessionId 필드를 읽는다(없으면 null).</summary>
     private static string? ReadSessionId(string file)
     {
-        using StreamReader reader = new(file);
+        using StreamReader reader = new(SharedFile.Open(file));
         for (int i = 0; i < 5; i++)
         {
             string? line = reader.ReadLine();
@@ -414,7 +470,7 @@ public sealed class SessionStore
         bool isSidechain = false;
         bool isKeepAlive = false;
 
-        using StreamReader reader = new(file);
+        using StreamReader reader = new(SharedFile.Open(file));
         for (int i = 0; i < MaxScanLines; i++)
         {
             string? line = reader.ReadLine();
@@ -468,7 +524,7 @@ public sealed class SessionStore
         || Str(root, "promptSource") == "sdk";
 
     private static string? Str(JsonElement obj, string name) =>
-        obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? JsonText.Of(v) : null;
 
     /// <summary>
     /// 파일 끝쪽 일부만 읽어 현재 세션 이름을 찾는다: 마지막 <c>custom-title</c>(사용자가 /rename 으로 붙인 이름)이 있으면 그것,
@@ -476,22 +532,11 @@ public sealed class SessionStore
     /// </summary>
     internal static string? ReadLastTitle(string file)
     {
-        const int chunk = 128 * 1024;
         try
         {
-            using FileStream fs = new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            long start = Math.Max(0, fs.Length - chunk);
-            fs.Seek(start, SeekOrigin.Begin);
-            using StreamReader reader = new(fs);
-            string[] lines = reader.ReadToEnd().Split('\n');
-
-            // 청크 중간에서 시작했으면 첫 줄은 잘렸을 수 있으니 뒤에서부터 훑되 첫(부분) 줄은 무시.
-            int lower = start > 0 ? 1 : 0;
             string? aiTitle = null;
-            for (int i = lines.Length - 1; i >= lower; i--)
+            foreach (string line in LastLines(file, 128 * 1024))
             {
-                string line = lines[i].Trim();
-                if (line.Length == 0 || line[0] != '{') continue;
                 bool custom = line.Contains("\"custom-title\"", StringComparison.Ordinal);
                 if (!custom && (aiTitle is not null || !line.Contains("\"ai-title\"", StringComparison.Ordinal))) continue;
                 try
@@ -510,10 +555,45 @@ public sealed class SessionStore
         return null;
     }
 
+    /// <summary>파일 끝쪽에서, 이 projects 폴더에 놓이는 작업 폴더(cwd)를 찾는다. 없으면 null.</summary>
+    private static string? ReadLastCwd(string file, string projectFolder)
+    {
+        try
+        {
+            foreach (string line in LastLines(file, 1024 * 1024))
+            {
+                if (!line.Contains("\"cwd\"", StringComparison.Ordinal)) continue;
+                try
+                {
+                    using var doc = JsonDocument.Parse(line);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object && Str(doc.RootElement, "cwd") is { } cwd && ProjectFolderEncoder.Matches(cwd, projectFolder)) return cwd;
+                }
+                catch (JsonException) { /* 잘린 줄 — 계속 위로 */ }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 못 읽으면 앞부분의 값을 쓴다 */ }
+        return null;
+    }
+
+    // 파일 끝쪽 일부의 줄(JSON 객체만)을 뒤에서부터. 중간에서 시작했으면 첫 줄은 잘렸을 수 있어 버린다.
+    private static IEnumerable<string> LastLines(string file, int bytes)
+    {
+        using FileStream stream = SharedFile.Open(file);
+        long start = Math.Max(0, stream.Length - bytes);
+        stream.Seek(start, SeekOrigin.Begin);
+        using StreamReader reader = new(stream);
+        string[] lines = reader.ReadToEnd().Split('\n');
+        for (int i = lines.Length - 1; i >= (start > 0 ? 1 : 0); i--)
+        {
+            string line = lines[i].Trim();
+            if (line.StartsWith('{')) yield return line;
+        }
+    }
+
     /// <summary>메시지 content(문자열 또는 파트 배열)에서 첫 텍스트를 뽑는다.</summary>
     private static string? ExtractText(JsonElement content)
     {
-        if (content.ValueKind == JsonValueKind.String) return content.GetString();
+        if (content.ValueKind == JsonValueKind.String) return JsonText.Of(content);
         if (content.ValueKind != JsonValueKind.Array) return null;
 
         foreach (var part in content.EnumerateArray())
@@ -533,6 +613,7 @@ public sealed class SessionStore
         if (string.IsNullOrWhiteSpace(s)) return null;
         s = string.Join(' ', s.Split(['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries)).Trim();
         const int max = 140;
-        return s.Length <= max ? s : s[..max] + "…";
+        if (s.Length <= max) return s;
+        return s[..(char.IsHighSurrogate(s[max - 1]) ? max - 1 : max)] + "…"; // 이모지 가운데에서 자르지 않는다
     }
 }

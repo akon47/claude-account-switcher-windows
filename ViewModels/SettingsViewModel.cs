@@ -80,9 +80,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     private void BuildRetentionOptions()
     {
         _suppressRetention = true;
-        RetentionOptions = SessionRetention.Choices.Select(d => new RetentionOption(d, RetentionLabel(d))).ToArray();
-        SelectedRetention = RetentionOptions.FirstOrDefault(o => o.Days == _store.Data.SessionRetentionDays)
-                            ?? new RetentionOption(_store.Data.SessionRetentionDays, RetentionLabel(_store.Data.SessionRetentionDays));
+        // 선택지에 없는 값(profiles.json 을 직접 고친 경우)도 목록에 넣는다 — 목록에 없는 값은 칸이 비어 보인다.
+        int? current = _store.Data.SessionRetentionDays;
+        RetentionOptions = SessionRetention.Choices.Union([current]).Select(d => new RetentionOption(d, RetentionLabel(d))).ToArray();
+        SelectedRetention = RetentionOptions.First(o => o.Days == current);
         _suppressRetention = false;
     }
 
@@ -99,15 +100,25 @@ public sealed partial class SettingsViewModel : ObservableObject
     partial void OnSelectedRetentionChanged(RetentionOption? value)
     {
         if (_suppressRetention || value is null || value.Days == _store.Data.SessionRetentionDays) return;
-        int? previous = _store.Data.SessionRetentionDays;
-        _store.Data.SessionRetentionDays = value.Days;
+        SessionRetention.Change(_store.Data, value.Days);
         _store.Save();
+        _ = ApplyRetentionAsync();
+    }
 
+    private int _retentionRuns;
+
+    /// <summary>고른 보관 기간을 모든 설정 폴더에 맞추고 결과를 한 줄로 알린다. 맞추지 못한 계정이 있으면 그 이름을 말한다.</summary>
+    private async Task ApplyRetentionAsync()
+    {
+        int run = ++_retentionRuns;
         var profiles = _store.Data.Profiles.ToList();
         RetentionStatus = L["SetApplying"];
-        _ = Task.Run(() => SessionRetention.Apply(profiles, value.Days, previous))
-            .ContinueWith(_ => RetentionStatus = L[value.Days is null ? "RetentionAppliedDefault" : "RetentionApplied"],
-                TaskScheduler.FromCurrentSynchronizationContext());
+        var failed = await Task.Run(() => SessionRetention.Apply(profiles, _store.Data));
+        if (run != _retentionRuns) return; // 그 사이에 다시 바꿨다
+        _store.Save(); // 옛 값을 걷어 낸 폴더 기록
+        RetentionStatus = failed.Count > 0
+            ? L.Tr("RetentionFailed", string.Join(", ", failed.Select(dir => profiles.Find(p => p.ConfigDir == dir)?.Name ?? @"~\.claude")))
+            : L[_store.Data.SessionRetentionDays is null ? "RetentionAppliedDefault" : "RetentionApplied"];
     }
 
     // ---------------- 모든 계정에 같은 설정 · 폴더별 계정 ----------------

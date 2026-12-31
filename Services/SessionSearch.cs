@@ -23,7 +23,7 @@ public static class SessionSearch
         string? snippet = null;
         try
         {
-            using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using FileStream stream = SharedFile.Open(file);
             using StreamReader reader = new(stream);
             while (reader.ReadLine() is { } line)
             {
@@ -64,20 +64,20 @@ public static class SessionSearch
             if (root.TryGetProperty("isMeta", out var meta) && meta.ValueKind == JsonValueKind.True) return texts;
             if (!root.TryGetProperty("message", out var message) || !message.TryGetProperty("content", out var content)) return texts;
 
-            if (content.ValueKind == JsonValueKind.String) Add(content.GetString());
+            if (content.ValueKind == JsonValueKind.String) Add(JsonText.Of(content));
             else if (content.ValueKind == JsonValueKind.Array)
             {
                 foreach (var part in content.EnumerateArray())
                 {
                     if (part.ValueKind == JsonValueKind.Object && part.TryGetProperty("type", out var kind) && kind.GetString() == "text"
                         && part.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)
-                        Add(text.GetString());
+                        Add(JsonText.Of(text));
                 }
             }
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            // 적는 중이던 마지막 줄 등 — 건너뛴다
+            // 적는 중이던 마지막 줄 · 뜻밖의 꼴(글이 올 자리에 숫자) 등 — 건너뛴다
         }
         return texts;
 
@@ -91,6 +91,8 @@ public static class SessionSearch
     private static string Excerpt(string text, int at, int length)
     {
         int start = Math.Max(0, at - Before), end = Math.Min(text.Length, at + length + After);
+        if (start > 0 && char.IsLowSurrogate(text[start])) start--; // 이모지 가운데에서 자르지 않는다
+        if (end < text.Length && char.IsLowSurrogate(text[end])) end++;
         string piece = string.Join(' ', text[start..end].Split(['\r', '\n', '\t', ' '], StringSplitOptions.RemoveEmptyEntries));
         return (start > 0 ? "…" : "") + piece + (end < text.Length ? "…" : "");
     }

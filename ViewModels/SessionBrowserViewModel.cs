@@ -123,6 +123,10 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
         {
             // 검색어가 바뀌었다
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 찾는 사이에 대화 파일이 사라졌다 — 지금까지 찾은 것만 보인다
+        }
         finally
         {
             if (ReferenceEquals(_contentSearch, search)) IsSearchingContent = false;
@@ -133,6 +137,7 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
     public ObservableCollection<object> SelectedSessions { get; } = [];
 
     [ObservableProperty] private AccountChoice? _selectedSource;
+    [NotifyCanExecuteChangedFor(nameof(ResumeCommand))]
     [ObservableProperty] private AccountChoice? _selectedDest;
 
     [NotifyCanExecuteChangedFor(nameof(ResumeCommand))]
@@ -172,6 +177,7 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
             OnPropertyChanged(nameof(ExportSelectedText));
             ExportSelectedCommand.NotifyCanExecuteChanged();
         };
+        SessionBundle.PruneImports(); // 지난번에 다 치우지 못한, 가져오기로 풀어 둔 것
     }
 
     private static string Label(Profile p) =>
@@ -187,8 +193,10 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
 
     private AccountChoice? _lastSource;
 
+    private bool HasAccounts() => SourceAccounts.Count > 0;
+
     /// <summary>파일·백업 목록에서 계정 목록으로 돌아간다.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasAccounts))]
     private void BackToAccount()
     {
         if ((_lastSource ?? SourceAccounts.FirstOrDefault()) is not { } src) return;
@@ -213,8 +221,12 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
         bool isActive = p.Id == _store.Data.ActiveProfileId;
         try
         {
-            var list = await Task.Run(() => _sessions.ListForProfile(p, isActive));
-            if (load == _loads) ReplaceSessions(list, fromAccount: true);
+            var (list, days) = await Task.Run(() => (_sessions.ListForProfile(p, isActive), RetentionOf(p, isActive)));
+            if (load != _loads) return;
+            _retentionDays = days;
+            OnPropertyChanged(nameof(ShowRetentionHint));
+            OnPropertyChanged(nameof(RetentionHint));
+            ReplaceSessions(list, fromAccount: true);
         }
         catch (Exception ex)
         {
@@ -228,6 +240,7 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
 
     private void ReplaceSessions(IEnumerable<SessionEntry> list, bool fromAccount = false)
     {
+        foreach (var shown in _all.Take(1)) _finished.Add(shown.Entry);
         List<SessionItemViewModel> items = [];
         // 계정에서 읽은 세션은 그 폴더의 보관 기간으로 "N일 후 삭제" 를 계산한다(번들·백업은 Claude Code 가 지우지 않는다).
         Dictionary<string, int> retention = new(StringComparer.OrdinalIgnoreCase);
@@ -243,6 +256,28 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
         }
         _all = items;
         ApplyFilter();
+        DiscardFinished();
+    }
+
+    // 목록에서 내려온 번들(한 번들의 대화들은 한 폴더에 풀려 있으므로 하나만 적는다). 이어하는 중이면 끝난 뒤에 지운다.
+    private readonly List<SessionEntry> _finished = [];
+    private int _resuming;
+
+    private void DiscardFinished()
+    {
+        if (_resuming > 0 || _finished.Count == 0) return;
+        List<SessionEntry> finished = [.. _finished];
+        _finished.Clear();
+        _ = Task.Run(() => finished.ForEach(SessionBundle.Discard));
+    }
+
+    /// <summary>창이 닫힐 때: 내용 검색을 멈추고, 가져오기로 풀어 둔 것을 지운다.</summary>
+    [RelayCommand]
+    private void Closed()
+    {
+        _contentSearch?.Cancel();
+        foreach (var shown in _all.Take(1)) _finished.Add(shown.Entry);
+        DiscardFinished();
     }
 
     /// <summary>검색어로 거른 목록을 화면에 올리고, 첫 줄을 골라 둔다([이어하기]가 열자마자 눌리게).</summary>
@@ -285,21 +320,21 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
         // 이 PC 에 존재하는 작업 폴더가 있으면, 크기와 함께 포함 여부를 물어본다(무거운 폴더 제외 기준).
         // 버튼에 실제 결과를 적는다: [폴더도 넣기 (120 MB)] / [대화만].
         bool includeWorkdirs = false;
-        var (folders, bytes) = await Task.Run(() => SessionBundle.ComputeWorkdirInfo(toExport));
+        string suggested = SuggestFileName(toExport.Count); // 기다리는 사이에 다른 계정을 고를 수 있다 — 지금 정해 둔다
+        if (await MeasureWorkdirsAsync(toExport) is not var (folders, bytes)) return;
         if (folders > 0)
             includeWorkdirs = _dialogs.Confirm(L["SessExportTitle"], L.Tr("SessIncludeFolderAsk", folders, SizeFormatter.Format(bytes)),
                 L.Tr("SessIncludeFolderYes", SizeFormatter.Format(bytes)), L["SessIncludeFolderNo"]);
 
-        string suggested = SuggestFileName(toExport.Count);
         string filter = $"{L["SessBundleFilter"]}|*{SessionBundle.FileExtension}";
         if (_dialogs.ShowSaveFile(L["SessExportTitle"], filter, suggested) is not { } dest) return;
 
         try
         {
-            int n = 0;
+            SessionBundle.ExportResult result = default;
             bool ok = await _dialogs.RunWithProgress(L["SessExportTitle"], L["SessExporting"],
-                (progress, ct) => Task.Run(() => { n = SessionBundle.Export(toExport, dest, AppVersion(), includeWorkdirs, progress, ct); }, ct));
-            if (ok && _dialogs.Confirm(L["SessExportTitle"], L.Tr("SessExportDone", n, dest), L["SessExportOpenFolder"], L["SessClose"]))
+                (progress, ct) => Task.Run(() => { result = SessionBundle.Export(toExport, dest, AppVersion(), includeWorkdirs, progress, ct); }, ct));
+            if (ok && _dialogs.Confirm(L["SessExportTitle"], ExportDoneText(result, dest), L["SessExportOpenFolder"], L["SessClose"]))
             {
                 try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(SystemTools.Explorer, $"/select,\"{dest}\"") { UseShellExecute = true }); }
                 catch { /* best effort */ }
@@ -310,6 +345,40 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
             _dialogs.ShowError(ex.Message);
         }
     }
+
+    // 저장한 대화 수와 자리. 읽지 못해 빠진 것이 있으면 그것도 말한다.
+    private static string ExportDoneText(SessionBundle.ExportResult result, string dest)
+    {
+        string text = L.Tr("SessExportDone", result.Sessions, dest);
+        if (result.SkippedSessions > 0) text += "\n\n" + L.Tr("SessExportSkippedChats", result.SkippedSessions);
+        if (result.SkippedFiles > 0) text += "\n\n" + L.Tr("SessExportSkippedFiles", result.SkippedFiles);
+        return text;
+    }
+
+    /// <summary>담길 작업 폴더의 수와 크기를 잰다. 폴더가 커서 오래 걸리면 그만둘 수 있는 진행률 창을 띄운다 — 그만뒀으면 null.</summary>
+    private async Task<(int Folders, long Bytes)?> MeasureWorkdirsAsync(List<SessionEntry> toExport)
+    {
+        using CancellationTokenSource stop = new();
+        var measure = Task.Run(() => SessionBundle.ComputeWorkdirInfo(toExport, stop.Token));
+        try
+        {
+            if (await Task.WhenAny(measure, Task.Delay(MeasureQuietly)) != measure
+                && !await _dialogs.RunWithProgress(L["SessExportTitle"], L["SessMeasuring"], async (_, ct) =>
+                {
+                    using var link = ct.Register(stop.Cancel);
+                    await measure;
+                })) return null;
+            return await measure;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _dialogs.ShowError(ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>이만큼은 진행률 창 없이 기다린다(대개는 그 안에 끝난다).</summary>
+    private static readonly TimeSpan MeasureQuietly = TimeSpan.FromMilliseconds(500);
 
     // 계정 선택을 풀고(파일·백업 목록으로 넘어간다) 아직 읽고 있던 계정의 목록은 버린다.
     private void LeaveAccount()
@@ -338,7 +407,7 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
             FileSourceName = Path.GetFileName(path);
             ReplaceSessions(list);
 
-            if (Sessions.Count == 0) _dialogs.ShowInfo(L["SessImportTitle"], L["SessImportEmpty"]);
+            if (_all.Count == 0) _dialogs.ShowInfo(L["SessImportTitle"], L["SessImportEmpty"]);
         }
         catch (Exception ex)
         {
@@ -357,20 +426,36 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
         int load = ++_loads;
         IsBusy = true;
         try { list = await Task.Run(() => _sessions.ListBackups(L["SessBackupSource"])); }
-        catch (Exception ex) { _dialogs.ShowError(ex.Message); }
+        catch (Exception ex)
+        {
+            if (load != _loads) return;
+            IsBusy = false;
+            _dialogs.ShowError(ex.Message); // 보던 목록은 그대로 둔다
+            return;
+        }
         if (load != _loads) return; // 그 사이에 계정을 골랐다
 
         LeaveAccount();
         IsFileSource = true;
         FileSourceName = L["SessBackupSource"];
         ReplaceSessions(list);
-        if (Sessions.Count == 0) _dialogs.ShowInfo(L["SessBackupTitle"], L["SessBackupEmpty"]);
+        if (_all.Count == 0) _dialogs.ShowInfo(L["SessBackupTitle"], L["SessBackupEmpty"]);
     }
 
     /// <summary>보관 기간이 짧을 때(1년 미만) 목록 아래에 "N일 지난 대화는 지워져요 · 보관 기간 변경" 안내를 띄운다.</summary>
-    public bool ShowRetentionHint => !IsFileSource && _store.Data.SessionRetentionDays is null or < 365;
+    public bool ShowRetentionHint => !IsFileSource && _retentionDays < 365;
 
-    public string RetentionHint => L.Tr("SessRetentionHint", _store.Data.SessionRetentionDays ?? SessionRetention.ClaudeDefaultDays);
+    public string RetentionHint => L.Tr("SessRetentionHint", _retentionDays);
+
+    // 보고 있는 계정에 실제로 적용되는 보관 기간(앱에서 고르지 않았어도 사용자가 설정 파일에 직접 적었을 수 있다).
+    private int _retentionDays = SessionRetention.ClaudeDefaultDays;
+
+    // 기본 계정의 목록에는 ~/.claude 의 대화도 있다 — 먼저 지워지는 쪽을 말한다.
+    private static int RetentionOf(Profile p, bool isActive)
+    {
+        int own = SessionRetention.EffectiveDays(p.ConfigDir);
+        return isActive ? Math.Min(own, SessionRetention.EffectiveDays(AppPaths.ClaudeHome)) : own;
+    }
 
     partial void OnIsFileSourceChanged(bool value) => OnPropertyChanged(nameof(ShowRetentionHint));
 
@@ -379,21 +464,27 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
     private async Task OpenRetentionSettings()
     {
         _dialogs.ShowSettings();
-        OnPropertyChanged(nameof(ShowRetentionHint));
-        OnPropertyChanged(nameof(RetentionHint));
-        await Task.Delay(300); // 설정 파일 적용(백그라운드)이 끝난 뒤 다시 읽는다
+        // 설정 창이 시작한 적용이 끝난 뒤에 다시 읽는다(적용은 차례로 돌므로, 한 번 더 부르면 앞의 것이 끝나기를 기다리는 셈이다).
+        var profiles = _store.Data.Profiles.ToList();
+        await Task.Run(() => SessionRetention.Apply(profiles, _store.Data));
         if (SelectedSource is { } src) await LoadAsync(src);
     }
 
-    private bool CanResume() => SelectedSession is not null;
+    private bool CanResume() => SelectedSession is not null && SelectedDest is not null;
 
     /// <summary>선택한 세션을 대상 계정으로 이어한다(폴더 결정·복사·실행은 LaunchService).</summary>
     [RelayCommand(CanExecute = nameof(CanResume))]
     private async Task Resume()
     {
         if (SelectedSession is not { } item || SelectedDest is not { } dest) return;
+        _resuming++;
         try { await _launch.ResumeAsync(item.Entry, dest.Profile); }
         catch (Exception ex) { _dialogs.ShowError(ex.Message); }
+        finally
+        {
+            _resuming--;
+            DiscardFinished();
+        }
     }
 
     /// <summary>내보내기 기본 파일명(계정명 + 날짜 + 세션 수).</summary>

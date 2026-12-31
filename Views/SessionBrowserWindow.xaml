@@ -14,6 +14,7 @@
     WindowStartupLocation="CenterOwner"
     Icon="pack://application:,,,/Resources/app.ico"
     Style="{DynamicResource ThemedWindowStyle}"
+    b:WindowClosingCommandBehavior.Command="{Binding ClosedCommand}"
     >
     <ctrl:ThemedWindow.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
@@ -31,12 +32,13 @@
             Grid.Row="0"
             Margin="0 0 0 12"
             >
+            <!-- 창이 좁아지면 고르는 칸과 검색 칸이 줄어들어 [가져오기]가 밀려나지 않는다. 0.001* 은 넓을 때 남는 자리 -->
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="300*" MaxWidth="300" />
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="0.001*" />
+                <ColumnDefinition Width="320*" MaxWidth="340" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
@@ -49,7 +51,6 @@
                 />
             <ComboBox
                 Grid.Column="1"
-                Width="300"
                 ItemsSource="{Binding SourceAccounts}"
                 SelectedItem="{Binding SelectedSource, Mode=TwoWay}"
                 DisplayMemberPath="Display"
@@ -84,7 +85,6 @@
             <TextBox
                 x:Name="Search"
                 Grid.Column="4"
-                Width="230"
                 Margin="12 0 8 0"
                 Style="{DynamicResource SearchBoxStyle}"
                 Tag="{loc:Loc SessSearchHint}"
@@ -145,7 +145,7 @@
                         <GridView>
                             <GridViewColumn
                                 Header="{loc:Loc SessColName}"
-                                Width="260"
+                                Width="230"
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
@@ -160,12 +160,13 @@
                             </GridViewColumn>
                             <GridViewColumn
                                 Header="{loc:Loc SessColProject}"
-                                Width="140"
+                                Width="130"
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
-                                        <StackPanel Orientation="Horizontal">
+                                        <DockPanel>
                                             <TextBlock
+                                                DockPanel.Dock="Left"
                                                 Text="📁"
                                                 Margin="0 0 4 0"
                                                 ToolTip="{loc:Loc SessHasFolderTip}"
@@ -177,14 +178,14 @@
                                                 TextTrimming="CharacterEllipsis"
                                                 Foreground="{DynamicResource SageMistBrush}"
                                                 />
-                                        </StackPanel>
+                                        </DockPanel>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
                             <!-- 마지막 사용 + 곧 지워질 대화는 "N일 후 삭제"(주황). 툴팁에 지워지는 날짜. -->
                             <GridViewColumn
                                 Header="{loc:Loc SessColWhen}"
-                                Width="130"
+                                Width="200"
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
@@ -204,7 +205,7 @@
                             </GridViewColumn>
                             <GridViewColumn
                                 Header="{loc:Loc SessColPreview}"
-                                Width="300"
+                                Width="270"
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
@@ -270,9 +271,9 @@
             >
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="0.001*" />
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="280*" MaxWidth="280" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
@@ -301,13 +302,11 @@
                 Grid.Column="2"
                 Text="{loc:Loc SessDestLabel}"
                 VerticalAlignment="Center"
-                Margin="0 0 8 0"
+                Margin="8 0 8 0"
                 Foreground="{DynamicResource WhiteBrush}"
                 />
             <ComboBox
                 Grid.Column="3"
-                HorizontalAlignment="Left"
-                Width="280"
                 ItemsSource="{Binding DestAccounts}"
                 SelectedItem="{Binding SelectedDest, Mode=TwoWay}"
                 DisplayMemberPath="Display"

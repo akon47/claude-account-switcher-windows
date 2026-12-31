@@ -105,7 +105,7 @@ public sealed class SessionKeepAliveService
                 if (p.KeepAliveSchedule is { } now && KeepAliveScheduler.CurrentSlot(now, DateTime.Now) is null) continue;
                 bool useHome = p.Id == _store.Data.ActiveProfileId && File.Exists(AppPaths.ClaudeCredentials) && ProfileStore.HomeBelongsTo(p);
                 // headless 실행도 Claude Code 의 오래된 대화 정리를 돌린다 → 그 전에 보관 기간을 맞춰 둔다.
-                SessionRetention.Ensure(useHome ? AppPaths.ClaudeHome : p.ConfigDir, _store.Data.SessionRetentionDays);
+                SessionRetention.Ensure(useHome ? AppPaths.ClaudeHome : p.ConfigDir, _store.Data);
                 if (Launcher.FireKeepAlive(p, useHome)) _lastFired[p.Id] = DateTime.UtcNow;
             }
         }

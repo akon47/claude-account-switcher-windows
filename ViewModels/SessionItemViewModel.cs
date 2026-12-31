@@ -57,7 +57,7 @@ public sealed class SessionItemViewModel
     };
 
     /// <summary>마지막 사용 칸의 툴팁: 정확한 시각 + (보관 기간이 있으면) 언제 지워지는지.</summary>
-    public string WhenTip => RetentionDays is int days
+    public string WhenTip => RetentionDays is int days && SessionRetention.DeletesAt(Entry.LastModified, days) != DateTime.MaxValue
         ? LocalizationManager.Instance.Tr("SessWhenTip", Entry.LastModified.ToString("g"), SessionRetention.DeletesAt(Entry.LastModified, days).ToString("d"), days)
         : Entry.LastModified.ToString("g");
 

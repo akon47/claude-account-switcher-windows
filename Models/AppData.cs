@@ -158,6 +158,9 @@ public sealed class AppData
     /// </summary>
     public int? SessionRetentionDays { get; set; }
 
+    /// <summary>예전에 고른 보관 기간 가운데 아직 걷어 내지 못한 폴더가 있을 수 있는 것. 고른 적이 없으면 null.</summary>
+    public RetentionCleanup? RetentionCleanup { get; set; }
+
     /// <summary>
     /// ~/.claude 의 지침·스킬·에이전트·명령·규칙·MCP 서버를 모든 계정에서 쓰게 할지(<c>SharedConfig</c>). null = 아직 고른 적 없음(꺼진 것으로
     /// 다루고 관리 창에 한 번 알린다). 처음 설치한 사용자는 켜진 채로 시작한다.
@@ -187,4 +190,11 @@ public sealed class AppData
 
     /// <summary>"창을 닫아도 트레이에서 계속 실행됩니다" 안내를 이미 보였는지(최초 1회만).</summary>
     public bool CloseToTrayHintShown { get; set; }
+}
+
+/// <summary>앱이 설정 폴더들에 써 둔 보관 기간 값과, 이미 걷어 낸 폴더. 배열은 통째로 바꾼다(저장하는 사이에 고쳐지지 않게).</summary>
+public sealed class RetentionCleanup
+{
+    public int[] Values { get; set; } = [];
+    public string[] Done { get; set; } = [];
 }

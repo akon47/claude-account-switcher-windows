@@ -409,7 +409,7 @@
                                 />
                             <ComboBox
                                 Grid.Column="1"
-                                Width="220"
+                                MinWidth="220"
                                 HorizontalAlignment="Left"
                                 ItemsSource="{Binding RetentionOptions}"
                                 DisplayMemberPath="Display"

@@ -26,6 +26,9 @@ public static partial class ProjectFolderEncoder
         return s[..MaxLength] + "-" + ToBase36(Math.Abs((long)h));
     }
 
+    /// <summary>이 작업 폴더의 대화가 이 projects 폴더에 놓이는지(드라이브 글자의 대소문자는 가리지 않는다).</summary>
+    public static bool Matches(string cwd, string projectFolder) => string.Equals(Encode(cwd), projectFolder, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// claude 가 만드는 projects 폴더 이름의 꼴인지(영숫자와 '-'. 예전 이름을 생각해 '_' 와 '.' 까지 받는다). 밖에서 온 이름(다른 PC 에서 가져온 번들 등)을 경로에 쓰기 전에 확인한다 —
     /// <c>..</c> 나 경로 구분자가 든 이름은 계정 폴더 밖을 가리킨다.

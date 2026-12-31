@@ -276,7 +276,8 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         string id = sessions.ImportInto(entry, dest, projectFolder,
             c => dialogs.Confirm(L["SessResumeTitle"],
                 L.Tr("SessReplaceAsk", dest.Name, c.SourceModified.ToString("g"), c.DestModified.ToString("g")),
-                L["SessReplaceUseSelected"], L.Tr("SessReplaceKeep", dest.Name)));
+                L["SessReplaceUseSelected"], L.Tr("SessReplaceKeep", dest.Name)),
+            destIsDefault: dest.Id == store.Data.ActiveProfileId);
         PrepareConfig(dest);
         // 대화는 시작한 계정을 기억한다(2.1.341+). 다른 계정에서 온 대화면 claude 가 다시 묻거나 멈추므로, 앱에서 이미 확인받은
         // 이어하기에는 "지금 계정으로 계속"을 붙인다. 예전에 복사해 온 대화일 수도 있어 같은 계정이어도 붙인다(해가 없다).
@@ -286,6 +287,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         Run(dest, Launcher.PrepareInProfile(dest, cwd, store.Data.Shell, skip, store.Data.StatusLine, resumeSessionId: id, allowAccountSwitch: allowSwitch,
                 statusBridge: tab || store.Data.OpenInApp == true, runAsAdmin: admin),
             TerminalKind.Chat, tab, admin);
+        RememberFolder(cwd); // 다른 폴더로 옮겨 이어한 대화는 다음에 이 목록에서 폴더를 알아본다(ResolveTargetFolderAsync)
         dest.LastUsed = DateTime.Now;
         store.Save();
         return true;
@@ -298,8 +300,13 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     /// </summary>
     private async Task<(string Cwd, string ProjectFolder)?> ResolveTargetFolderAsync(SessionEntry entry)
     {
+        // 다른 폴더로 옮겨 온 뒤 아직 한 마디도 하지 않은 대화에는 옛 폴더만 적혀 있다 — 그때 고른 폴더를 최근 폴더에서 찾는다.
+        if (!entry.IsFromBundle && !entry.IsBackup && !ProjectFolderEncoder.Matches(entry.Cwd, entry.ProjectFolder)
+            && store.Data.RecentWorkingDirs.FirstOrDefault(d => ProjectFolderEncoder.Matches(d, entry.ProjectFolder)) is { } moved && Directory.Exists(moved))
+            return (moved, entry.ProjectFolder);
+
         // 원본 폴더가 이 PC 에 있으면 그대로 사용(로컬 파일 재사용).
-        if (!string.IsNullOrEmpty(entry.Cwd) && Directory.Exists(entry.Cwd))
+        if (SessionFolders.Exists(entry, store.Data.RecentWorkingDirs))
             return (entry.Cwd, entry.ProjectFolder);
 
         // (A) 번들에 작업 폴더가 함께 담김 → 복원할지 물어보고, 예면 위치를 골라 복원.
@@ -312,9 +319,12 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
                 if (string.IsNullOrEmpty(parent)) return null;
 
                 string destFolder = Path.Combine(parent, folderName);
+                int failed = 0;
                 bool ok = await dialogs.RunWithProgress(L["SessResumeTitle"], L.Tr("SessRestoring", folderName),
-                    (progress, ct) => Task.Run(() => SessionBundle.RestoreWorkdir(bundled, destFolder, progress, ct), ct));
-                return ok ? (destFolder, ProjectFolderEncoder.Encode(destFolder)) : null;
+                    (progress, ct) => Task.Run(() => failed = SessionBundle.RestoreWorkdir(bundled, destFolder, progress, ct), ct));
+                if (!ok) return null;
+                if (failed > 0) dialogs.ShowInfo(L["SessResumeTitle"], L.Tr("SessRestorePartial", failed));
+                return (destFolder, ProjectFolderEncoder.Encode(destFolder));
             }
             // 아니오 → 아래 '폴더 직접 선택'으로 넘어간다.
         }
@@ -341,7 +351,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     private void PrepareConfig(Profile p)
     {
         store.RefreshLoginFromHome(p);
-        SessionRetention.Ensure(p.ConfigDir, store.Data.SessionRetentionDays);
+        SessionRetention.Ensure(p.ConfigDir, store.Data);
         if (store.Data.ShareConfig is { } share) SharedConfig.Apply(p, share);
 
         // 앱 안 탭: claude 가 권한 확인·질문의 답을 기다릴 때 탭이 알 수 있게 훅을 걸어 둔다(탭이 아니면 훅은 아무 일도 하지 않는다).
