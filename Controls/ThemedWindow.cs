@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -97,6 +98,7 @@ public partial class ThemedWindow : Window
         Theming.ThemeManager.Changed += ApplyDwmAttributes; // 테마가 바뀌면 시스템이 그리는 프레임도 맞춘다
         TextClarity.Apply(this, VisualTreeHelper.GetDpi(this));
         UpdateContentMargin();
+        FitToScreen();
     }
 
     protected override void OnClosed(EventArgs e)
@@ -110,6 +112,21 @@ public partial class ThemedWindow : Window
         base.OnDpiChanged(oldDpi, newDpi);
         TextClarity.Apply(this, newDpi);
         UpdateContentMargin();
+        FitToScreen();
+    }
+
+    private double? _ownMaxHeight;
+
+    /// <summary>내용에 맞춰 크는 창이 화면보다 커지지 않게 한다(배율이 높은 작은 화면에서 버튼 줄이 화면 밖으로 나간다). 넘치는 본문은 창이 스크롤한다.</summary>
+    private void FitToScreen()
+    {
+        if (SizeToContent == SizeToContent.Manual) return;
+        // 가운데에 놓일 창(Owner)이 있는 화면을 본다 — 이 창은 아직 제자리에 놓이기 전이다.
+        Window at = Owner ?? this;
+        NativeMethods.MonitorInfo info = new() { Size = Marshal.SizeOf<NativeMethods.MonitorInfo>() };
+        if (!NativeMethods.GetMonitorInfo(NativeMethods.MonitorFromWindow(new WindowInteropHelper(at).Handle, NativeMethods.MonitorDefaultToNearest), ref info)) return;
+        _ownMaxHeight ??= MaxHeight;
+        MaxHeight = Math.Min(_ownMaxHeight.Value, (info.Work.Bottom - info.Work.Top) / VisualTreeHelper.GetDpi(at).DpiScaleY);
     }
 
     /// <summary>

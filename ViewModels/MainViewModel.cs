@@ -180,6 +180,8 @@ public sealed partial class MainViewModel : ObservableObject
         _ = CheckCredentialStoreAsync();
 
         UpdateHomeLogin();
+        OnPropertyChanged(nameof(UnlistedHomeLoginText)); // 언어를 바꿨을 수 있다
+        OnPropertyChanged(nameof(CaptureButtonText));
         Cli.Refresh();
         AnnounceCompletedLogins();
         _ = RefreshUsageAsync(forceUsage);
@@ -231,7 +233,9 @@ public sealed partial class MainViewModel : ObservableObject
     private void EnableTabs()
     {
         SetOpensTabs(true);
-        ShowToast(L["ToastTabsOn"], ToastKind.Success, L["ToastUndo"], new RelayCommand(() => SetOpensTabs(false)));
+        // 관리자 권한으로 실행을 켜 두었으면 탭으로 열리지 않는다 — 켰는데 왜 새 창인지 말해 준다.
+        bool admin = _store.Data.RunAsAdmin;
+        ShowToast(L[admin ? "SetOpenInAppAdmin" : "ToastTabsOn"], admin ? ToastKind.Info : ToastKind.Success, L["ToastUndo"], new RelayCommand(() => SetOpensTabs(false)));
     }
 
     /// <summary>안내 띠의 [괜찮아요]: 예전처럼 새 창으로 열고, 다시 묻지 않는다(설정에서 켤 수 있다).</summary>
@@ -259,17 +263,18 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private async Task EnableShare()
     {
-        await SetShareAsync(true);
-        ShowToast(L["ToastShareOn"], ToastKind.Success, L["ToastUndo"], new AsyncRelayCommand(() => SetShareAsync(false)));
+        var missed = await SetShareAsync(true);
+        ShowToast(missed.Count == 0 ? L["ToastShareOn"] : L.Tr("SharePartial", string.Join(", ", missed.Select(p => p.Name))),
+            missed.Count == 0 ? ToastKind.Success : ToastKind.Warning, L["ToastUndo"], new AsyncRelayCommand(() => SetShareAsync(false)));
     }
 
     [RelayCommand]
     private Task DismissShareIntro() => SetShareAsync(false);
 
-    private async Task SetShareAsync(bool value)
+    private Task<List<Profile>> SetShareAsync(bool value)
     {
         ShowShareIntro = false;
-        await _launch.SetShareConfigAsync(value);
+        return _launch.SetShareConfigAsync(value);
     }
 
     /// <summary>로그인이 앱이 읽을 수 없는 곳(Windows 자격 증명 관리자)으로 옮겨 간 계정이 있다.</summary>
@@ -320,8 +325,10 @@ public sealed partial class MainViewModel : ObservableObject
                 if (ProfileStore.FinishedRelogin(p) is not { } account) continue;
                 CloseLoginTabs(p);
 
-                bool same = string.IsNullOrEmpty(p.Email) || string.Equals(p.Email, account.Email, StringComparison.OrdinalIgnoreCase);
-                if (!same && !_dialogs.Confirm(L["MsgReloginTitle"], L.Tr("MsgReloginOther", p.Name, p.Email!, account.Email!),
+                // 같은 이메일이라도 조직(개인 · 팀)이 다르면 다른 계정이다 — 그때는 이메일만 보여서는 가릴 수 없으니 조직도 적는다.
+                bool sameEmail = string.Equals(p.Email, account.Email, StringComparison.OrdinalIgnoreCase);
+                string from = sameEmail ? $"{p.Email} ({p.OrganizationName})" : p.Email!, to = sameEmail ? $"{account.Email} ({account.OrganizationName})" : account.Email!;
+                if (!ProfileStore.IsSameAccount(p, account) && !_dialogs.Confirm(L["MsgReloginTitle"], L.Tr("MsgReloginOther", p.Name, from, to),
                         L["MsgReloginOtherOk"], L["MsgReloginOtherCancel"]))
                 {
                     ProfileStore.DiscardRelogin(p);
@@ -455,6 +462,17 @@ public sealed partial class MainViewModel : ObservableObject
             IsRefreshing = false;
             UsageUpdated?.Invoke();
         }
+    }
+
+    /// <summary>다른 곳(10분마다의 조회 · 탭의 claude)에서 안 이 계정의 한도와 로그인 상태를 목록에 옮긴다. 목록을 다시 읽지 않는다 — 탭이 자주 알려 온다.</summary>
+    public void ShowUsage(Profile p)
+    {
+        if (Find(p) is { IsApiKey: false, HasCredentials: true } row)
+        {
+            (row.StatusKind, row.Status) = ResolveStatus(row.Profile, true, row.Profile.Id == _store.Data.ActiveProfileId);
+            ApplyUsage(row, row.Profile.LastUsage, loading: false);
+        }
+        UsageUpdated?.Invoke();
     }
 
     /// <summary>조회가 0.3초 넘게 걸릴 때만 진행줄을 보인다(캐시로 바로 끝나는 새로고침마다 깜빡이지 않게).</summary>
@@ -625,7 +643,12 @@ public sealed partial class MainViewModel : ObservableObject
         if (Target(item) is not { } row) return;
         SelectedProfile = row;
         row.IsRenameRequested = true;
+        RenamingProfile = row;
     }
+
+    /// <summary>이름을 고치려는 행. 목록이 이 행을 화면 안으로 굴려 온다 — 화면 밖의 행은 만들어져 있지 않아 고칠 칸이 없다.</summary>
+    [ObservableProperty]
+    private ProfileItemViewModel? _renamingProfile;
 
     /// <summary>
     /// 새 계정 추가: claude 가 없으면 설치부터 → 이름 → 격리 폴더로 `claude auth login`. 로그인이 끝나면 파일 감시가 목록을

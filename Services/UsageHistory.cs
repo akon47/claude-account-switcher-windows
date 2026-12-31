@@ -38,7 +38,7 @@ public sealed class UsageHistory
         {
             var samples = Load(now);
             if (_last.TryGetValue(accountId, out var last) && last.Session == sample.Session && last.Weekly == sample.Weekly
-                && sample.Time - last.Time < Heartbeat.TotalSeconds) return;
+                && sample.Time - last.Time is >= 0 and var age && age < Heartbeat.TotalSeconds) return; // 음수 = 시계를 되돌렸다
             samples.Add(sample);
             _last[accountId] = sample;
             if (AppPaths.IsReadOnly) return;
@@ -50,8 +50,9 @@ public sealed class UsageHistory
     /// <summary>한 계정의 기록(시간 순).</summary>
     public IReadOnlyList<UsageSample> For(string accountId, DateTimeOffset since)
     {
-        long from = since.ToUnixTimeSeconds();
-        lock (_lock) return Load(DateTimeOffset.Now).Where(s => s.AccountId == accountId && s.Time >= from).OrderBy(s => s.Time).ToList();
+        // 시계가 앞서 있던 동안 적힌 것(지금보다 뒤)은 그리지 않는다 — 언제의 값인지 알 수 없다. 1분은 어긋날 수 있다.
+        long from = since.ToUnixTimeSeconds(), to = DateTimeOffset.Now.AddMinutes(1).ToUnixTimeSeconds();
+        lock (_lock) return Load(DateTimeOffset.Now).Where(s => s.AccountId == accountId && s.Time >= from && s.Time <= to).OrderBy(s => s.Time).ToList();
     }
 
     private List<UsageSample> Load(DateTimeOffset now)

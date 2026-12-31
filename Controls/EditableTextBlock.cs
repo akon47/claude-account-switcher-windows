@@ -20,10 +20,9 @@ public sealed class EditableTextBlock : Control
         nameof(Text), typeof(string), typeof(EditableTextBlock),
         new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault));
 
-    private static readonly DependencyPropertyKey IsEditingKey = DependencyProperty.RegisterReadOnly(
+    /// <summary>고치는 중인지. 이 컨트롤만 바꾸지만, VM 이 받아 보게(OneWayToSource) 읽기 전용으로 두지 않는다 — 읽기 전용 속성에는 바인딩을 걸 수 없다.</summary>
+    public static readonly DependencyProperty IsEditingProperty = DependencyProperty.Register(
         nameof(IsEditing), typeof(bool), typeof(EditableTextBlock), new FrameworkPropertyMetadata(false));
-
-    public static readonly DependencyProperty IsEditingProperty = IsEditingKey.DependencyProperty;
 
     public static readonly DependencyProperty AcceptCommandProperty = DependencyProperty.Register(
         nameof(AcceptCommand), typeof(ICommand), typeof(EditableTextBlock), new PropertyMetadata(null));
@@ -65,6 +64,7 @@ public sealed class EditableTextBlock : Control
 
     private TextBox? _textBox;
     private string? _originalText;
+    private bool _committing;
 
     public string Text
     {
@@ -75,7 +75,7 @@ public sealed class EditableTextBlock : Control
     public bool IsEditing
     {
         get => (bool)GetValue(IsEditingProperty);
-        private set => SetValue(IsEditingKey, value);
+        set => SetCurrentValue(IsEditingProperty, value);
     }
 
     public ICommand? AcceptCommand
@@ -136,7 +136,18 @@ public sealed class EditableTextBlock : Control
         });
     }
 
-    private void OnTextBoxLostFocus(object sender, KeyboardFocusChangedEventArgs e) => Commit();
+    private void OnTextBoxLostFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (!IsOwnMenu(e.NewFocus)) Commit();
+    }
+
+    // 입력칸의 우클릭 메뉴(잘라내기 · 붙여넣기)가 포커스를 가져간 것은 고치기를 끝낸 것이 아니다. 메뉴가 닫히면 돌아온다.
+    private bool IsOwnMenu(IInputElement? focus)
+    {
+        for (var node = focus as DependencyObject; node is not null; node = LogicalTreeHelper.GetParent(node))
+            if (node is ContextMenu menu) return ReferenceEquals(menu.PlacementTarget, _textBox);
+        return false;
+    }
 
     private void OnTextBoxKeyDown(object sender, KeyEventArgs e)
     {
@@ -155,18 +166,25 @@ public sealed class EditableTextBlock : Control
 
     private void Commit()
     {
-        if (!IsEditing) return;
-        IsEditing = false;
-
-        // 값이 바뀐 경우에만 확정 커맨드 실행 (Text는 양방향 바인딩으로 이미 최신)
-        if (Text != _originalText && AcceptCommand?.CanExecute(AcceptCommandParameter) == true)
-            AcceptCommand.Execute(AcceptCommandParameter);
+        if (!IsEditing || _committing) return;
+        _committing = true;
+        try
+        {
+            // 값이 바뀐 경우에만 확정 커맨드 실행 (Text는 양방향 바인딩으로 이미 최신). 끝났다고 알리기 전에 한다 — 그 소식에 VM 이 고친 글을 비운다.
+            if (Text != _originalText && AcceptCommand?.CanExecute(AcceptCommandParameter) == true)
+                AcceptCommand.Execute(AcceptCommandParameter);
+        }
+        finally
+        {
+            _committing = false;
+            IsEditing = false;
+        }
     }
 
     private void CancelEdit()
     {
         if (!IsEditing) return;
-        IsEditing = false;
         SetCurrentValue(TextProperty, _originalText); // 원래 값 복원
+        IsEditing = false;
     }
 }

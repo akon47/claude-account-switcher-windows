@@ -106,9 +106,15 @@ public sealed class TerminalWorkspace
                      ?? SessionUsage.Merge(p.LastUsage, status.Session, status.Weekly, DateTimeOffset.Now);
         if (ReferenceEquals(merged, p.LastUsage)) return;
         p.LastUsage = merged;
+        ShareUsage(p);
+    }
+
+    /// <summary>이 계정이 새로 안 한도·로그인 상태를 같은 계정을 보는 모든 곳에 알린다.</summary>
+    internal void ShareUsage(Profile p)
+    {
         // 탭이 든 계정 객체가 목록의 것과 다를 수 있다(다시 붙은 탭) — 같은 계정이면 함께 맞춘다.
-        foreach (var other in _terminals.Sessions.Select(s => s.Profile).Where(o => o.Id == p.Id && !ReferenceEquals(o, p))) other.LastUsage = merged;
-        if (Store?.Data.Profiles.FirstOrDefault(o => o.Id == p.Id) is { } listed) listed.LastUsage = merged;
+        var others = _terminals.Sessions.Select(s => s.Profile).Concat(Store?.Data.Profiles ?? []).Where(o => o.Id == p.Id && !ReferenceEquals(o, p));
+        foreach (var other in others) (other.LastUsage, other.NeedsRelogin) = (p.LastUsage, p.NeedsRelogin);
         UsageReported?.Invoke(p);
     }
 

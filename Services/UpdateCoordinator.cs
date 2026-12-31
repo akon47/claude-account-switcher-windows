@@ -102,7 +102,8 @@ public sealed partial class UpdateCoordinator : ObservableObject
     /// <summary>사용자가 관리 창을 다시 열었다: 마지막 확인이 오래됐으면 다시 확인한다.</summary>
     public void CheckIfStale()
     {
-        if (_timer is not null && _checkedAt != default && DateTime.UtcNow - _checkedAt > StaleAge) _ = CheckQuietlyAsync();
+        // 나이가 음수면 시계를 되돌린 것이다 — 언제 확인했는지 알 수 없으니 다시 확인한다.
+        if (_timer is not null && _checkedAt != default && DateTime.UtcNow - _checkedAt is var age && (age > StaleAge || age < TimeSpan.Zero)) _ = CheckQuietlyAsync();
     }
 
     private async Task CheckQuietlyAsync()

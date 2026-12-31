@@ -91,6 +91,14 @@ public static class CredentialsSync
         return order != 0 ? order > 0 : File.GetLastWriteTimeUtc(candidate) > File.GetLastWriteTimeUtc(current);
     }
 
+    /// <summary>
+    /// 두 파일이 같은 계정의 같은 로그인인지(그 뒤에 토큰이 갱신됐어도). 로그인의 기한은 써도 늘어나지 않으므로 기한이 다르면 따로 한 로그인이다.
+    /// 계정이 적혀 있지 않으면 false.
+    /// </summary>
+    public static bool IsSameLogin(string a, string b) =>
+        TryRead(a) is { Account: not null } x && TryRead(b) is { } y && x.Account == y.Account
+        && (x.LoginEndsAtMs == 0 || y.LoginEndsAtMs == 0 || Math.Abs(x.LoginEndsAtMs - y.LoginEndsAtMs) <= 60_000);
+
     /// <summary>그 로그인 파일이 어느 계정·조직의 것인지("계정/조직"). 예전 로그인 파일에는 없다(null).</summary>
     public static string? AccountOf(string path) => TryRead(path)?.Account;
 

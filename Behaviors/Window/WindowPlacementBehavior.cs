@@ -1,6 +1,8 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using ClaudeAccountSwitcher.Controls;
 using ClaudeAccountSwitcher.Models;
 
@@ -48,13 +50,10 @@ public static class WindowPlacementBehavior
             return;
         }
 
-        // 최소 크기보다 작거나 가상 화면(모든 모니터)과 겹치지 않으면 기억값을 버리고 기본 위치로.
+        // 최소 크기보다 작거나 제목 표시줄이 어느 화면에도 보이지 않으면 기억값을 버리고 기본 위치로.
         if (p.Width < w.MinWidth || p.Height < w.MinHeight) { FitToScreen(w); return; }
         Rect saved = new(p.Left, p.Top, p.Width, p.Height);
-        Rect screen = new(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
-                          SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
-        Rect visible = Rect.Intersect(saved, screen);
-        if (visible.IsEmpty || visible.Width < 100 || visible.Height < 60) { FitToScreen(w); return; } // 타이틀바를 잡을 만큼은 보여야 한다
+        if (!IsTitleVisible(saved, WorkAreas(w))) { FitToScreen(w); return; }
 
         w.WindowStartupLocation = WindowStartupLocation.Manual;
         // 값을 먼저 다 읽어 둔 것(saved)으로 놓는다: 하나를 바꿀 때마다 "자리가 바뀌었다"가 와서 기억값(p)이 그 순간의 자리로 고쳐진다.
@@ -72,6 +71,34 @@ public static class WindowPlacementBehavior
         if (FloatingWindow.WorkAreaOf(w) is not { } area) return;
         if (w.Width > area.Width) (w.Width, w.Left) = (area.Width, area.Left);
         if (w.Height > area.Height) (w.Height, w.Top) = (area.Height, area.Top);
+    }
+
+    private const double TitleHeight = 32;
+
+    /// <summary>
+    /// 그 자리에 놓으면 제목 표시줄을 잡을 수 있는지. 모든 모니터를 두른 네모로 재면 안 된다 — 높이가 다른 모니터 사이의 빈 곳이나
+    /// 작업 표시줄 밑에 놓인 창은 네모 안에 있어도 보이지 않는다.
+    /// </summary>
+    public static bool IsTitleVisible(Rect window, IEnumerable<Rect> workAreas)
+    {
+        Rect title = new(window.Left, window.Top, window.Width, TitleHeight);
+        return workAreas.Any(area => Rect.Intersect(title, area) is { IsEmpty: false, Width: >= 100, Height: >= TitleHeight / 2 });
+    }
+
+    // 모니터마다 작업 표시줄을 뺀 자리(이 창의 단위로).
+    private static List<Rect> WorkAreas(Window w)
+    {
+        var dpi = VisualTreeHelper.GetDpi(w);
+        List<Rect> areas = [];
+        NativeMethods.EnumDisplayMonitors(0, 0, (monitor, _, _, _) =>
+        {
+            NativeMethods.MonitorInfo info = new() { Size = Marshal.SizeOf<NativeMethods.MonitorInfo>() };
+            if (NativeMethods.GetMonitorInfo(monitor, ref info))
+                areas.Add(new Rect(info.Work.Left / dpi.DpiScaleX, info.Work.Top / dpi.DpiScaleY,
+                    (info.Work.Right - info.Work.Left) / dpi.DpiScaleX, (info.Work.Bottom - info.Work.Top) / dpi.DpiScaleY));
+            return true;
+        }, 0);
+        return areas;
     }
 
     private static void OnClosing(object? sender, EventArgs e)

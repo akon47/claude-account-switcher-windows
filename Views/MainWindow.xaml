@@ -383,6 +383,7 @@
                     SelectedItem="{Binding SelectedProfile, Mode=TwoWay}"
                     b:ListViewDragReorderBehavior.Command="{Binding ReorderCommand}"
                     b:ListViewRenameOnF2Behavior.IsEnabled="True"
+                    b:ListViewRenameOnF2Behavior.Target="{Binding RenamingProfile, Mode=TwoWay}"
                     >
                     <ListView.InputBindings>
                         <KeyBinding Key="Return" Command="{Binding SwitchCommand}" />
@@ -393,6 +394,7 @@
                         <Style TargetType="ListViewItem" BasedOn="{StaticResource {x:Type ListViewItem}}">
                             <Setter Property="b:DoubleClickCommandBehavior.Command"
                                     Value="{Binding DataContext.SwitchCommand, RelativeSource={RelativeSource AncestorType=ListView}}" />
+                            <Setter Property="b:DoubleClickCommandBehavior.CommandParameter" Value="{Binding}" />
                             <Setter Property="ContextMenu" Value="{StaticResource RowMenu}" />
                             <Setter Property="ToolTip" Value="{Binding RowTip}" />
                             <Setter Property="ToolTipService.InitialShowDelay" Value="900" />
@@ -417,6 +419,7 @@
                                                 FontWeight="SemiBold"
                                                 EditOnDoubleClick="False"
                                                 IsEditRequested="{Binding IsRenameRequested, Mode=TwoWay}"
+                                                IsEditing="{Binding IsEditingName, Mode=OneWayToSource}"
                                                 AcceptCommand="{Binding DataContext.RenameProfileCommand, RelativeSource={RelativeSource AncestorType={x:Type ListView}}}"
                                                 AcceptCommandParameter="{Binding}"
                                                 />
@@ -719,6 +722,7 @@
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
+                                        <ctrl:AutoWidthCell>
                                         <Grid HorizontalAlignment="Right" Margin="0 0 4 0">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
@@ -791,6 +795,7 @@
                                                 b:MenuBehaviors.IsDropDown="True"
                                                 />
                                         </Grid>
+                                        </ctrl:AutoWidthCell>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
@@ -835,32 +840,34 @@
                         TextAlignment="Center"
                         Foreground="{DynamicResource SageMistBrush}"
                         />
-                    <StackPanel
-                        Orientation="Horizontal"
+                    <!-- 둘이 한 줄에 안 들어가면(긴 이메일 · 긴 언어) 다음 줄로 -->
+                    <ctrl:CenteredWrapPanel
                         HorizontalAlignment="Center"
-                        Margin="0 18 0 0"
+                        Margin="0 14 0 0"
                         >
                         <!-- 이 PC 에 로그인돼 있으면 "그 계정 가져오기"가 주 버튼, 아니면 "로그인"이 주 버튼 -->
                         <Button
-                            Content="{Binding CaptureButtonText}"
-                            Margin="0 0 8 0"
+                            Margin="4 4"
                             Command="{Binding CaptureCommand}"
                             Style="{DynamicResource AccentButtonStyle}"
                             Visibility="{Binding HasHomeLogin, Converter={StaticResource BoolToVisibility}}"
-                            />
-                        <Button Content="{loc:Loc BtnAddLogin}" Command="{Binding AddNewCommand}">
+                            >
+                            <TextBlock Text="{Binding CaptureButtonText}" TextTrimming="CharacterEllipsis" />
+                        </Button>
+                        <Button Margin="4 4" Content="{loc:Loc BtnAddLogin}" Command="{Binding AddNewCommand}">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding HasHomeLogin}" Value="True">
                                             <Setter Property="Background" Value="{DynamicResource CharcoalAshBrush}" />
                                             <Setter Property="BorderBrush" Value="{DynamicResource DimGrayBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource WhiteBrush}" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </Button.Style>
                         </Button>
-                    </StackPanel>
+                    </ctrl:CenteredWrapPanel>
                     <!-- 구독이 아니라 API 키로 쓰는 사람을 위한 셋째 길(주 버튼 둘과 겨루지 않게 링크로) -->
                     <Button
                         Style="{DynamicResource LinkButtonStyle}"
@@ -885,6 +892,8 @@
                     <Border.Style>
                         <Style TargetType="Border">
                             <Setter Property="Opacity" Value="0" />
+                            <!-- 사라진 토스트의 버튼에 Tab 이 멈추거나 Enter 가 먹지 않게, 흐려진 뒤에는 아주 치운다 -->
+                            <Setter Property="Visibility" Value="Collapsed" />
                             <Setter Property="Margin" Value="0 0 0 6" />
                             <!-- 테두리는 스타일 세터로 둔다(요소에 직접 쓰면 아래 호버 트리거가 이기지 못한다). 그리는 것은 안쪽 상자다 -->
                             <Setter Property="BorderBrush" Value="{DynamicResource DimGrayBrush}" />
@@ -893,6 +902,9 @@
                                     <DataTrigger.EnterActions>
                                         <BeginStoryboard>
                                             <Storyboard>
+                                                <ObjectAnimationUsingKeyFrames Storyboard.TargetProperty="Visibility">
+                                                    <DiscreteObjectKeyFrame KeyTime="0" Value="{x:Static Visibility.Visible}" />
+                                                </ObjectAnimationUsingKeyFrames>
                                                 <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.18" />
                                                 <ThicknessAnimation Storyboard.TargetProperty="Margin" To="0 0 0 14" Duration="0:0:0.2" EasingFunction="{StaticResource Motion_EaseOut}" />
                                             </Storyboard>
@@ -901,6 +913,9 @@
                                     <DataTrigger.ExitActions>
                                         <BeginStoryboard>
                                             <Storyboard>
+                                                <ObjectAnimationUsingKeyFrames Storyboard.TargetProperty="Visibility">
+                                                    <DiscreteObjectKeyFrame KeyTime="0:0:0.3" Value="{x:Static Visibility.Collapsed}" />
+                                                </ObjectAnimationUsingKeyFrames>
                                                 <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.3" />
                                                 <ThicknessAnimation Storyboard.TargetProperty="Margin" To="0 0 0 6" Duration="0:0:0.3" />
                                             </Storyboard>

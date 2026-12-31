@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
 using ClaudeAccountSwitcher.Controls;
+using ClaudeAccountSwitcher.Localization;
 using ClaudeAccountSwitcher.ViewModels;
 
 namespace ClaudeAccountSwitcher.Views;
@@ -16,7 +17,12 @@ public partial class UpdateWindow : ThemedWindow
         viewModel.CloseRequested += Close;
         Loaded += async (_, _) => await viewModel.StartAsync();
         Closing += (_, _) => viewModel.OnClosing();
-        Closed += (_, _) => viewModel.CloseRequested -= Close;
+        LocalizationManager.Instance.LanguageChanged += viewModel.RefreshTexts;
+        Closed += (_, _) =>
+        {
+            viewModel.CloseRequested -= Close;
+            LocalizationManager.Instance.LanguageChanged -= viewModel.RefreshTexts;
+        };
     }
 }
 

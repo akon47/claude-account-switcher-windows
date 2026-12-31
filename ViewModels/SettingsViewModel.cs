@@ -23,10 +23,12 @@ public sealed partial class SettingsViewModel : ObservableObject
     /// <summary>셸 선택지(값 + 보이는 이름 — 열거형 이름 "Cmd" 대신 "명령 프롬프트 (cmd)").</summary>
     public sealed record ShellOption(ShellKind Kind, string Display);
 
-    public ShellOption[] Shells { get; } =
+    [ObservableProperty] private ShellOption[] _shells = ShellOptions();
+
+    private static ShellOption[] ShellOptions() =>
     [
         new(ShellKind.PowerShell, "PowerShell"),
-        new(ShellKind.Cmd, LocalizationManager.Instance["SetShellCmd"]),
+        new(ShellKind.Cmd, L["SetShellCmd"]),
     ];
 
     [ObservableProperty] private ShellOption _selectedShell;
@@ -136,8 +138,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     private async Task ApplyShareAsync(bool value)
     {
         ShareStatus = L["SetApplying"];
-        await _launch.SetShareConfigAsync(value);
-        ShareStatus = L[value ? "RetentionApplied" : "SetShareRemoved"];
+        var missed = await _launch.SetShareConfigAsync(value);
+        ShareStatus = missed.Count > 0
+            ? L.Tr("SharePartial", string.Join(", ", missed.Select(p => p.Name)))
+            : L[value ? "RetentionApplied" : "SetShareRemoved"];
         OnPropertyChanged(nameof(ShareConfig));
     }
 
@@ -173,11 +177,13 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>폴더를 골라 더한다. 계정은 일단 기본 계정으로 두고 줄에서 바꾸게 한다.</summary>
     [RelayCommand]
-    private void AddFolderAccount()
+    private async Task AddFolderAccount()
     {
         if ((_store.Active ?? _store.Data.Profiles.FirstOrDefault()) is not { } account) return;
-        if (_dialogs.PickFolder(L["SetFoldersPick"], _store.Data.LastWorkingDir) is not { } folder) return;
-        if (FolderAccounts.Exact(_store.Data, folder) is null) FolderAccounts.Set(_store.Data, folder, account.Id);
+        string? start = _store.Data.LastWorkingDir is { } last && await FolderProbe.ExistsAsync(last) ? last : null;
+        if (_dialogs.PickFolder(L["SetFoldersPick"], start) is not { } folder) return;
+        // 지운 계정에 정해 둔 폴더는 목록에 보이지 않는다 — 다시 더하면 지금 있는 계정으로 바꿔 보이게 한다.
+        if (FolderAccounts.Exact(_store.Data, folder) is not { } rule || _store.Data.Profiles.All(p => p.Id != rule.ProfileId)) FolderAccounts.Set(_store.Data, folder, account.Id);
         _store.Save();
         LoadFolderRows();
     }
@@ -280,11 +286,14 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     private async Task LoadTerminalFontsAsync()
     {
+        ListFonts([]);
+        ListFonts(await Task.Run(Services.Terminal.TerminalAppearance.MonospaceFonts));
+    }
+
+    private void ListFonts(IEnumerable<string> names)
+    {
         FontOption auto = new(null, L.Tr("SetTermFontAuto", Services.Terminal.TerminalAppearance.DefaultFontFamily));
         _loadingFonts = true;
-        TerminalFonts = [auto];
-        SelectedTerminalFont = auto;
-        var names = await Task.Run(Services.Terminal.TerminalAppearance.MonospaceFonts);
         TerminalFonts = [auto, .. names.Select(name => new FontOption(name, name))];
         SelectedTerminalFont = TerminalFonts.FirstOrDefault(f => string.Equals(f.Name, _store.Data.TerminalFontFamily, StringComparison.OrdinalIgnoreCase)) ?? auto;
         _loadingFonts = false;
@@ -520,6 +529,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         _store.Save();
         // 코드로 만든 표시 문자열은 수동 갱신
         BuildRetentionOptions();
+        Shells = ShellOptions();
+        SelectedShell = Shells.First(o => o.Kind == _store.Data.Shell);
+        ListFonts(TerminalFonts.Select(f => f.Name).OfType<string>().ToList());
+        DiagnosticsText = L["SetCopyDiagnostics"];
+        RetentionStatus = ShareStatus = ModernMenuStatus = ""; // 방금 한 일의 결과 한 줄 — 앞의 언어로 남기지 않는다
         _ = MeasureHistoryAsync();
         OnPropertyChanged(nameof(PermDescription));
         OnPropertyChanged(nameof(VersionText));

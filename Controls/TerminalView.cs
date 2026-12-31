@@ -539,7 +539,7 @@ public sealed class TerminalView : Border
 
         static MenuItem Item(string header, Action run, bool bold = false)
         {
-            MenuItem item = new() { Header = header.Replace("_", "__"), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal };
+            MenuItem item = new() { Header = header, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal };
             item.Click += (_, _) => run();
             return item;
         }

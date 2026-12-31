@@ -119,7 +119,7 @@ public sealed class UsageChart : FrameworkElement
             dc.DrawLine(new Pen(muted, 1), new Point(Math.Round(p.X) + 0.5, Top), new Point(Math.Round(p.X) + 0.5, Top + height));
             Dot(p);
             var value = Text($"{hover.Percent:0}%", 13, text, FontWeights.SemiBold);
-            var when = Text(hover.At.LocalDateTime.ToString("M/d ddd t", culture), 11, muted);
+            var when = Text($"{hover.At.LocalDateTime.ToString("M/d ddd", culture)} {hover.At.LocalDateTime.ToString("t", culture)}", 11, muted);
             double w = Math.Max(value.Width, when.Width) + 20, h = value.Height + when.Height + 12;
             double x = p.X + 12 + w > ActualWidth ? p.X - 12 - w : p.X + 12;
             double y = Math.Clamp(p.Y - h / 2, 0, ActualHeight - h);

@@ -39,6 +39,7 @@
                                  Padding="0,2"
                                  Foreground="{DynamicResource BlackBrush}"
                                  Background="{DynamicResource OnAccentBrush}"
+                                 CaretBrush="{DynamicResource BlackBrush}"
                                  FontSize="{TemplateBinding FontSize}"
                                  Text="{Binding Text, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                  Visibility="Hidden" />

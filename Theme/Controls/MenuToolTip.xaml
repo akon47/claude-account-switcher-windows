@@ -123,7 +123,7 @@
             Background="Transparent"
             CornerRadius="3"
             SnapsToDevicePixels="True">
-        <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" />
+        <ContentPresenter ContentSource="Header" RecognizesAccessKey="False" />
     </Border>
     <ControlTemplate.Triggers>
         <Trigger Property="IsHighlighted" Value="True">
@@ -186,7 +186,7 @@
                               HorizontalAlignment="Left"
                               VerticalAlignment="Center"
                               ContentSource="Header"
-                              RecognizesAccessKey="True" />
+                              RecognizesAccessKey="False" />
 
             <!-- Input gesture text -->
             <TextBlock Grid.Column="3"
@@ -265,7 +265,7 @@
                               HorizontalAlignment="Left"
                               VerticalAlignment="Center"
                               ContentSource="Header"
-                              RecognizesAccessKey="True" />
+                              RecognizesAccessKey="False" />
 
             <TextBlock Grid.Column="3"
                        Margin="20,0,0,0"

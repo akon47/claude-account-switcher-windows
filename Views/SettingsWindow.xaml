@@ -7,7 +7,7 @@
     Title="{loc:Loc SettingsTitle}"
     Width="520"
     Height="640"
-    MinWidth="440"
+    MinWidth="520"
     MinHeight="420"
     ResizeMode="CanResize"
     ShowInTaskbar="False"

@@ -193,12 +193,23 @@ public sealed class ProfileStore
     private static bool? HomeMatches(Profile p)
     {
         var saved = SavedAccount(p);
-        if (CredentialsSync.AccountOf(AppPaths.ClaudeCredentials) is { } login && saved is { AccountUuid: { } uuid })
-            return login == $"{uuid}/{saved.OrganizationUuid}";
+        if (TokenMatches(saved) is { } sure) return sure;
 
         if (!ClaudeConfig.IsReadable(ClaudeConfig.HomeConfigPath)) return false;
         return ClaudeConfig.FromClaudeJson(ClaudeConfig.HomeConfigPath) is { } home ? SameAccount(p, saved, home) : null;
     }
+
+    // ~/.claude 의 로그인 파일에 적힌 계정·조직으로 가린다. 어느 한쪽에 계정이 적혀 있지 않으면 null. 조직은 양쪽 다 알 때만 견준다 —
+    // 한쪽에 조직이 없다고 남의 로그인으로 보면 ~/.claude 에서 갱신된 새 토큰을 보관하지 않고 덮는다.
+    private static bool? TokenMatches(OAuthAccountInfo? saved)
+    {
+        if (CredentialsSync.AccountOf(AppPaths.ClaudeCredentials) is not { } login || saved is not { AccountUuid: { Length: > 0 } uuid }) return null;
+        string[] parts = login.Split('/');
+        return parts[0] == uuid && (parts[1].Length == 0 || string.IsNullOrEmpty(saved.OrganizationUuid) || parts[1] == saved.OrganizationUuid);
+    }
+
+    /// <summary>다시 로그인한 계정이 이 계정이 맞는지(이메일을 모르면 맞는 것으로 본다).</summary>
+    public static bool IsSameAccount(Profile p, OAuthAccountInfo account) => SameAccount(p, SavedAccount(p), account) != false;
 
     /// <summary>이 계정이 그 계정 정보의 계정인지: 같은 이메일이라도 조직(개인 · 팀)이 다르면 다른 로그인이다. 이메일을 모르면 null.</summary>
     private static bool? SameAccount(Profile p, OAuthAccountInfo? saved, OAuthAccountInfo other)
@@ -489,8 +500,7 @@ public sealed class ProfileStore
         bool home = Active?.Id == p.Id && File.Exists(AppPaths.ClaudeCredentials) && HomeBelongsTo(p);
 
         // 옮긴 뒤 임시 폴더를 지우기 전에 꺼졌다: 계정 폴더에는 이미 그 로그인(과 그 뒤에 갱신된 토큰)이 있다 — 옛 토큰으로 덮지 않는다.
-        if (CredentialsSync.AccountOf(credentials) is { } login && login == CredentialsSync.AccountOf(p.CredentialsPath)
-            && !CredentialsSync.IsNewer(credentials, p.CredentialsPath))
+        if (CredentialsSync.IsSameLogin(credentials, p.CredentialsPath) && !CredentialsSync.IsNewer(credentials, p.CredentialsPath))
         {
             DiscardRelogin(p);
             return;
@@ -644,7 +654,13 @@ public sealed class ProfileStore
         {
             try
             {
-                lock (CredentialsSync.Gate) ActivateInHome(target);
+                lock (CredentialsSync.Gate)
+                {
+                    // 앱이 꺼져 있는 동안 터미널의 claude 가 ~/.claude 의 옛 로그인을 갱신했을 수 있다 — 덮기 전에 주인의 폴더에 둔다.
+                    // 계정 정보는 이미 새 계정의 것으로 바뀌었을 수 있으므로 로그인 파일에 적힌 계정으로만 주인을 가린다.
+                    if (Data.Profiles.FirstOrDefault(p => !p.IsApiKey && TokenMatches(SavedAccount(p)) == true) is { } owner) KeepHomeLogin(owner);
+                    ActivateInHome(target);
+                }
                 Data.ActiveProfileId = target.Id;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException) { /* 다음 전환에서 */ }
@@ -660,13 +676,18 @@ public sealed class ProfileStore
     {
         if (!File.Exists(AppPaths.ClaudeCredentials)) return;
         var owner = HomeOwner() ?? (Active is { IsApiKey: false } active && HomeBelongsTo(active) ? active : null);
-        if (owner is null) return;
+        if (owner is not null) KeepHomeLogin(owner);
+    }
+
+    private static void KeepHomeLogin(Profile owner)
+    {
         try
         {
             Directory.CreateDirectory(owner.ConfigDir);
             PullHomeLogin(owner);
             CredentialsSync.MergeOthers(AppPaths.ClaudeCredentials, owner.CredentialsPath); // 터미널에서 해 둔 MCP 서버 로그인
-            StoreAccount(owner, ClaudeConfig.FromClaudeJson(ClaudeConfig.HomeConfigPath));
+            // 로그인 파일과 계정 정보가 어긋나 있을 수 있다(전환이 중간에 끊김) — 다른 계정의 정보를 이 계정에 적지 않는다.
+            if (ClaudeConfig.FromClaudeJson(ClaudeConfig.HomeConfigPath) is { } account && IsSameAccount(owner, account)) StoreAccount(owner, account);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best effort */ }
     }
@@ -688,6 +709,13 @@ public sealed class ProfileStore
         {
             if (state.Credentials is { } bytes && !(File.Exists(AppPaths.ClaudeCredentials) && File.ReadAllBytes(AppPaths.ClaudeCredentials).AsSpan().SequenceEqual(bytes)))
                 File.WriteAllBytes(AppPaths.ClaudeCredentials, bytes);
+            // 바꾸기 전에는 로그인이 없었다: 새 계정의 로그인을 남겨 두지 않는다(그 계정 폴더에 있다).
+            if (state.Credentials is null && File.Exists(AppPaths.ClaudeCredentials))
+            {
+                BackupCredentials(AppPaths.ClaudeCredentials, "credentials");
+                File.Delete(AppPaths.ClaudeCredentials);
+                if (state.Account is null) ClaudeConfig.RemoveOAuthAccount(ClaudeConfig.HomeConfigPath);
+            }
             if (state.Account is { } account) ClaudeConfig.PatchHomeOAuthAccount(account);
             ApiKeyAccount.SetHomeEnv(state.Env);
         }

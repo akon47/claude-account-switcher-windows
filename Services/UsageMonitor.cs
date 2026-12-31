@@ -47,6 +47,9 @@ public sealed class UsageMonitor
     /// <summary>한도가 10% 아래로 막 떨어졌다. 같은 한도는 다시 넉넉해질 때까지 한 번만 온다.</summary>
     public event Action<LowUsageAlert>? RunningLow;
 
+    /// <summary>조회한 값으로 계정의 남은 한도나 로그인 상태가 바뀌었다(화면이 따라 그린다).</summary>
+    public event Action<Profile>? Updated;
+
     public void Start()
     {
         _timer.Start();
@@ -63,8 +66,10 @@ public sealed class UsageMonitor
             foreach (var p in _store.Data.Profiles.Where(p => !p.IsApiKey && ProfileStore.HasLogin(p)).ToList())
             {
                 var result = await _usage.GetSessionUsageAsync(_store.CredentialSources(p), p.Id);
+                var before = (p.LastUsage, p.NeedsRelogin);
                 if (result.State != UsageState.Unavailable) p.NeedsRelogin = result.NeedsRelogin;
                 if (result.Usage is { } usage) p.LastUsage = usage;
+                if (before != (p.LastUsage, p.NeedsRelogin)) Updated?.Invoke(p);
             }
         }
         catch { /* 다음 번에 다시 */ }
@@ -93,11 +98,12 @@ public sealed class UsageMonitor
     /// <summary>한 번 바꾸자고 한 뒤에는 이 시간 동안 다시 하지 않는다(사용자가 되돌렸을 때 곧바로 또 바꾸지 않게).</summary>
     internal static readonly TimeSpan AutoSwitchCooldown = TimeSpan.FromMinutes(30);
 
-    private DateTimeOffset _autoSwitchedAt = DateTimeOffset.MinValue;
+    private DateTimeOffset? _autoSwitchedAt;
 
     internal void CheckAutoSwitch(Profile p, SessionUsage usage, DateTimeOffset now)
     {
-        if (!_store.Data.AutoSwitchDefault || p.Id != _store.Data.ActiveProfileId || now - _autoSwitchedAt < AutoSwitchCooldown) return;
+        if (!_store.Data.AutoSwitchDefault || p.Id != _store.Data.ActiveProfileId) return;
+        if (_autoSwitchedAt is { } at && now >= at && now - at < AutoSwitchCooldown) return;
         if (AccountAdvisor.SwitchTarget(p, usage, _store.Data.Profiles, now) is not { } target || !_store.HasCredentials(target)) return;
         _autoSwitchedAt = now;
         AutoSwitchDue?.Invoke(p, target);

@@ -41,14 +41,18 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
         return Show(new SkipPermissionsDialog { DataContext = vm }) ? new SkipPermissionsResult(vm.SkipChosen, vm.DontAskAgain) : null;
     }
 
-    public void ShowSettings() =>
-        Show(new SettingsWindow { DataContext = services.GetRequiredService<SettingsViewModel>() });
+    public void ShowSettings()
+    {
+        // 트레이 메뉴는 설정 창이 열려 있어도 눌린다 — 한 벌 더 띄우지 않고 있던 창을 앞으로.
+        if (Application.Current?.Windows.OfType<SettingsWindow>().FirstOrDefault() is { } existing) BringToFront(existing);
+        else Show(new SettingsWindow { DataContext = services.GetRequiredService<SettingsViewModel>() });
+    }
 
     public void ShowUpdate()
     {
         if (Application.Current?.Windows.OfType<UpdateWindow>().FirstOrDefault() is { } existing)
         {
-            existing.Activate();
+            BringToFront(existing);
             return;
         }
 
@@ -113,7 +117,7 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
     public string? PickFolder(string title, string? initialDir)
     {
         Microsoft.Win32.OpenFolderDialog dlg = new() { Title = title };
-        if (!string.IsNullOrEmpty(initialDir) && System.IO.Directory.Exists(initialDir)) dlg.InitialDirectory = initialDir;
+        if (!string.IsNullOrEmpty(initialDir) && FolderProbe.MayExist(initialDir)) dlg.InitialDirectory = initialDir;
         return Pick(dlg) ? dlg.FolderName : null;
     }
 
@@ -201,18 +205,31 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
     /// </summary>
     private static void SetProgressOwner(Window dlg)
     {
-        if (Application.Current?.Windows.OfType<MainWindow>().FirstOrDefault(w => w.IsVisible) is { } main) dlg.Owner = main;
+        if (VisibleMainWindow() is { } main) dlg.Owner = main;
         else dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+    }
+
+    // 최소화한 창은 치지 않는다 — 거기 붙인 창은 함께 숨어 보이지 않는다.
+    private static MainWindow? VisibleMainWindow() =>
+        Application.Current?.Windows.OfType<MainWindow>().FirstOrDefault(w => w.IsVisible && w.WindowState != WindowState.Minimized);
+
+    // 최소화한 창은 Activate 로 앞에 오지 않는다. 붙어 있는 창이 최소화돼 함께 숨었으면 그 창부터 되돌린다.
+    private static void BringToFront(Window window)
+    {
+        if (window.Owner is { WindowState: WindowState.Minimized } owner) SystemCommands.RestoreWindow(owner);
+        if (window.WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(window);
+        window.Activate();
     }
 
     private static void SetOwner(Window dlg)
     {
         var active = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive && w != dlg);
-        var owner = new[] { active, active?.Owner, Application.Current?.MainWindow }.FirstOrDefault(CanOwn);
+        // Application.MainWindow 는 처음 만든 창(작은 창 · 대화 창)일 수 있어 쓰지 않는다
+        var owner = new[] { active, active?.Owner, VisibleMainWindow() }.FirstOrDefault(CanOwn);
         if (owner is not null && owner != dlg) dlg.Owner = owner;
         else dlg.WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         // 일이 끝나면 스스로 닫히거나 숨는 창은 주인으로 삼지 않는다 — 그때 다이얼로그까지 함께 닫힌다.
-        static bool CanOwn(Window? w) => w is { IsVisible: true } and not (ProgressDialog or ApprovalWindow or StatusPillWindow);
+        static bool CanOwn(Window? w) => w is { IsVisible: true, WindowState: not WindowState.Minimized } and not (ProgressDialog or ApprovalWindow or StatusPillWindow);
     }
 }

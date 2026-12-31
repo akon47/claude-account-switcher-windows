@@ -13,6 +13,7 @@ using CommunityToolkit.Mvvm.Input;
 using H.NotifyIcon;
 using H.NotifyIcon.Core;
 using Microsoft.Extensions.DependencyInjection;
+using SystemEvents = Microsoft.Win32.SystemEvents;
 
 namespace ClaudeAccountSwitcher;
 
@@ -130,6 +131,7 @@ public partial class App : Application
         // 남은 한도 살피기: 조회와 탭이 알려 준 값을 함께 본다.
         var monitor = _services.GetRequiredService<UsageMonitor>();
         monitor.RunningLow += OnRunningLow;
+        monitor.Updated += p => _mainVm.ShowUsage(p);
         // 기본 계정의 한도가 바닥났다(설정에서 켰을 때만 온다): 바꾸고, 관리 창이 안 보이면 트레이로도 알린다(누르면 관리 창 — 거기 되돌리기가 있다).
         monitor.AutoSwitchDue += (from, to) =>
         {
@@ -154,13 +156,15 @@ public partial class App : Application
 
         _mainVm = _services.GetRequiredService<MainViewModel>();
         _mainVm.Changed += OnDataChanged;
-        _mainVm.UsageUpdated += RebuildMenu; // 사용량 조회 완료 시 트레이 라벨만 갱신
+        _mainVm.UsageUpdated += UpdateTrayTooltip; // 메뉴의 글자는 열릴 때마다 새로 만든다
+        _workspace.UsageReported += _mainVm.ShowUsage; // 탭의 claude 가 알려 준 한도를 목록 · 트레이도 따라 보인다
         _mainVm.ShowTerminalsRequested += ShowTerminalWindows;
         _mainVm.LoginCompleted += text => { if (_window is not { IsVisible: true }) Notify("Claude Account Switcher", text); };
         var cli = _services.GetRequiredService<ClaudeCliService>();
         cli.Refresh();
         cli.Installed += OnCliInstalled;
         LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
+        SystemEvents.TimeChanged += OnTimeChanged;
         SetupProfileWatcher();
         SetupTray();
         // 지난 실행(또는 업데이트 전)에 열어 둔 탭이 호스트에서 계속 돌고 있으면 다시 붙는다.
@@ -395,10 +399,20 @@ public partial class App : Application
     {
         RebuildMenu();
         _mainVm.ReloadFromStore();
+        foreach (var window in _workspace.Windows) window.RefreshFooter();
 
         // 탐색기 우클릭 메뉴 최상위 라벨도 현재 언어로 다시 쓴다(설치돼 있을 때만).
         if (!_sandboxed && ExplorerMenu.IsInstalled()) ExplorerMenu.Install(_store.Data.Profiles);
     }
+
+    /// <summary>시계나 시간대가 바뀌었다: .NET 은 시간대를 한 번만 읽어 둔다 — 버리고 다시 읽혀 "몇 시에 초기화"가 맞게 한다.</summary>
+    private void OnTimeChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
+    {
+        TimeZoneInfo.ClearCachedData();
+        _mainVm.ReloadFromStore();
+        RebuildMenu();
+        foreach (var window in _workspace.Windows) window.RefreshFooter();
+    });
 
     // ---------------------------------------------------------------- 트레이
 
@@ -414,8 +428,9 @@ public partial class App : Application
         _menu = new ContextMenu();
         _menu.Opened += (_, _) =>
         {
-            RebuildMenu();
-            _services.GetRequiredService<ClaudeCliService>().Refresh(); // 바뀌었으면 PropertyChanged 가 다시 그린다
+            _store.RefreshAll();
+            FillMenu();
+            _services.GetRequiredService<ClaudeCliService>().Refresh(); // 그 사이 설치·제거했으면 다음에 열 때 맞는다
         };
         _tray.ContextMenu = _menu;
         _tray.TrayLeftMouseUp += (_, _) => ShowWindow();
@@ -434,14 +449,23 @@ public partial class App : Application
     /// <summary>
     /// 트레이 메뉴를 현재 계정 목록으로 다시 만든다. 순서는 자주 쓰는 것부터: 관리 창 → 계정 전환(기본 계정은 ✓) →
     /// 새 창 ▸ 계정 ▸ 최근 폴더 → 최근 대화 → 설정·업데이트 → 종료. 켜고 끄는 설정은 설정 창에만 둔다(메뉴를 짧게).
-    /// 툴팁도 기본 계정/잔량으로 갱신.
+    /// 툴팁도 기본 계정/잔량으로 갱신. 메뉴가 열려 있으면 손대지 않는다 — 펼친 하위 메뉴가 닫히고, 누르려던 항목이 사라진다(열릴 때마다 새로 만든다).
     /// </summary>
     private void RebuildMenu()
     {
         _store.RefreshAll();
-        _menu.Items.Clear();
+        if (!_menu.IsOpen) FillMenu();
+        UpdateTrayTooltip();
+    }
 
-        var active = _store.Active;
+    private void UpdateTrayTooltip()
+    {
+        if (_tray is not null) _tray.ToolTipText = BuildTrayTooltip(_store.Active, _terminals.Sessions.Count(s => s.NeedsAttention));
+    }
+
+    private void FillMenu()
+    {
+        _menu.Items.Clear();
 
         // claude 가 없으면 무엇을 해도 실행되지 않는다 → 맨 위에 설치 항목을 둔다.
         var cli = _services.GetRequiredService<ClaudeCliService>();
@@ -533,8 +557,6 @@ public partial class App : Application
         _menu.Items.Add(Item(updates.MenuText, updates.Open, bold: updates.HasUpdate)); // 평소 "업데이트 확인…", 새 버전이 있으면 굵게
         _menu.Items.Add(new Separator());
         _menu.Items.Add(Item(L["TrayExit"], ExitApp));
-
-        if (_tray is not null) _tray.ToolTipText = BuildTrayTooltip(active, _terminals.Sessions.Count(s => s.NeedsAttention));
 
         static MenuItem Item(string header, Action onClick, bool bold = false)
         {
@@ -1214,7 +1236,11 @@ public partial class App : Application
         if (!onScreen) (window.Left, window.Top) = (-20000, 0);
         // --height <DIP>: 스크롤해야 보이는 아래쪽까지 한 장에 담고 싶을 때 창을 길게 띄운다.
         int hi = Array.IndexOf(args, "--height");
-        if (hi >= 0 && hi + 1 < args.Length && double.TryParse(args[hi + 1], out double height)) window.Height = height;
+        if (hi >= 0 && hi + 1 < args.Length && double.TryParse(args[hi + 1], out double height))
+        {
+            window.Height = height;
+            if (window.SizeToContent != SizeToContent.Manual) window.MaxHeight = height; // 내용에 맞추는 창은 그만큼 낮은 화면에 놓인 것처럼
+        }
         // 찍으려고 띄우는 창이 쓰던 창의 포커스를 가져가지 않게 한다(치던 글자가 이 창으로 들어온다 — 실제로 그랬다).
         // 행 메뉴만은 창이 앞에 있어야 열린다.
         window.ShowActivated = page == "rowmenu";
@@ -2019,6 +2045,7 @@ public partial class App : Application
         if (_layoutSave is { IsEnabled: true }) SaveTerminalLayout(); // 아직 적지 못한 배치
         _watcher?.Dispose();
         _relay?.Dispose();
+        SystemEvents.TimeChanged -= OnTimeChanged;
         _tray?.Dispose();
         if (_mainVm is not null) _services.GetRequiredService<UsageService>().FinishRefreshes(TimeSpan.FromSeconds(8));
         _store?.FlushSave();

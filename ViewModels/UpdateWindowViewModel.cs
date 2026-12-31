@@ -61,8 +61,14 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
     [NotifyCanExecuteChangedFor(nameof(PrimaryCommand), nameof(SecondaryCommand), nameof(SkipCommand))]
     private UpdateStage _stage = UpdateStage.Checking;
 
-    [ObservableProperty] private string _headline = L["UpdChecking"];
-    [ObservableProperty] private string _detail = L["UpdWait"];
+    // 글이 아니라 글을 만드는 방법을 들고 있는다 — 창이 열린 채 언어를 바꾸면 다시 만든다(RefreshTexts).
+    private Func<string> _headline = () => L["UpdChecking"];
+    private Func<string> _detail = () => L["UpdWait"];
+
+    public string Headline { get => _headline(); set { _headline = () => value; OnPropertyChanged(); } }
+
+    public string Detail { get => _detail(); set { _detail = () => value; OnPropertyChanged(); } }
+
     [ObservableProperty] private string _newVersionText = "";
     [ObservableProperty] private string _sizeText = "";
 
@@ -164,7 +170,7 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
 
     private async Task CheckAsync()
     {
-        Show(UpdateStage.Checking, L["UpdChecking"], L["UpdWait"]);
+        Show(UpdateStage.Checking, () => L["UpdChecking"], () => L["UpdWait"]);
         IsIndeterminate = true;
         TaskbarState = TaskbarItemProgressState.Indeterminate;
         _cancellation = new CancellationTokenSource();
@@ -176,20 +182,20 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
             else ShowUpToDate();
         }
         catch (OperationCanceledException) when (_cancellation.IsCancellationRequested) { CloseRequested?.Invoke(); }
-        catch (Exception ex) { ShowError(L["UpdCheckFailed"], ex); }
+        catch (Exception ex) { ShowError(() => L["UpdCheckFailed"], ex); }
     }
 
     private void ShowUpToDate()
     {
         TaskbarState = TaskbarItemProgressState.None;
-        Show(UpdateStage.UpToDate, L["UpdNone"], $"{CurrentVersionText}  ·  {L["UpdLatestBody"]}");
+        Show(UpdateStage.UpToDate, () => L["UpdNone"], () => $"{CurrentVersionText}  ·  {L["UpdLatestBody"]}");
     }
 
     private void ShowAvailable(UpdateInfo info)
     {
         SetRelease(info);
         TaskbarState = TaskbarItemProgressState.None;
-        Show(UpdateStage.Available, L["UpdNewTitle"], L["UpdBannerBody"]);
+        Show(UpdateStage.Available, () => L["UpdNewTitle"], () => L["UpdBannerBody"]);
     }
 
     private void SetRelease(UpdateInfo info)
@@ -217,7 +223,7 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
     private async Task DownloadAsync(UpdateInfo info)
     {
         ProgressDetail = L["UpdWait"];
-        Show(UpdateStage.Downloading, L["UpdDownloadingTitle"], L["UpdBannerBody"]);
+        Show(UpdateStage.Downloading, () => L["UpdDownloadingTitle"], () => L["UpdBannerBody"]);
         Progress = 0;
         PercentText = "";
         IsIndeterminate = true;
@@ -241,7 +247,7 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
             _cancellation.Token.ThrowIfCancellationRequested();
 
             ProgressDetail = "";
-            Show(UpdateStage.Applying, L["UpdApplying"], L["UpdApplyingBody"]);
+            Show(UpdateStage.Applying, () => L["UpdApplying"], () => L["UpdApplyingBody"]);
             IsIndeterminate = true;
             TaskbarState = TaskbarItemProgressState.Indeterminate;
             await Task.Delay(900, _cancellation.Token); // 창이 왜 꺼지는지 읽을 시간
@@ -253,12 +259,12 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
         {
             // 서명이 없거나 맞지 않는다 — 설치하지 않는다. "그래도 설치"는 없다: 다시 시도하면 처음부터 다시 받아 확인한다.
             _isDownloadFailed = true;
-            ShowError(L["UpdVerifyFailed"], ex);
+            ShowError(() => L["UpdVerifyFailed"], ex);
         }
         catch (Exception ex)
         {
             _isDownloadFailed = true;
-            ShowError(L["UpdDownloadFailed"], ex);
+            ShowError(() => L["UpdDownloadFailed"], ex);
         }
         finally { installer?.Dispose(); } // 창을 닫았거나 실행이 막혔다 — 쥐고 있으면 다시 받을 때 그 파일을 바꾸지 못한다
     }
@@ -303,12 +309,12 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
         CloseRequested?.Invoke();
     }
 
-    private void ShowError(string headline, Exception ex)
+    private void ShowError(Func<string> headline, Exception ex)
     {
         IsIndeterminate = false;
         TaskbarState = TaskbarItemProgressState.Error;
         // 연결이 안 되거나 시간이 초과된 경우의 영어 예외 문구는 쓰는 사람에게 도움이 되지 않는다.
-        Show(UpdateStage.Error, headline, ex switch
+        Show(UpdateStage.Error, headline, () => ex switch
         {
             UpdateVerificationException { Reason: UpdateFailure.FileMismatch } => L["UpdErrFileMismatch"],
             UpdateVerificationException => L["UpdErrSignature"],
@@ -317,10 +323,23 @@ public sealed partial class UpdateWindowViewModel(UpdateCoordinator updates, IDi
         });
     }
 
-    private void Show(UpdateStage stage, string headline, string detail)
+    private void Show(UpdateStage stage, Func<string> headline, Func<string> detail)
     {
-        Headline = headline;
-        Detail = detail;
+        _headline = headline;
+        _detail = detail;
+        OnPropertyChanged(nameof(Headline));
+        OnPropertyChanged(nameof(Detail));
         Stage = stage;
+    }
+
+    /// <summary>언어가 바뀌었다: 지금 보이는 글을 다시 만든다(막대 아래 글은 다음 진행 보고가 바꾼다).</summary>
+    public void RefreshTexts()
+    {
+        if (_release is { } info) NewVersionText = UpdateCoordinator.VersionText(info);
+        OnPropertyChanged(nameof(Headline));
+        OnPropertyChanged(nameof(Detail));
+        OnPropertyChanged(nameof(CurrentVersionText));
+        OnPropertyChanged(nameof(PrimaryText));
+        OnPropertyChanged(nameof(SecondaryText));
     }
 }

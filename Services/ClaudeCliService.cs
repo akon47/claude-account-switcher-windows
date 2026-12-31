@@ -113,7 +113,7 @@ public sealed partial class ClaudeCliService : ObservableObject
     {
         if (!_store.Data.AutoUpdateCli || IsUpdating) return;
         if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISABLE_AUTOUPDATER"))) return; // 사용자가 claude 자동 업데이트를 끈 환경
-        if (DateTime.UtcNow - _upToDateAt < UpdateCheckInterval) return;
+        if (DateTime.UtcNow - _upToDateAt is var age && age >= TimeSpan.Zero && age < UpdateCheckInterval) return; // 음수 = 시계를 되돌렸다
         try { await UpdateCoreAsync(manual: false); }
         catch { /* 업데이트를 못 해도 지금 버전으로 실행한다 */ }
     }

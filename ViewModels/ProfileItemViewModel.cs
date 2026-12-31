@@ -34,8 +34,6 @@ public sealed partial class ProfileItemViewModel : ObservableObject
 {
     private static LocalizationManager L => LocalizationManager.Instance;
 
-    private string _syncedName = "";
-
     public required Profile Profile { get; init; }
 
     /// <summary>행 컨텍스트 메뉴/버튼이 호출하는 명령의 소유자(메인 VM).</summary>
@@ -59,6 +57,16 @@ public sealed partial class ProfileItemViewModel : ObservableObject
     /// <summary>인라인 이름 편집 버퍼. 확정 시 RenameProfile 이 이 값으로 프로필 이름을 바꾼다.</summary>
     [ObservableProperty]
     private string _editName = "";
+
+    /// <summary>지금 이름을 고치는 중인지(이름 칸이 알려 준다). 그동안은 밖에서 바뀐 이름으로 덮지 않는다.</summary>
+    [ObservableProperty]
+    private bool _isEditingName;
+
+    // 고치기가 끝났다(확정했든 그만두었든): 칸에는 실제 이름이 보인다 — 고치는 사이 이름이 바뀌었거나, 앞뒤 빈칸이 다듬어졌을 수 있다.
+    partial void OnIsEditingNameChanged(bool value)
+    {
+        if (!value) EditName = Profile.Name;
+    }
 
     /// <summary>true 가 되면 이름 칸이 편집 모드로 들어간다("이름 바꾸기" 메뉴·F2).</summary>
     [ObservableProperty]
@@ -222,7 +230,7 @@ public sealed partial class ProfileItemViewModel : ObservableObject
 
     /// <summary>
     /// 스토어의 최신 상태를 행에 옮긴다(새 행이면 처음 채우고, 있던 행이면 바뀐 값만). 사용자가 이름을 편집하는 중이면
-    /// (편집 버퍼가 마지막으로 맞춘 이름과 다르면) 이름은 건드리지 않는다.
+    /// 이름은 건드리지 않는다.
     /// </summary>
     public void Sync(bool isActive, bool hasCredentials, AccountStatus kind, string status, bool keepAlive, string keepAliveSummary, string? keepAliveTip)
     {
@@ -234,8 +242,7 @@ public sealed partial class ProfileItemViewModel : ObservableObject
         KeepAliveSummary = keepAliveSummary;
         KeepAliveTip = keepAliveTip;
 
-        if (EditName == _syncedName) EditName = Profile.Name;
-        _syncedName = Profile.Name;
+        if (!IsEditingName) EditName = Profile.Name;
 
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(Subtitle));

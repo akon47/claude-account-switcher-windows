@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using ClaudeAccountSwitcher.Controls;
@@ -41,9 +42,10 @@ public static class DoubleClickCommandBehavior
         // 이름 셀(EditableTextBlock) 안에서 시작된 더블클릭은 인라인 편집용이다.
         // Control.MouseDoubleClick 은 MouseDown 의 Handled 여부와 무관하게 발생하므로,
         // 여기서 출처를 보고 전환 커맨드 실행을 막아야 한다(편집 진입/편집 중 모두).
-        if (e.OriginalSource is DependencyObject src && FindAncestor<EditableTextBlock>(src) is { } etb
-            && (etb.IsEditing || etb.EditOnDoubleClick))
-            return;
+        var source = e.OriginalSource as DependencyObject;
+        if (FindAncestor<EditableTextBlock>(source) is { } etb && (etb.IsEditing || etb.EditOnDoubleClick)) return;
+        // 행 안의 버튼을 빠르게 두 번 누른 것은 그 버튼을 두 번 누른 것이다.
+        if (FindAncestor<ButtonBase>(source) is not null) return;
 
         var element = (DependencyObject)sender;
         var command = GetCommand(element);

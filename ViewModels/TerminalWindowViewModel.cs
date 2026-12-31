@@ -418,15 +418,22 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     [ObservableProperty] private bool _canRestart;
 
     [RelayCommand]
-    private void TabMenuOpened(TerminalSession? session)
+    private async Task TabMenuOpenedAsync(TerminalSession? session)
     {
         if (Target(session) is not { } s) return;
         FolderAccountText = L.Tr("TermFolderAccount", s.Profile.Name);
         IsFolderAccountSet = FolderAccounts.Exact(Workspace.Store.Data, s.WorkingDirectory)?.ProfileId == s.Profile.Id;
-        CanOpenWorktree = s.Kind == TerminalKind.Chat && GitFolder.IsRepository(s.WorkingDirectory);
+        CanOpenWorktree = false;
         CanRestart = s.Kind == TerminalKind.Chat;
         LoadContinueMenu(s); // 하위 메뉴가 열릴 때 채우면 늦다 — 빈 항목은 하위 메뉴로 치지 않아 열리지 않는다
+
+        // 끊긴 네트워크 폴더는 답이 20초 넘게 걸린다 — 메뉴를 붙잡아 두지 않고 뒤에서 묻는다. 그사이 다른 탭의 메뉴를 열었으면 버린다.
+        _menuTab = s;
+        bool repository = s.Kind == TerminalKind.Chat && await Task.Run(() => GitFolder.IsRepository(s.WorkingDirectory));
+        if (_menuTab == s) CanOpenWorktree = repository;
     }
+
+    private TerminalSession? _menuTab;
 
     /// <summary>이 탭의 폴더에 이 탭의 계정을 정해 둔다(이미 그렇게 돼 있으면 푼다).</summary>
     [RelayCommand]
@@ -475,7 +482,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     [RelayCommand(CanExecute = nameof(HasSelection))]
     private void OpenFolder(TerminalSession? session)
     {
-        if (Target(session) is not { } s || !Directory.Exists(s.WorkingDirectory)) return;
+        if (Target(session) is not { } s || !FolderProbe.MayExist(s.WorkingDirectory)) return;
         try { Process.Start(new ProcessStartInfo(SystemTools.Explorer, $"\"{s.WorkingDirectory}\"") { UseShellExecute = true }); }
         catch { /* 탐색기를 못 열어도 탭은 그대로 */ }
     }
@@ -820,6 +827,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
             var result = await Workspace.Usage.GetSessionUsageAsync(store.CredentialSources(p), p.Id);
             if (result.Usage is { } usage) p.LastUsage = usage;
             if (result.State != UsageState.Unavailable) p.NeedsRelogin = result.NeedsRelogin;
+            Workspace.ShareUsage(p);
         }
         catch { /* 조회 실패 — 직전 값으로 둔다 */ }
         RefreshFooter();

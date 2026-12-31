@@ -48,6 +48,7 @@ public static class ListViewDragReorderBehavior
         private readonly ListView _list;
         private Point _start;
         private object? _item;
+        private object? _dragged;
         private InsertionAdorner? _adorner;
 
         public DragState(ListView list)
@@ -96,15 +97,19 @@ public static class ListViewDragReorderBehavior
                 return;
             }
 
-            var dragged = _item;
+            _dragged = _item;
             _item = null;
-            DragDrop.DoDragDrop(_list, dragged, DragDropEffects.Move);
-            RemoveAdorner();
+            try { DragDrop.DoDragDrop(_list, _dragged, DragDropEffects.Move); }
+            finally
+            {
+                _dragged = null;
+                RemoveAdorner();
+            }
         }
 
         private void OnDragOver(object sender, DragEventArgs e)
         {
-            if (!HasReorderData(e))
+            if (_dragged is null) // 탐색기의 파일처럼 밖에서 끌어온 것은 받지 않는다
             {
                 e.Effects = DragDropEffects.None;
                 e.Handled = true;
@@ -131,8 +136,7 @@ public static class ListViewDragReorderBehavior
         private void OnDrop(object sender, DragEventArgs e)
         {
             RemoveAdorner();
-            var dragged = GetReorderData(e);
-            if (dragged is null) return;
+            if (_dragged is not { } dragged) return;
 
             int insertIndex = _list.Items.Count; // 기본: 맨 뒤
             if (RowUnder(e.OriginalSource) is ListViewItem item)
@@ -146,20 +150,6 @@ public static class ListViewDragReorderBehavior
             var request = new ReorderRequest(dragged, insertIndex);
             if (command?.CanExecute(request) == true) command.Execute(request);
             e.Handled = true;
-        }
-
-        private static bool HasReorderData(DragEventArgs e) => GetReorderData(e) is not null;
-
-        // 드래그 데이터는 행의 데이터 항목(VM) 자체. 포맷은 그 런타임 타입.
-        private static object? GetReorderData(DragEventArgs e)
-        {
-            foreach (var format in e.Data.GetFormats())
-            {
-                var data = e.Data.GetData(format);
-                if (data is not null && data is not string && !format.StartsWith("System.Windows."))
-                    return data;
-            }
-            return null;
         }
 
         private ListViewItem? RowUnder(object? originalSource) =>

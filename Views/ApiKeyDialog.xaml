@@ -52,7 +52,13 @@
         </Style>
     </ctrl:ThemedWindow.Resources>
 
-    <StackPanel>
+    <!-- 낮은 화면에서는 본문만 스크롤하고 버튼 줄은 늘 보인다 -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <ScrollViewer Padding="0" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="24 20 24 22">
             <!-- 이 창이 무엇을 하는지 한 문단(구독 로그인과 무엇이 다른지) -->
             <ctrl:WordWrapTextBlock
@@ -141,11 +147,12 @@
                 <TextBlock Text="{loc:Loc ApiNote}" Style="{DynamicResource DescriptionTextBlockStyle}" VerticalAlignment="Center" />
             </StackPanel>
         </StackPanel>
-        <Border Style="{DynamicResource DialogFooterStyle}">
+        </ScrollViewer>
+        <Border Grid.Row="1" Style="{DynamicResource DialogFooterStyle}">
             <StackPanel Style="{DynamicResource DialogButtonsPanelStyle}">
                 <Button Content="{loc:Loc DlgCancel}" IsCancel="True" Style="{DynamicResource DialogButtonStyle}" />
                 <Button Content="{Binding AcceptText}" IsDefault="True" Command="{Binding AcceptCommand}" Style="{DynamicResource DialogPrimaryButtonStyle}" />
             </StackPanel>
         </Border>
-    </StackPanel>
+    </Grid>
 </ctrl:ThemedWindow>

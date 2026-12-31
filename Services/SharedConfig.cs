@@ -66,20 +66,17 @@ public static class SharedConfig
 
     /// <summary>
     /// 모든 계정에 맞춘다. 켤지 끌지는 계정마다 그때그때 <paramref name="enabled"/> 에 묻는다 — 켠 직후 끄면 두 일이 겹치는데, 늦게 끝나는
-    /// 쪽이 옛 뜻대로 되돌려 놓지 않게.
+    /// 쪽이 옛 뜻대로 되돌려 놓지 않게. 다 하지 못한 계정들을 돌려준다.
     /// </summary>
-    public static void ApplyAll(IEnumerable<Profile> profiles, Func<bool> enabled)
-    {
-        foreach (var p in profiles) Apply(p, enabled);
-    }
+    public static List<Profile> ApplyAll(IEnumerable<Profile> profiles, Func<bool> enabled) => [.. profiles.Where(p => !Apply(p, enabled))];
 
-    /// <summary>이 계정 폴더를 ~/.claude 에 맞춘다(<paramref name="enabled"/> 가 false 면 우리가 넣은 것을 걷어 낸다). 일부가 실패해도 나머지는 한다.</summary>
-    public static void Apply(Profile p, bool enabled) => Apply(p, () => enabled);
+    /// <summary>이 계정 폴더를 ~/.claude 에 맞춘다(<paramref name="enabled"/> 가 false 면 우리가 넣은 것을 걷어 낸다). 일부가 실패해도 나머지는 한다(그때 false).</summary>
+    public static bool Apply(Profile p, bool enabled) => Apply(p, () => enabled);
 
-    private static void Apply(Profile p, Func<bool> enabled)
+    private static bool Apply(Profile p, Func<bool> enabled)
     {
-        if (AppPaths.IsReadOnly) return;
-        lock (Gate) ApplyCore(p, enabled());
+        if (AppPaths.IsReadOnly) return true;
+        lock (Gate) return ApplyCore(p, enabled());
     }
 
     /// <summary>이 계정 폴더에 우리가 넣은 것이 남아 있는지(껐는데 그때 걷지 못한 것 — <see cref="McpWatchService"/> 가 다시 걷는다).</summary>

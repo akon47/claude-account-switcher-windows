@@ -1,4 +1,7 @@
 using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
 using System.Text.Json.Nodes;
 using ClaudeAccountSwitcher.Models;
 using ClaudeAccountSwitcher.Services;
@@ -478,4 +481,155 @@ public class KeepingLoginsTests
         monitor.Observe(p, new(new UsageWindow(5, reset.AddHours(5)), null, []));
         Assert.Equal(2, warned);
     }
+
+    // ── 로그인을 옮기는 길의 빈틈
+
+    /// <summary>계정 폴더의 계정 정보에서 조직을 지운다(예전 버전이 적은 파일).</summary>
+    private static void ForgetOrganization(Profile p)
+    {
+        foreach (string path in (string[])[p.ClaudeJsonPath, p.OAuthAccountPath])
+        {
+            if (!File.Exists(path)) continue;
+            var root = Json(path);
+            (root["oauthAccount"] as JsonObject ?? root).Remove("organizationUuid");
+            File.WriteAllText(path, root.ToJsonString());
+        }
+    }
+
+    [Fact]
+    public void A_token_refreshed_in_home_is_kept_even_if_the_saved_account_does_not_name_its_organization()
+    {
+        using var h = new FakeHome();
+        h.LoginHome("tok-a", "a@example.com");
+        var store = NewStore();
+        var a = store.CaptureCurrent("A");
+        var b = Isolated(store, "B", "tok-b", "b@example.com");
+        var account = ProfileStore.SavedAccount(a)!;
+        ForgetOrganization(a);
+        File.WriteAllText(HomeCredentials, FakeHome.Credentials("tok-a2"));
+        Stamp(HomeCredentials, account.AccountUuid!, account.OrganizationUuid!, 1_900_000_100_000);
+
+        store.SwitchTo(b);
+
+        Assert.Equal("tok-a2", FakeHome.StoredToken(a));
+    }
+
+    [Fact]
+    public void A_switch_cut_off_halfway_keeps_the_token_refreshed_while_the_app_was_closed()
+    {
+        using var h = new FakeHome();
+        h.LoginHome("tok-a", "a@example.com");
+        var store = NewStore();
+        var a = store.CaptureCurrent("A");
+        var b = Isolated(store, "B", "tok-b", "b@example.com");
+        var account = ProfileStore.SavedAccount(a)!;
+        store.Data.SwitchingToId = b.Id; // 계정 정보만 바꾸고 꺼졌다
+        store.Save();
+        ClaudeConfig.PatchHomeOAuthAccount(ProfileStore.SavedAccount(b)!.Raw);
+        File.WriteAllText(HomeCredentials, FakeHome.Credentials("tok-a2")); // 그 뒤 터미널의 claude 가 옛 로그인을 갱신했다
+        Stamp(HomeCredentials, account.AccountUuid!, account.OrganizationUuid!, 1_900_000_100_000);
+
+        var next = NewStore();
+        next.FinishInterruptedSwitch();
+
+        Assert.Equal("tok-a2", FakeHome.StoredToken(a));
+        Assert.Equal("a@example.com", ProfileStore.SavedAccount(a)!.Email); // 어긋난 계정 정보를 옮겨 적지 않는다
+        Assert.Equal(("tok-b", b.Id), (h.HomeToken(), next.Data.ActiveProfileId));
+    }
+
+    /// <summary>다시 로그인을 마친 임시 폴더를 만든다.</summary>
+    private static void FinishSigningIn(ProfileStore store, Profile p, string token, long expires, long loginEnds)
+    {
+        var account = ProfileStore.SavedAccount(p)!;
+        string staging = store.BeginRelogin(p);
+        string file = Path.Combine(staging, ".credentials.json");
+        File.WriteAllText(file, FakeHome.Credentials(token));
+        Stamp(file, account.AccountUuid!, account.OrganizationUuid!, expires, loginEnds);
+        File.Copy(p.ClaudeJsonPath, Path.Combine(staging, ".claude.json"), overwrite: true);
+    }
+
+    [Theory]
+    [InlineData(1_950_000_000_000, "tok-new")] // 새로 한 로그인: 액세스 토큰의 기한이 더 이르더라도 옮긴다
+    [InlineData(1_900_000_000_000, "tok-b")]   // 이미 옮긴 로그인(지우기 전에 꺼졌다): 그 뒤에 갱신된 토큰을 옛것으로 덮지 않는다
+    public void Signing_in_again_moves_a_new_login_but_not_one_already_moved(long loginEnds, string expected)
+    {
+        using var h = new FakeHome();
+        var store = NewStore();
+        var b = Isolated(store, "B", "tok-b", "b@example.com");
+        var account = ProfileStore.SavedAccount(b)!;
+        Stamp(b.CredentialsPath, account.AccountUuid!, account.OrganizationUuid!, 1_900_000_100_000);
+        FinishSigningIn(store, b, "tok-new", 1_900_000_000_000, loginEnds);
+
+        store.CommitRelogin(b);
+
+        Assert.Equal(expected, FakeHome.StoredToken(b));
+        Assert.False(Directory.Exists(ProfileStore.ReloginDir(b)));
+    }
+
+    [Fact]
+    public void Undoing_the_first_switch_of_a_signed_out_pc_signs_it_out_again()
+    {
+        using var h = new FakeHome();
+        var store = NewStore();
+        var b = Isolated(store, "B", "tok-b", "b@example.com");
+        Assert.False(File.Exists(HomeCredentials));
+
+        var before = store.SwitchTo(b);
+        Assert.Equal("tok-b", h.HomeToken());
+        store.RestoreHome(before);
+
+        Assert.False(File.Exists(HomeCredentials));
+        Assert.Equal("tok-b", FakeHome.StoredToken(b));
+        Assert.Null(store.Data.ActiveProfileId);
+    }
+
+    /// <summary>묻는 사이 그 폴더의 로그인이 다른 계정의 것으로 바뀌었다 — 앞 계정의 한도를 새 계정의 것으로 보이지 않는다.</summary>
+    [Fact]
+    public async Task A_limit_asked_with_the_previous_login_is_not_shown_for_the_new_one()
+    {
+        using var h = new FakeHome();
+        var store = NewStore();
+        var b = Isolated(store, "B", "tok-old", "b@example.com");
+        long far = DateTimeOffset.UtcNow.AddHours(5).ToUnixTimeMilliseconds();
+        Stamp(b.CredentialsPath, "old", "org", far);
+        using FakeServer server = new(request =>
+        {
+            bool old = request.Headers.Authorization!.Parameter == "tok-old";
+            if (old)
+            {
+                File.WriteAllText(b.CredentialsPath, FakeHome.Credentials("tok-new"));
+                Stamp(b.CredentialsPath, "new", "org", far);
+                File.SetLastWriteTimeUtc(b.CredentialsPath, DateTime.UtcNow.AddSeconds(5));
+            }
+            string reset = DateTimeOffset.UtcNow.AddHours(3).ToString("O");
+            return request.RequestUri!.AbsolutePath.EndsWith("/usage", StringComparison.Ordinal)
+                ? $$"""{ "five_hour": { "utilization": {{(old ? 90 : 20)}}, "resets_at": "{{reset}}" }, "seven_day": { "utilization": 10, "resets_at": "{{reset}}" } }"""
+                : "{}";
+        });
+
+        var result = await new UsageService().GetSessionUsageAsync([b.CredentialsPath], b.Id);
+
+        Assert.Equal(80, result.Usage!.DisplayPercent);
+    }
+}
+
+/// <summary>사용량 서버를 대신하는 가짜(밖으로 나가지 않는다).</summary>
+internal sealed class FakeServer : HttpMessageHandler, IDisposable
+{
+    private static readonly FieldInfo Inner = typeof(HttpMessageInvoker).GetField("_handler", BindingFlags.NonPublic | BindingFlags.Instance)!;
+    private readonly HttpClient _client = (HttpClient)typeof(UsageService).GetField("Http", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+    private readonly object? _before;
+    private readonly Func<HttpRequestMessage, string> _answer;
+
+    public FakeServer(Func<HttpRequestMessage, string> answer)
+    {
+        _before = Inner.GetValue(_client);
+        _answer = answer;
+        Inner.SetValue(_client, this);
+    }
+
+    void IDisposable.Dispose() => Inner.SetValue(_client, _before);
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(_answer(request)) });
 }

@@ -71,8 +71,9 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
 
     /// <summary>
     /// ~/.claude 의 지침·스킬·에이전트·MCP 를 모든 계정에서 쓸지 정한다(<see cref="SharedConfig"/>). 곧바로 모든 계정 폴더에 넣거나 걷어 낸다.
+    /// 다 하지 못한 계정들을 돌려준다(그 계정으로 Claude 를 열 때 다시 맞춘다).
     /// </summary>
-    public Task SetShareConfigAsync(bool value)
+    public Task<List<Profile>> SetShareConfigAsync(bool value)
     {
         store.Data.ShareConfig = value;
         store.Save();
@@ -205,12 +206,15 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     /// <summary><c>--allow-account-switch</c> 를 알아듣는 첫 버전.</summary>
     private static readonly Version AccountSwitchMinVersion = new(2, 1, 341);
 
-    /// <summary>최근 작업 폴더(최근 순, 지금 있는 폴더만). 예전 버전의 마지막 폴더(LastWorkingDir)도 포함한다.</summary>
+    /// <summary>
+    /// 최근 작업 폴더(최근 순, 지금 있는 폴더만). 예전 버전의 마지막 폴더(LastWorkingDir)도 포함한다. 메뉴를 그릴 때마다 부르므로 네트워크 폴더의
+    /// 답은 기다리지 않는다(<see cref="FolderProbe"/>) — 열 때 다시 확인한다.
+    /// </summary>
     public IReadOnlyList<string> RecentFolders()
     {
         IEnumerable<string> all = store.Data.RecentWorkingDirs;
         if (store.Data.LastWorkingDir is { } last) all = all.Append(last);
-        return all.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists).Take(MaxRecentFolders).ToList();
+        return all.Distinct(StringComparer.OrdinalIgnoreCase).Where(FolderProbe.MayExist).Take(MaxRecentFolders).ToList();
     }
 
     private void RememberFolder(string dir)
@@ -225,7 +229,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     public async Task<bool> LaunchNewWindowAsync(Profile p, bool? inApp = null)
     {
         if (!await cli.EnsureInstalledAsync()) return false;
-        string start = store.Data.LastWorkingDir is { } last && Directory.Exists(last) ? last : AppPaths.UserHome;
+        string start = store.Data.LastWorkingDir is { } last && await FolderProbe.ExistsAsync(last) ? last : AppPaths.UserHome;
         string? folder = dialogs.PickFolder(L.Tr("MsgLaunchFolderTitle", p.Name), start);
         return folder is not null && await LaunchNewWindowAsync(p, folder, inApp);
     }
@@ -236,6 +240,11 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     public async Task<bool> LaunchNewWindowAsync(Profile p, string workingDir, bool? inApp = null, bool askFolderAccount = true, bool worktree = false)
     {
         if (!await cli.EnsureInstalledAsync()) return false;
+        if (!await FolderProbe.ExistsAsync(workingDir))
+        {
+            dialogs.ShowError(L.Tr("ErrFolderUnreachable", workingDir));
+            return false;
+        }
         if (askFolderAccount) p = ConfirmFolderAccount(p, workingDir);
         if (ResolveSkipPermissions(p.Name) is not { } skip) return false;
 
@@ -306,11 +315,11 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     {
         // 다른 폴더로 옮겨 온 뒤 아직 한 마디도 하지 않은 대화에는 옛 폴더만 적혀 있다 — 그때 고른 폴더를 최근 폴더에서 찾는다.
         if (!entry.IsFromBundle && !entry.IsBackup && !ProjectFolderEncoder.Matches(entry.Cwd, entry.ProjectFolder)
-            && store.Data.RecentWorkingDirs.FirstOrDefault(d => ProjectFolderEncoder.Matches(d, entry.ProjectFolder)) is { } moved && Directory.Exists(moved))
+            && store.Data.RecentWorkingDirs.FirstOrDefault(d => ProjectFolderEncoder.Matches(d, entry.ProjectFolder)) is { } moved && await FolderProbe.ExistsAsync(moved))
             return (moved, entry.ProjectFolder);
 
         // 원본 폴더가 이 PC 에 있으면 그대로 사용(로컬 파일 재사용).
-        if (SessionFolders.Exists(entry, store.Data.RecentWorkingDirs))
+        if (SessionFolders.MayAsk(entry, store.Data.RecentWorkingDirs) && await FolderProbe.ExistsAsync(entry.Cwd!))
             return (entry.Cwd, entry.ProjectFolder);
 
         // (A) 번들에 작업 폴더가 함께 담김 → 복원할지 물어보고, 예면 위치를 골라 복원.

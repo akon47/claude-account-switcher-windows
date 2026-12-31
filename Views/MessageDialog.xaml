@@ -36,7 +36,7 @@
             <StackPanel Style="{DynamicResource DialogButtonsPanelStyle}">
                 <Button Content="{Binding CancelText}" IsCancel="True" IsDefault="{Binding IsDanger, Mode=OneTime}"
                         Visibility="{Binding CancelVisibility}" Style="{DynamicResource DialogButtonStyle}" />
-                <Button Content="{Binding OkText}" IsDefault="{Binding OkIsDefault, Mode=OneTime}" Command="{Binding AcceptCommand}">
+                <Button Content="{Binding OkText}" IsDefault="{Binding OkIsDefault, Mode=OneTime}" IsCancel="{Binding OkIsCancel, Mode=OneTime}" Command="{Binding AcceptCommand}">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource DialogPrimaryButtonStyle}">
                             <Style.Triggers>

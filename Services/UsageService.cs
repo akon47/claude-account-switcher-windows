@@ -179,16 +179,21 @@ public sealed class UsageService
     private async Task<UsageResult> AskAsync(IReadOnlyList<string> paths, string key)
     {
         long before = Stamp(paths);
+        string? asked = Account();
         // 화면 스레드에서 돌리지 않는다 — 앱이 끝날 때 화면 스레드가 진행 중인 토큰 갱신을 기다린다(FinishRefreshes).
         var result = await Task.Run(() => FetchFirstUsableAsync(paths));
         long after = Stamp(paths); // 조회 중 토큰이 갱신됐을 수 있다
-        if (result.NeedsRelogin && after != before)
+        string? account = Account();
+        if (after != before && (result.NeedsRelogin || account != asked))
         {
-            // 묻는 사이에 로그인 파일이 바뀌었다(다시 로그인 · claude 의 갱신): 거부된 것은 옛 토큰이다 — 새것으로 한 번 더.
+            // 묻는 사이에 로그인 파일이 바뀌었다(다시 로그인 · claude 의 갱신): 거부된 것은 옛 토큰이고, 계정까지 바뀌었으면 받은 값은
+            // 앞 계정의 한도다 — 새것으로 한 번 더.
             result = await Task.Run(() => FetchFirstUsableAsync(paths));
             after = Stamp(paths);
+            string? latest = Account();
+            if (latest != account) result = UsageResult.Unavailable; // 또 바뀌었다 — 누구의 값인지 모른다
+            account = latest;
         }
-        string? account = paths.Select(CredentialsSync.AccountOf).FirstOrDefault(a => a is not null);
 
         lock (_cacheLock)
         {
@@ -205,6 +210,8 @@ public sealed class UsageService
         }
         if (result is { State: UsageState.Ok, IsStale: false, Usage: { } fresh }) Fetched?.Invoke(key, fresh);
         return result;
+
+        string? Account() => paths.Select(CredentialsSync.AccountOf).FirstOrDefault(a => a is not null);
     }
 
     /// <summary>이 계정의 저장값을 버린다(다른 로그인으로 바꿔 넣었을 때 — 앞 로그인의 한도를 보이지 않게).</summary>

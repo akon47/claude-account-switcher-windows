@@ -142,7 +142,7 @@ public sealed class LocalizationManager : INotifyPropertyChanged
     {
         try
         {
-            var ci = CultureInfo.InstalledUICulture;
+            var ci = CultureInfo.CurrentUICulture;
 
             // 1) 정확히 일치하는 컬처(예: ja-JP)
             foreach (var (culture, _) in Available)

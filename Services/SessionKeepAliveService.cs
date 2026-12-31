@@ -70,7 +70,8 @@ public sealed class SessionKeepAliveService
 
             foreach (var p in targets)
             {
-                if (_lastFired.TryGetValue(p.Id, out var t) && DateTime.UtcNow - t < FireCooldown) continue;
+                // 시계를 되돌렸으면(나이가 음수) 쉬는 시간이 그만큼 길어지지 않게 지난 것으로 친다.
+                if (_lastFired.TryGetValue(p.Id, out var t) && DateTime.UtcNow - t is var since && since >= TimeSpan.Zero && since < FireCooldown) continue;
 
                 // 시간표 모드: 공백 구간(마지막 창 종료 ~ 다음 날 첫 창 시작)에는 조회조차 하지 않는다.
                 // (그래야 다음 날 첫 창이 정확히 시간표대로 시작한다 — 여기서 발동하면 시각이 밀린다.)

@@ -91,12 +91,13 @@
                                       SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
                 </Border>
                 <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="Cmb_ItemBorder" Property="Background" Value="{DynamicResource DeepAzureBrushOpacity50}" />
-                    </Trigger>
                     <Trigger Property="IsSelected" Value="True">
                         <Setter TargetName="Cmb_ItemBorder" Property="Background" Value="{DynamicResource AzureBrushOpacity30}" />
                         <Setter Property="Foreground" Value="{DynamicResource WhiteBrush}" />
+                    </Trigger>
+                    <!-- 마우스를 올렸거나 방향키로 짚은 항목(IsMouseOver 만 보면 키보드로 어디를 고르는지 보이지 않는다) -->
+                    <Trigger Property="IsHighlighted" Value="True">
+                        <Setter TargetName="Cmb_ItemBorder" Property="Background" Value="{DynamicResource DeepAzureBrushOpacity50}" />
                     </Trigger>
                     <Trigger Property="IsEnabled" Value="False">
                         <Setter Property="Foreground" Value="{DynamicResource SageMistBrush}" />

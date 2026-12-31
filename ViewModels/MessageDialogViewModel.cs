@@ -35,6 +35,9 @@ public sealed partial class MessageDialogViewModel : ObservableObject
 
     public bool OkIsDefault => !IsDanger;
 
+    /// <summary>버튼이 확인 하나뿐인 창(안내 · 오류)은 Esc 도 확인이다.</summary>
+    public bool OkIsCancel => !ShowCancel;
+
     public string Heading => Split().Heading;
 
     public string Body => Split().Body;
