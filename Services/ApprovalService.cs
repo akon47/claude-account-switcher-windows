@@ -45,10 +45,13 @@ public sealed partial class ApprovalRequest(TerminalSession session, string id, 
     }
 
     // 명령 하나와 설명뿐이면 명령만 보인다. 다른 값(샌드박스 끄기 등)이 섞여 있으면 전부 적는다.
-    private static bool OnlyKnown(JsonElement input) => input.EnumerateObject().All(p => p.Name is "command" or "description" or "timeout");
+    private static bool OnlyKnown(JsonElement input) => input.EnumerateObject().All(p => p.Name is "command" or "timeout" || IsSummary(p));
+
+    // 따로 보여 주는 설명(글). 설명이라는 이름에 다른 꼴이 들어 있으면(MCP 도구) 요청 내용의 하나다 — 감추지 않는다.
+    private static bool IsSummary(JsonProperty p) => p.Name == "description" && p.Value.ValueKind == JsonValueKind.String;
 
     private static string Describe(JsonElement input) => input.ValueKind != JsonValueKind.Object ? ""
-        : string.Join('\n', input.EnumerateObject().Where(p => p.Name != "description")
+        : string.Join('\n', input.EnumerateObject().Where(p => !IsSummary(p))
             .Select(p => $"{p.Name}: {(p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : p.Value.GetRawText())}"));
 
     private static string? Text(JsonElement input, string name) =>

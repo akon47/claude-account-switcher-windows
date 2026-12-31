@@ -47,6 +47,10 @@ public sealed class HostedTerminal : ITerminalProcess
 {
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan AttachTimeout = TimeSpan.FromSeconds(1.5);
+    private static readonly TimeSpan StartPoll = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>입력 한 틀의 크기. 받는 쪽은 16MB 를 넘는 틀을 깨진 것으로 보고 통로를 끊는다 — 아주 큰 붙여넣기도 나눠 보낸다.</summary>
+    private const int InputChunk = 256 * 1024;
 
     private readonly NamedPipeClientStream _pipe;
     private readonly Action<ReadOnlyMemory<byte>> _onOutput;
@@ -75,15 +79,35 @@ public sealed class HostedTerminal : ITerminalProcess
         File.WriteAllText(specFile, JsonSerializer.Serialize(spec, HostJsonContext.Default.HostSpec));
         try
         {
-            StartDetached($"\"{hostPath}\" {HostProtocol.SpecArgument} \"{specFile}\"", Path.GetDirectoryName(hostPath)!);
-            return Connect(spec.PipeName, StartTimeout, onOutput, onExited)
-                   ?? throw new InvalidOperationException("terminal host did not answer");
+            nint process = StartDetached($"\"{hostPath}\" {HostProtocol.SpecArgument} \"{specFile}\"", Path.GetDirectoryName(hostPath)!);
+            try
+            {
+                // 프로그램을 띄우지 못한 호스트는 곧바로 끝난다(작업 폴더의 경로가 너무 길다 · 셸 실행이 막혀 있다) — 끝난 호스트를 기다리지 않는다.
+                for (var waited = Stopwatch.StartNew(); waited.Elapsed < StartTimeout && NativeMethods.WaitForSingleObject(process, 0) != 0;)
+                {
+                    if (Connect(spec.PipeName, StartPoll, onOutput, onExited) is { } terminal) return terminal;
+                    Thread.Sleep(20);
+                }
+                NativeMethods.TerminateProcess(process, 1); // 붙지 못했다 — 두면 그 프로그램이 보이지 않게 계속 돈다
+                throw new InvalidOperationException("terminal host did not answer");
+            }
+            finally { NativeMethods.CloseHandle(process); }
         }
         catch
         {
             try { File.Delete(specFile); } catch { /* 호스트가 이미 지웠거나 잠겨 있다 */ }
             throw;
         }
+    }
+
+    /// <summary>
+    /// 그 이름의 통로를 연 호스트가 있는지(붙지는 않는다). 붙어 보는 것으로 알려 하면 없는 통로에도 기다리는 시간을 다 쓴다 —
+    /// PC 를 껐다 켜면 끝난 호스트의 기록이 탭 수만큼 남아 있어, 앱이 켜지다가 그만큼 멈췄다.
+    /// </summary>
+    public static bool IsListening(string pipeName)
+    {
+        const int FileNotFound = 2;
+        return NativeMethods.WaitNamedPipe(@"\\.\pipe\" + pipeName, 1) || Marshal.GetLastWin32Error() != FileNotFound;
     }
 
     /// <summary>이미 돌고 있는 호스트에 다시 붙는다. 호스트가 없으면(끝났으면) null.</summary>
@@ -106,8 +130,8 @@ public sealed class HostedTerminal : ITerminalProcess
     }
 
     // 호스트는 앱과 운명을 같이하면 안 된다: 핸들을 물려주지 않고, 앱이 작업 개체에 들어 있으면 거기서 빼서 띄운다
-    // (빼는 것이 허락되지 않으면 그냥 띄운다). 창은 없다.
-    private static void StartDetached(string commandLine, string workingDirectory)
+    // (빼는 것이 허락되지 않으면 그냥 띄운다). 창은 없다. 돌려주는 프로세스 핸들은 부른 쪽이 닫는다.
+    private static nint StartDetached(string commandLine, string workingDirectory)
     {
         const uint CreateNoWindow = 0x08000000, CreateBreakawayFromJob = 0x01000000;
         const int AccessDenied = 5;
@@ -119,8 +143,7 @@ public sealed class HostedTerminal : ITerminalProcess
             if (NativeMethods.CreateProcess(null, (commandLine + '\0').ToCharArray(), 0, 0, false, flags, null, workingDirectory, ref startup, out var info))
             {
                 NativeMethods.CloseHandle(info.Thread);
-                NativeMethods.CloseHandle(info.Process);
-                return;
+                return info.Process;
             }
             int error = Marshal.GetLastWin32Error();
             if (error != AccessDenied) throw new InvalidOperationException(new Win32Exception(error).Message);
@@ -130,7 +153,8 @@ public sealed class HostedTerminal : ITerminalProcess
 
     public void Write(ReadOnlySpan<byte> data)
     {
-        if (!data.IsEmpty) _outbox.Writer.TryWrite((HostProtocol.Input, data.ToArray()));
+        for (; !data.IsEmpty; data = data[Math.Min(InputChunk, data.Length)..])
+            _outbox.Writer.TryWrite((HostProtocol.Input, data[..Math.Min(InputChunk, data.Length)].ToArray()));
     }
 
     public void Resize(int columns, int rows)

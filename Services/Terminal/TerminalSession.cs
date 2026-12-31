@@ -69,6 +69,9 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     private DateTime _lastOutput;
     private DateTime? _busySince;
     private bool _titleDriven;
+    private string? _titleAtEnter;
+    private bool _titleIsOld;
+    private TypedMeanwhile? _typed;
     private bool _disposed;
 
     /// <param name="id">다시 붙는 탭이면 그 탭의 Id(호스트의 통로 이름과 상태 파일이 Id 로 정해진다). 새 탭이면 null.</param>
@@ -236,12 +239,15 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     // 알림은 "Claude 가 기다리고 있어요"로 뭉뚱그린다. 프로그램이 상태를 직접 알려 주면(Program) 그쪽을 따른다.
     private void OnTitleState(bool? working)
     {
-        if (working is not { } busy) return;
+        // 상태 글리프가 있던 제목이 없는 제목으로 바뀌었다: claude 가 끝났고(비정상으로라도) 셸이 제목을 되돌렸다 — 멈춘 것으로 본다.
+        // 안 그러면 탭이 계속 "일하는 중"이고 절전 막기도 풀리지 않는다.
+        if (working is null && !_titleDriven) return;
+        bool busy = working ?? false;
         // 물음이 떠 있는 동안 claude 의 제목은 "쉬는 중"이다(2.1.355 에서 확인) — 다시 일하기 시작했으면 답한 것이다
         // (이 탭의 키·클릭이 아닌 길로 답했을 때를 위한 것).
-        if (_waiting && busy) ClearWaiting();
+        if (_waiting && working != false) ClearWaiting();
+        _titleDriven = working is not null;
         if (Program is not null) return;
-        _titleDriven = true;
         if (busy)
         {
             _busySince ??= DateTime.Now;
@@ -323,16 +329,86 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     public async Task<bool> RunClaudeCommandAsync(string command)
     {
         if (!await PromptShowsAsync("")) return false; // 입력칸이 안 보인다(메뉴 · 물음이 떠 있다)
+        TypedMeanwhile typed = new(command.Length);
         Connection.SendInput(command);
-        for (int i = 0; i < 10; i++)
+        _typed = typed;
+        try
         {
-            await Task.Delay(100);
-            if (!await PromptShowsAsync(command)) continue;
-            Connection.SendInput("\r");
-            return true;
+            for (int i = 0; i < 10; i++)
+            {
+                await Task.Delay(100);
+                if (!await PromptShowsAsync(command)) continue;
+                _typed = null;
+                Connection.SendInput("\r");
+                return true;
+            }
         }
-        Connection.SendInput(new string('\x7f', command.Length));
+        finally { _typed = null; }
+        Connection.SendInput(typed.Undo());
         return false;
+    }
+
+    /// <summary>
+    /// 명령을 쳐 넣고 화면을 살피는 사이에 사용자가 이어서 친 글. 물러날 때 끝에서부터 우리가 친 만큼만 지우면 사용자의 글이 지워지므로,
+    /// 그 글까지 지운 뒤 다시 쳐 준다.
+    /// </summary>
+    private sealed partial class TypedMeanwhile(int commandLength)
+    {
+        private readonly StringBuilder _text = new();
+        private int _command = commandLength;
+        private bool _lost;
+
+        // win32 방식의 키: CSI 가상 키 ; 스캔 ; 글자 ; 누름 ; 조합키 ; 되풀이 _
+        [System.Text.RegularExpressions.GeneratedRegex(@"\G\x1b\[(\d*);?(\d*);?(\d*);?(\d*);?(\d*);?(\d*)_")]
+        private static partial System.Text.RegularExpressions.Regex KeyRegex();
+
+        // 마우스 · 포커스 소식은 글을 바꾸지 않는다.
+        [System.Text.RegularExpressions.GeneratedRegex(@"\G\x1b\[(?:<[\d;]*[Mm]|[IO])")]
+        private static partial System.Text.RegularExpressions.Regex NoticeRegex();
+
+        public void Add(string data)
+        {
+            for (int at = 0; at < data.Length;)
+            {
+                if (data[at] != '\u001b') Key(data[at++]);
+                else if (KeyRegex().Match(data, at) is { Success: true } key)
+                {
+                    at += key.Length;
+                    if (key.Groups[4].Value != "1") continue; // 뗐다
+                    int character = int.TryParse(key.Groups[3].Value, out int code) ? code : 0;
+                    if (character != 0)
+                    {
+                        for (int i = int.TryParse(key.Groups[6].Value, out int repeat) ? repeat : 1; i > 0; i--) Key((char)character);
+                    }
+                    else if (key.Groups[1].Value is not ("16" or "17" or "18" or "20" or "21" or "25" or "91" or "92" or "144")) _lost = true; // 조합키 · 한/영이 아니다(방향키 등)
+                }
+                else if (NoticeRegex().Match(data, at) is { Success: true } notice) at += notice.Length;
+                else
+                {
+                    _lost = true;
+                    return;
+                }
+            }
+        }
+
+        private void Key(char c)
+        {
+            if (c is '\x7f' or '\b')
+            {
+                if (_text.Length > 0) _text.Length -= char.IsLowSurrogate(_text[^1]) && _text.Length > 1 ? 2 : 1;
+                else if (_command > 0) _command--;
+            }
+            else if (char.IsControl(c)) _lost = true;
+            else _text.Append(c);
+        }
+
+        /// <summary>우리가 친 명령만 걷어 내는 입력. 커서가 어디 있는지 모르게 됐으면(방향키 · Enter · 붙여넣기) 아무것도 지우지 않는다.</summary>
+        public string Undo()
+        {
+            if (_lost) return "";
+            string text = _text.ToString();
+            return new string('\x7f', new System.Globalization.StringInfo(text).LengthInTextElements + _command) + text;
+        }
     }
 
     private async Task<bool> PromptShowsAsync(string command)
@@ -482,7 +558,7 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         // (OutputHistory), 예전 호스트가 쥔 탭은 앱이 켜 줘야 한다. Windows 11 의 가상 콘솔은 늘 이 방식을 요청한다.
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)) Connection.Write("\u001b[?9001h");
         _pty = HostedTerminal.Attach(HostProtocol.PipeName(Id), OnOutput, OnExited);
-        _repaintAfterAttach = _pty is not null;
+        _repaintAfterAttach = _titleIsOld = _pty is not null;
         return _pty is not null;
     }
 
@@ -499,7 +575,7 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
                 AttentionRequested?.Invoke(this, HasAttentionHooks ? new ProgramStatus(ProgramState.Done, null, null) : null);
             }
         }
-        if (Program is not null || _titleDriven) return; // 프로그램이 상태를 알려 준다(직접 또는 창 제목으로) — 어림할 필요가 없다
+        if (Program is not null || _titleDriven || _idleNotifyAt is not null) return; // 프로그램이 상태를 알려 준다(직접 또는 창 제목으로) — 어림할 필요가 없다
         bool busy = !IsExited && now - _lastOutput < BusyWindow;
         if (busy)
         {
@@ -555,6 +631,8 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         if (_scanner.Scan(text))
         {
             ProgramTitle = _scanner.Title is { Length: > 0 } title ? title : null;
+            if (_titleIsOld) _titleAtEnter = ProgramTitle;
+            _titleIsOld = false;
             OnTitleState(_scanner.TitleShowsWorking);
         }
         // claude 가 "상태를 알려 줄까?" 하고 물으면 그렇다고 답한다 — 그 뒤로 일하는 중·확인 필요·끝남을 알려 온다.
@@ -579,8 +657,20 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         Exited?.Invoke(this, exitCode);
     });
 
+    /// <summary>
+    /// 명령 탭의 셸이 프롬프트를 내고 쉬는 중인지 — 여기에 다음 명령을 쳐 넣어도 된다. 셸은 프롬프트마다 다른 제목을 단다
+    /// (<see cref="Launcher.PromptTitle"/>). 그 뒤로 Enter 를 눌렀으면 새 프롬프트가 올 때까지는 무언가 돌고 있다: 제목만 보면 사용자가 띄운
+    /// 프로그램(제목을 바꾸지 않는다)에 명령을 쳐 넣게 된다. 다시 붙은 탭은 그동안의 일을 모르므로 새 프롬프트를 볼 때까지 아니라고 한다.
+    /// </summary>
+    public bool IsAtPrompt => ProgramTitle is { } title && title.StartsWith(Launcher.PromptTitle, StringComparison.Ordinal) && title != _titleAtEnter;
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\r|\x1b\[13;\d*;\d*;1;")]
+    private static partial System.Text.RegularExpressions.Regex EnterRegex();
+
     private void OnInput(string data)
     {
+        _typed?.Add(data);
+        if (Kind == TerminalKind.Shell && EnterRegex().IsMatch(data)) _titleAtEnter = ProgramTitle;
         if (!IsExited) _pty?.Write(Encoding.UTF8.GetBytes(data));
     }
 
@@ -609,16 +699,24 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     public bool MouseTracking => _scanner.MouseTracking;
 
     /// <summary>
-    /// 화면의 한 줄에서 그 자리에 있는 링크의 주소. 프로그램이 건 하이퍼링크(보이는 글자와 주소가 다를 수 있다)를 먼저 보고,
-    /// 없으면 글자 그대로의 웹 주소를 찾는다. 없으면 null.
+    /// 화면의 한 줄에서 그 자리에 있는 웹 주소. 프로그램이 건 하이퍼링크(보이는 글자와 주소가 다를 수 있다)를 먼저 보고,
+    /// 없으면 글자 그대로의 웹 주소를 찾는다. 앱이 열지 않는 종류의 링크는 없는 것으로 친다. 없으면 null.
     /// </summary>
-    public string? LinkAt(string line, int index) => _scanner.HyperlinkAt(line, index) ?? TerminalLinks.UrlAt(line, index);
+    public string? LinkAt(string line, int index) =>
+        HyperlinkAt(line, index) is { } uri && TerminalLinks.IsWeb(uri) ? uri : TerminalLinks.UrlAt(line, index);
+
+    /// <summary>그 자리의 하이퍼링크가 가리키는 이 PC 의 파일(<c>file://…</c>). 아니면 null.</summary>
+    public string? FileLinkAt(string line, int index) => HyperlinkAt(line, index) is { } uri ? TerminalLinks.FilePath(uri) : null;
+
+    private string? HyperlinkAt(string line, int index) => _scanner.HyperlinkAt(line, index, Connection.Columns);
 
     // 다시 붙은 뒤 한 번: 같은 크기를 다시 알려서는 프로그램이 화면을 새로 그리지 않는다 → 한 줄 줄였다가 되돌린다.
     private async Task RepaintAsync()
     {
         _repaintAfterAttach = false;
         _pty?.Resize(Connection.Columns, Connection.Rows);
+        // 호스트의 첫 출력(지난 화면)을 읽어야 전체 화면인지 안다 — 바쁜 PC 에서는 크기를 알린 뒤에 오기도 한다.
+        for (int i = 0; i < 60 && _lastOutput == default && !_disposed && !IsExited; i++) await Task.Delay(50);
         if (!_scanner.AlternateScreen) return; // 평소 화면은 호스트가 지난 출력을 다시 흘려 주었다
 
         // 전체 화면 프로그램(claude)은 바뀐 칸만 그리므로, 다시 붙은 빈 터미널에는 조각만 보인다. "화면 다시 그리기"(Ctrl+L)를 보내
@@ -634,13 +732,23 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     /// </summary>
     public void PasteFiles(IEnumerable<string> paths)
     {
-        if (FormatPaths(paths) is { Length: > 0 } text) Paste(text);
+        string text = Kind == TerminalKind.Shell ? ShellPaths(paths, SystemTools.IsPowerShell(_command.FileName)) : FormatPaths(paths);
+        if (text.Length > 0) Paste(text);
     }
 
     /// <summary>경로들을 한 줄로: 빈칸이 든 경로는 따옴표로 감싸고, 사이와 끝에 빈칸을 둔다(이어서 글을 칠 수 있게).</summary>
     public static string FormatPaths(IEnumerable<string> paths) =>
         string.Concat(paths.Where(p => p.Length > 0 && !p.Contains('"') && !p.Any(char.IsControl))
             .Select(p => (p.Contains(' ') ? $"\"{p}\"" : p) + " "));
+
+    /// <summary>
+    /// 셸의 입력 자리에 넣을 경로들. 파일 이름에 든 <c>&amp; ( ) ; $( )</c> 는 셸에게 명령이라, 글자 그대로 읽히게 감싼다
+    /// (PowerShell 은 큰따옴표 안에서도 <c>$( )</c> 를 실행하므로 작은따옴표로).
+    /// </summary>
+    public static string ShellPaths(IEnumerable<string> paths, bool powerShell) =>
+        string.Concat(paths.Where(p => p.Length > 0 && !p.Contains('"') && !p.Any(char.IsControl))
+            .Select(p => (p.All(c => char.IsLetterOrDigit(c) || c is '\\' or '/' or ':' or '.' or '-' or '_') ? p
+                : powerShell ? $"'{Launcher.PsQuote(p)}'" : $"\"{p}\"") + " "));
 
     /// <summary>클립보드 글을 붙여넣는다. 프로그램이 묶음 붙여넣기를 켜 두었으면 표식으로 감싼다(여러 줄이 한 번에 실행되지 않게).</summary>
     public void Paste(string text)

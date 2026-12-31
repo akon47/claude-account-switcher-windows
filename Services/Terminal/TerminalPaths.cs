@@ -17,8 +17,13 @@ public sealed record TerminalPath(string FullPath, bool IsDirectory);
 /// </summary>
 public static partial class TerminalPaths
 {
-    /// <summary>한 번 누를 때 디스크에 물어보는 횟수의 한도(끊긴 네트워크 드라이브에서 오래 붙잡히지 않게).</summary>
-    private const int MaxProbes = 40;
+    /// <summary>
+    /// 한 번 누를 때 디스크에 물어보는 횟수의 한도. 넓은 창의 문단에서는 경로 뒤에 이어지는 낱말마다 한 번씩 줄여 가며 물으므로(세 줄이면 200번
+    /// 남짓) 넉넉해야 한다. 느린 드라이브에 오래 붙잡히지 않게 하는 것은 <see cref="DiskProbe"/> 가 맡는다.
+    /// </summary>
+    private const int MaxProbes = 400;
+
+    private static readonly TimeSpan MaxProbeTime = TimeSpan.FromSeconds(2);
 
     // 경로 안에 올 수 없거나, 화면에서 경로를 감싸는 데 쓰이는 글자. 여기서 경로가 끝난다.
     private static readonly char[] Stops = ['<', '>', '"', '|', '?', '*', '`', '\'', '\t', '│', '┃', '║'];
@@ -46,8 +51,7 @@ public static partial class TerminalPaths
     /// <param name="probe">그 경로가 있는지: 폴더면 true, 파일이면 false, 없으면 null. 주지 않으면 디스크에 묻는다.</param>
     public static TerminalPath? Find(string line, int index, string? previous, string? next, string workingDirectory, Func<string, bool?>? probe = null)
     {
-        probe ??= Probe;
-        int budget = MaxProbes;
+        Probes probes = new(probe ?? DiskProbe());
         string current = line.TrimEnd();
         if (index < 0 || index >= current.Length) return null;
 
@@ -65,12 +69,12 @@ public static partial class TerminalPaths
         ];
         foreach (var view in views)
         {
-            if (view is var (text, at) && FindIn(text, at, workingDirectory, probe, ref budget) is { } found) return found;
+            if (view is var (text, at) && FindIn(text, at, workingDirectory, probes) is { } found) return found;
         }
         return null;
     }
 
-    private static TerminalPath? FindIn(string text, int index, string workingDirectory, Func<string, bool?> probe, ref int budget)
+    private static TerminalPath? FindIn(string text, int index, string workingDirectory, Probes probes)
     {
         // 절대 경로: 누른 자리 앞에서 시작하는 머리마다, 경로가 끝날 수 있는 자리를 긴 쪽부터 줄여 가며 실제로 있는지 본다.
         foreach (Match root in RootRegex().Matches(text).Reverse())
@@ -81,8 +85,8 @@ public static partial class TerminalPaths
             foreach (string candidate in Shorter(raw))
             {
                 if (root.Index + candidate.Length <= index) break; // 누른 자리가 경로 밖이다
-                if (Resolve(Expand(candidate), workingDirectory, probe, ref budget) is { } found) return found;
-                if (budget <= 0) return null;
+                if (Resolve(Expand(candidate), workingDirectory, probes.Ask) is { } found) return found;
+                if (probes.Spent) return null;
             }
         }
 
@@ -97,7 +101,7 @@ public static partial class TerminalPaths
         string[] tries = bare.Length > 2 && bare[1] == '/' && bare[0] is 'a' or 'b' ? [bare, bare[2..]] : [bare];
         foreach (string relative in tries)
         {
-            if (Resolve(Path.Combine(workingDirectory, relative), workingDirectory, probe, ref budget) is { } found) return found;
+            if (Resolve(Path.Combine(workingDirectory, relative), workingDirectory, probes.Ask) is { } found) return found;
         }
         return null;
     }
@@ -108,7 +112,12 @@ public static partial class TerminalPaths
         string text = raw;
         while (text.Length > 0)
         {
+            // 이름의 끝이 괄호나 부호일 수 있다("…\shop (1)") — 하나씩 떼며 본다.
             string clean = Clean(text);
+            for (string name = text.TrimEnd(); name.Length > clean.Length; name = name[..^1].TrimEnd())
+            {
+                if (name[^1] != ':') yield return name;
+            }
             if (clean.Length > 0) yield return clean;
             int space = text.TrimEnd().LastIndexOf(' ');
             if (space <= 0) yield break;
@@ -122,11 +131,11 @@ public static partial class TerminalPaths
     private static string Expand(string path) =>
         path.Length >= 2 && path[0] == '~' && path[1] is '\\' or '/' ? Path.Combine(AppPaths.UserHome, path[2..]) : path;
 
-    private static TerminalPath? Resolve(string path, string workingDirectory, Func<string, bool?> probe, ref int budget)
+    private static TerminalPath? Resolve(string path, string workingDirectory, Func<string, bool?> probe)
     {
         foreach (string candidate in (string[])[path, LineSuffixRegex().Replace(path, "")])
         {
-            if (candidate.Length == 0 || budget-- <= 0) return null;
+            if (candidate.Length == 0) return null;
             string full;
             try { full = Path.GetFullPath(candidate.Replace('/', '\\')); }
             catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { continue; }
@@ -154,20 +163,45 @@ public static partial class TerminalPaths
             || workingDirectory.StartsWith(share + @"\", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool? Probe(string path)
+    /// <summary>프로그램이 링크로 건 경로가 이 PC 에 있으면 그 파일·폴더. 물어봐도 되는 곳인지는 화면의 글자와 똑같이 따진다.</summary>
+    public static TerminalPath? FromLink(string path, string workingDirectory)
     {
-        try { return Directory.Exists(path) ? true : File.Exists(path) ? false : null; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        return Path.IsPathFullyQualified(path) ? Resolve(path, workingDirectory, DiskProbe()) : null;
+    }
+
+    // 줄을 이어 붙여 보는 네 가지가 같은 경로를 되풀이해 묻는다 — 한 번만 묻고, 횟수를 센다.
+    private sealed class Probes(Func<string, bool?> probe)
+    {
+        private readonly Dictionary<string, bool?> _asked = [];
+
+        public bool Spent => _asked.Count >= MaxProbes;
+
+        public bool? Ask(string path) => _asked.TryGetValue(path, out var known) || Spent ? known : _asked[path] = probe(path);
+    }
+
+    // 디스크에 묻는다. 드라이브(공유)가 없으면 그 안의 것은 묻지 않고, 느린 곳에서는 시간이 다 되면 그만둔다.
+    private static Func<string, bool?> DiskProbe()
+    {
+        Dictionary<string, bool> roots = new(StringComparer.OrdinalIgnoreCase);
+        var elapsed = Stopwatch.StartNew();
+        return path =>
+        {
+            if (elapsed.Elapsed > MaxProbeTime) return null;
+            string root = Path.GetPathRoot(path) ?? "";
+            if (!roots.TryGetValue(root, out bool ready)) roots[root] = ready = Directory.Exists(root);
+            return !ready ? null : Directory.Exists(path) ? true : File.Exists(path) ? false : null;
+        };
     }
 
     // 기본 프로그램으로 바로 열어도 되는 종류(보기만 하는 것: 그림·문서·글·소스). 여기 없는 것 — 실행 파일·스크립트·바로 가기·모르는 종류 — 은
     // 열지 않고 탐색기에서 골라 보인다. 화면의 글자는 믿을 수 없는 입력이라, 누르는 것만으로 무언가 실행되면 안 된다.
+    // 프로젝트 파일(.csproj · .sln …)도 넣지 않는다: 개발 도구는 프로젝트를 열면서 그 안에 적힌 빌드 단계를 돌린다.
     private static readonly HashSet<string> Viewable = new(StringComparer.OrdinalIgnoreCase)
     {
         ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".ico", ".tif", ".tiff", ".svg",
         ".pdf", ".txt", ".md", ".markdown", ".log", ".csv", ".tsv", ".json", ".jsonl", ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf",
         ".html", ".htm", ".css", ".scss", ".less", ".docx", ".xlsx", ".pptx", ".rtf",
-        ".cs", ".xaml", ".csproj", ".props", ".targets", ".sln", ".slnx", ".razor", ".vb", ".fs",
+        ".cs", ".xaml", ".razor", ".vb", ".fs",
         ".ts", ".tsx", ".jsx", ".vue", ".svelte", ".c", ".h", ".cpp", ".hpp", ".cc", ".java", ".kt", ".go", ".rs", ".swift", ".sql", ".proto",
         ".gitignore", ".editorconfig", ".env", ".lock", ".diff", ".patch", ".mp4", ".mov", ".webm", ".mp3", ".wav",
     };

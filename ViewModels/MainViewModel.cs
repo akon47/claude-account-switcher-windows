@@ -598,7 +598,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (!File.Exists(AppPaths.ClaudeCredentials))
         {
             // 가져올 로그인이 없다 → 새 계정 추가(격리 로그인)로 바로 이어간다(CLI 가 없으면 그 흐름이 설치부터 한다).
-            _ = AddNewAsync();
+            // 명령으로 부른다 — 설치를 기다리는 동안 여러 번 눌러도 계정이 누른 만큼 생기지 않는다.
+            if (AddNewCommand.CanExecute(null)) AddNewCommand.Execute(null);
             return;
         }
 

@@ -23,6 +23,7 @@ public sealed class TerminalConnection : ITerminalConnection
 
     private readonly Lock _gate = new();
     private readonly StringBuilder _history = new();
+    private readonly TerminalModes _dropped = new(); // 잘라 버린 출력이 켜 둔 상태(대체 화면 · 마우스 · 키 방식) — 다시 그릴 때 먼저 켠다
     private DateTime _mutedUntil;
     private bool _started;
 
@@ -49,16 +50,23 @@ public sealed class TerminalConnection : ITerminalConnection
         lock (_gate)
         {
             _history.Append(text);
-            if (_history.Length > MaxHistoryLength)
-            {
-                // 줄 단위로 잘라 VT 시퀀스 한가운데서 끊기는 일을 줄인다.
-                int cut = _history.Length - (MaxHistoryLength * 3 / 4);
-                int newline = _history.ToString(cut, Math.Min(4096, _history.Length - cut)).IndexOf('\n');
-                _history.Remove(0, newline >= 0 ? cut + newline + 1 : cut);
-            }
+            if (_history.Length > MaxHistoryLength) TrimHistory();
 
             if (_started) TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(text));
         }
+    }
+
+    // 되도록 줄이 바뀐 자리에서 자른다. VT 시퀀스 한가운데서는 자르지 않는다.
+    private void TrimHistory()
+    {
+        int cut = _history.Length - (MaxHistoryLength * 3 / 4), at = 0;
+        string text = _history.ToString();
+        while (at < cut || _dropped.Unfinished > 0 || (at < cut + 4096 && text[at - 1] != '\n'))
+        {
+            if (at == text.Length) break;
+            _dropped.Track(text[at++]);
+        }
+        _history.Remove(0, at);
     }
 
     /// <summary>
@@ -83,7 +91,7 @@ public sealed class TerminalConnection : ITerminalConnection
             _started = true;
             if (_history.Length == 0) return;
             MuteInput(ReplayMute);
-            TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(_history.ToString()));
+            TerminalOutput?.Invoke(this, new TerminalOutputEventArgs(_dropped.Restore() + _history));
         }
     }
 

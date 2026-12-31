@@ -31,7 +31,8 @@ public sealed class ClaudeInstallException(string message) : Exception(message);
 /// </summary>
 public static partial class ClaudeInstaller
 {
-    private const string ReleasesUrl = "https://downloads.claude.ai/claude-code-releases";
+    /// <summary>ë¦´ë¦¬ì¤ê° ëì¸ ì£¼ì. ìíë§ ë¡ì»¬ ìë²ë¡ ë°ê¾¼ë¤.</summary>
+    public static string ReleasesUrl { get; set; } = "https://downloads.claude.ai/claude-code-releases";
 
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(45);
@@ -69,6 +70,7 @@ public static partial class ClaudeInstaller
 
         string downloads = Path.Combine(AppPaths.ClaudeHome, "downloads");
         Directory.CreateDirectory(downloads);
+        RemoveLeftovers(downloads);
         // 탐색기 메뉴로 뜬 별도 프로세스와 트레이 앱이 동시에 설치해도 같은 파일을 붙잡고 다투지 않게 프로세스 번호를 붙인다.
         string binary = Path.Combine(downloads, $"claude-{version}-{platform}-{Environment.ProcessId}.exe");
         try
@@ -175,6 +177,25 @@ public static partial class ClaudeInstaller
             throw new ClaudeInstallException(L["CliErrStalled"]);
         }
     }
+
+    /// <summary>
+    /// 내려받는 도중에 앱이나 PC 가 꺼지면 남는 파일(300MB 쯤)을 치운다. 우리가 붙인 꼴의 이름(끝에 프로세스 번호)이고 하루가 지난 것만 —
+    /// 다른 프로세스가 지금 받는 것과 claude 가 둔 파일은 건드리지 않는다.
+    /// </summary>
+    public static void RemoveLeftovers(string downloads)
+    {
+        foreach (string file in Directory.EnumerateFiles(downloads, "claude-*.exe"))
+        {
+            try
+            {
+                if (LeftoverRegex().IsMatch(Path.GetFileName(file)) && File.GetLastWriteTimeUtc(file) < DateTime.UtcNow.AddDays(-1)) File.Delete(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 다음 설치 때 */ }
+        }
+    }
+
+    [GeneratedRegex(@"^claude-\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?-win32-(x64|arm64)-\d+\.exe$")]
+    private static partial Regex LeftoverRegex();
 
     /// <summary>방금 실행이 끝난 바이너리는 잠깐 잠겨 있을 수 있어 몇 번 다시 시도한다. 끝내 못 지우면 그대로 둔다.</summary>
     private static async Task TryDeleteAsync(string path)

@@ -21,13 +21,15 @@ public sealed partial class ClaudeCliService : ObservableObject
     // 실행 직전 확인은 실행을 오래 붙잡지 않도록 짧게, 사용자가 누른 확인은 넉넉하게 기다린다.
     private static readonly TimeSpan AutoCheckTimeout = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan ManualCheckTimeout = TimeSpan.FromSeconds(20);
+    // 버전을 못 읽었으면(업데이트가 파일을 바꾸는 순간 · 너무 느린 PC) 이만큼 지난 뒤의 화면 갱신에서 다시 읽는다.
+    private static readonly TimeSpan VersionRetryInterval = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan UpdateTimeout = TimeSpan.FromMinutes(5);
 
     private readonly IDialogService _dialogs;
     private readonly ProfileStore _store;
     private DateTime _upToDateAt = DateTime.MinValue;
-    private (string Path, DateTime WrittenAt, string Version)? _versionStamp;
-    private string? _versionReadFor;
+    private (string Path, DateTime WrittenAt, string? Version, DateTime ReadAt)? _versionStamp;
+    private (string Path, DateTime WrittenAt, Task<string?> Task)? _versionRead;
     private Task<bool>? _refreshTask;
     private Task<bool>? _installTask;
 
@@ -112,7 +114,7 @@ public sealed partial class ClaudeCliService : ObservableObject
     public async Task UpdateBeforeLaunchAsync()
     {
         if (!_store.Data.AutoUpdateCli || IsUpdating) return;
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISABLE_AUTOUPDATER"))) return; // 사용자가 claude 자동 업데이트를 끈 환경
+        if (ClaudeCli.IsAutoUpdateDisabled()) return; // 사용자가 claude 자동 업데이트를 껐다
         if (DateTime.UtcNow - _upToDateAt is var age && age >= TimeSpan.Zero && age < UpdateCheckInterval) return; // 음수 = 시계를 되돌렸다
         try { await UpdateCoreAsync(manual: false); }
         catch { /* 업데이트를 못 해도 지금 버전으로 실행한다 */ }
@@ -141,7 +143,7 @@ public sealed partial class ClaudeCliService : ObservableObject
         IsUpdating = true;
         try
         {
-            var installedTask = InstalledVersionAsync(path);
+            var installedTask = InstalledVersionAsync(path, retry: true);
             var remoteTask = ClaudeInstaller.GetChannelVersionAsync(ClaudeCli.UpdateChannel(), manual ? ManualCheckTimeout : AutoCheckTimeout);
             string? installed = await installedTask, remote = await remoteTask;
             if (installed is null || remote is null)
@@ -166,10 +168,10 @@ public sealed partial class ClaudeCliService : ObservableObject
             if (result.Exit != 0) throw new ClaudeInstallException(L.Tr("CliErrInstall", result.Exit));
 
             _upToDateAt = DateTime.UtcNow;
-            string updated = await InstalledVersionAsync(path) ?? remote;
-            Version = updated;
-            _versionReadFor = path;
-            Updated?.Invoke(updated);
+            string updated = await InstalledVersionAsync(path, retry: true) ?? remote;
+            // 0 으로 끝났어도 바뀐 것이 없을 수 있다(조직 설정이 버전을 묶어 두었다 등) — 업데이트했다고 말하지 않는다.
+            if (updated != installed) Updated?.Invoke(updated);
+            else if (manual) _dialogs.ShowError(L.Tr("CliUpdateFailed", "").TrimEnd());
         }
         finally
         {
@@ -178,18 +180,40 @@ public sealed partial class ClaudeCliService : ObservableObject
     }
 
     /// <summary>
-    /// 설치된 버전. 실행 파일이 바뀌지 않았으면(마지막 수정 시각이 같으면) 지난번 값을 그대로 쓴다 —
-    /// claude 가 스스로 업데이트하면 파일이 바뀌므로 그때만 <c>claude --version</c> 을 다시 띄운다.
+    /// 설치된 버전을 읽어 <see cref="Version"/> 에 둔다. 실행 파일이 바뀌지 않았으면(마지막 수정 시각이 같으면) 지난번 값을 그대로 쓴다 —
+    /// claude 가 스스로 업데이트하면 파일이 바뀌므로 그때만 <c>claude --version</c> 을 다시 띄운다. 못 읽었으면 null.
     /// </summary>
-    private async Task<string?> InstalledVersionAsync(string path)
+    /// <param name="retry">방금 못 읽은 파일이어도 곧바로 다시 읽을지.</param>
+    private async Task<string?> InstalledVersionAsync(string path, bool retry = false)
     {
-        DateTime written = File.GetLastWriteTimeUtc(path);
-        if (_versionStamp is { } stamp && string.Equals(stamp.Path, path, StringComparison.OrdinalIgnoreCase) && stamp.WrittenAt == written)
-            return stamp.Version;
+        DateTime written = await Task.Run(() => WrittenAt(path));
+        string? version;
+        if (_versionStamp is { } stamp && IsSame(stamp.Path, stamp.WrittenAt)
+            && (stamp.Version is not null || (!retry && DateTime.UtcNow - stamp.ReadAt < VersionRetryInterval)))
+        {
+            version = stamp.Version;
+        }
+        else
+        {
+            // 창이 활성화될 때마다 불린다 — 같은 파일을 읽는 중이면 그 결과를 함께 기다린다.
+            if (_versionRead is not { Task.IsCompleted: false } running || !IsSame(running.Path, running.WrittenAt))
+                _versionRead = running = (path, written, ClaudeCli.GetVersionAsync(path));
+            version = await running.Task;
+            _versionStamp = (path, written, version, DateTime.UtcNow);
+        }
 
-        string? v = await ClaudeCli.GetVersionAsync(path);
-        if (v is not null) _versionStamp = (path, written, v);
-        return v;
+        // 그사이 위치가 바뀌었으면 버린다. 못 읽었으면 알던 값을 지우지 않는다.
+        if (version is not null && string.Equals(path, Path, StringComparison.OrdinalIgnoreCase)) Version = version;
+        return version;
+
+        bool IsSame(string p, DateTime at) => at == written && string.Equals(p, path, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // winget 은 바로 가기(심볼릭 링크)를 둔다 — 링크가 아니라 그것이 가리키는 파일의 시각을 본다.
+    private static DateTime WrittenAt(string path)
+    {
+        try { return File.GetLastWriteTimeUtc(File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return default; }
     }
 
     /// <summary>
@@ -209,14 +233,9 @@ public sealed partial class ClaudeCliService : ObservableObject
         {
             Path = found;
             Version = null;
-            _versionReadFor = null; // 사라졌다가 같은 자리에 다시 설치돼도 버전을 다시 읽게
         }
-        // 버전은 위치마다 한 번만 읽는다(창이 활성화될 때마다 claude 를 띄우지 않게). 파일이 바뀌는 자동 업데이트는 다음 실행 때 반영.
-        if (found is not null && !string.Equals(found, _versionReadFor, StringComparison.OrdinalIgnoreCase))
-        {
-            _versionReadFor = found;
-            _ = LoadVersionAsync(found);
-        }
+        // 창이 활성화될 때마다 불리지만 파일이 바뀌었을 때만 claude 를 띄운다(claude 가 스스로 업데이트했으면 화면의 버전이 따라온다).
+        if (found is not null) _ = InstalledVersionAsync(found);
         GitBashPath = gitBash;
         IsChecked = true;
         return found is not null;
@@ -258,7 +277,6 @@ public sealed partial class ClaudeCliService : ObservableObject
 
             Path = installed;
             Version = null;
-            _versionReadFor = installed;
             // 버전 읽기(새 exe 는 백신 검사로 몇 초 걸릴 수 있다)를 기다리지 않고 바로 다음 단계(이름 입력·로그인)로 넘어간다.
             _ = AnnounceInstalledAsync(installed);
             return true;
@@ -286,8 +304,7 @@ public sealed partial class ClaudeCliService : ObservableObject
     /// <summary>설치된 버전을 읽어 화면에 반영하고 설치 완료를 알린다(토스트·트레이 알림).</summary>
     private async Task AnnounceInstalledAsync(string path)
     {
-        await LoadVersionAsync(path);
-        Installed?.Invoke(Version);
+        Installed?.Invoke(await InstalledVersionAsync(path));
     }
 
     /// <summary>
@@ -312,12 +329,6 @@ public sealed partial class ClaudeCliService : ObservableObject
             }
         }
         catch (Exception ex) { _dialogs.ShowError(ex.Message); }
-    }
-
-    private async Task LoadVersionAsync(string path)
-    {
-        string? v = await ClaudeCli.GetVersionAsync(path);
-        if (string.Equals(path, Path, StringComparison.OrdinalIgnoreCase)) Version = v; // 그사이 위치가 바뀌었으면 버린다
     }
 
     /// <summary>설치 단계 → 진행률 창 문구. 내려받는 동안만 퍼센트와 크기를 보여 주고 취소할 수 있다.</summary>

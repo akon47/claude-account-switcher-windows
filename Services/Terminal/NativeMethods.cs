@@ -66,6 +66,13 @@ internal static class NativeMethods
         public int ThreadId;
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "WaitNamedPipeW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool WaitNamedPipe(string name, uint timeoutMs);
+
+    [DllImport("kernel32.dll")]
+    public static extern uint WaitForSingleObject(nint handle, uint timeoutMs);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern int CreatePseudoConsole(Coord size, SafeFileHandle input, SafeFileHandle output, uint flags, out nint pseudoConsole);
 

@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Claude-Account-Switcher.csproj" />
+    <Compile Include="..\..\TerminalHost\OutputHistory.cs" Link="Shared\OutputHistory.cs" />
     <!-- 터미널 호스트: 참조하지는 않고 먼저 빌드되게만 한다. 시험이 그 exe 를 실제로 띄워 붙었다 떨어졌다 해 본다. -->
     <ProjectReference Include="..\..\TerminalHost\TerminalHost.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>

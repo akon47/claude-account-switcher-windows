@@ -42,12 +42,21 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     {
         store.Data.OpenInApp = value;
         store.Save();
-        foreach (var p in store.Data.Profiles)
-        {
-            StatusLineProvisioner.Ensure(p, store.Data.StatusLine, value);
-            EnsureAttentionHooks(p);
-        }
+        foreach (var p in store.Data.Profiles) EnsureAttentionHooks(p);
+        EnsureStatusLines();
     }
+
+    /// <summary>모든 계정의 상태줄 스크립트를 지금 설정에 맞춘다(글자 상태줄을 켜거나 껐을 때도).</summary>
+    public void EnsureStatusLines()
+    {
+        foreach (var p in store.Data.Profiles) StatusLineProvisioner.Ensure(p, store.Data.StatusLine, FeedsTabs(p));
+    }
+
+    /// <summary>
+    /// 이 계정 폴더에 탭이 듣는 것(상태줄 다리 · 훅)을 깔아 둘지. 설정을 껐어도 열려 있는 탭이 있으면 둔다 — 도는 claude 는 설정이 바뀌면
+    /// 다시 읽으므로, 걷어 내면 그 탭의 상태 막대가 멈추고 권한을 물으며 멈춘 것을 "끝났어요"로 알리게 된다.
+    /// </summary>
+    private bool FeedsTabs(Profile p) => store.Data.OpenInApp == true || terminals.HasLiveChat(p);
 
     /// <summary>
     /// 탭의 프로그램을 띄우지 못했다(가상 콘솔·터미널 컨트롤이 이 PC 에서 안 된다 등) — 탭을 닫고 같은 명령을 예전처럼 새 창으로 연다.
@@ -61,12 +70,11 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         FellBackToWindow?.Invoke(session.Profile);
     }
 
-    /// <summary>명령을 탭 또는 새 창으로 띄운다.</summary>
-    private TerminalSession? Run(Profile p, ShellCommand command, TerminalKind kind, bool inApp, bool runAsAdmin)
+    /// <summary>명령을 탭(<paramref name="session"/>) 또는 새 창으로 띄운다. 관리자 권한을 묻는 창에서 취소했으면 false.</summary>
+    private bool Run(Profile p, ShellCommand command, TerminalKind kind, bool inApp, bool runAsAdmin, out TerminalSession? session)
     {
-        if (inApp) return terminals.Open(p, command, kind, AttentionHooks.IsInstalled(p));
-        Launcher.Start(command, runAsAdmin);
-        return null;
+        session = inApp ? terminals.Open(p, command, kind, AttentionHooks.IsInstalled(p)) : null;
+        return inApp || Launcher.Start(command, runAsAdmin);
     }
 
     /// <summary>
@@ -122,7 +130,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
 
     private TerminalSession? FindIdleShell(TerminalSession source) => terminals.Sessions.FirstOrDefault(s =>
         s is { Kind: TerminalKind.Shell, IsExited: false } && s.Profile.Id == source.Profile.Id && s.WorkingDirectory == source.WorkingDirectory
-        && SystemTools.IsPowerShell(s.Command.FileName) && s.ProgramTitle is { } title && title != Launcher.CommandRunningTitle);
+        && SystemTools.IsPowerShell(s.Command.FileName) && s.IsAtPrompt);
 
     /// <summary>스킵 권한 값을 결정한다. 기억값이 있으면 그대로, 없으면 다이얼로그로 묻는다. 취소 시 null.</summary>
     public bool? ResolveSkipPermissions(string profileName)
@@ -147,7 +155,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     public async Task<bool> LaunchLoginAsync(Profile p, string? configDir = null)
     {
         if (!await cli.EnsureInstalledAsync()) return false;
-        Run(p, Launcher.PrepareLogin(p, store.Data.Shell, configDir), TerminalKind.Login, OpensInApp(null), runAsAdmin: false);
+        Run(p, Launcher.PrepareLogin(p, store.Data.Shell, configDir), TerminalKind.Login, OpensInApp(null), runAsAdmin: false, out _);
         return true;
     }
 
@@ -158,6 +166,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     /// </summary>
     public ShellCommand? PrepareReopen(Profile p, RememberedTab tab)
     {
+        tab = tab.InConversationFolder(p);
         if (!Directory.Exists(tab.WorkingDirectory) || !store.HasCredentials(p)) return null;
         PrepareConfig(p);
         return Launcher.PrepareInProfile(p, tab.WorkingDirectory, store.Data.Shell, tab.SkipPermissions, store.Data.StatusLine,
@@ -253,8 +262,8 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         PrepareConfig(p);
         bool tab = OpensInApp(inApp);
         bool admin = !tab && store.Data.RunAsAdmin;
-        var session = Run(p, Launcher.PrepareInProfile(p, workingDir, store.Data.Shell, skip, store.Data.StatusLine, statusBridge: tab || store.Data.OpenInApp == true, runAsAdmin: admin, worktree: worktree),
-            TerminalKind.Chat, tab, admin);
+        if (!Run(p, Launcher.PrepareInProfile(p, workingDir, store.Data.Shell, skip, store.Data.StatusLine, statusBridge: tab || FeedsTabs(p), runAsAdmin: admin, worktree: worktree),
+                TerminalKind.Chat, tab, admin, out var session)) return false;
         if (worktree && session is not null) session.CustomName = L.Tr("TermWorktreeName", session.FolderName);
         store.Data.LastWorkingDir = workingDir;
         RememberFolder(workingDir);
@@ -297,9 +306,9 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         bool allowSwitch = ClaudeCli.ParseVersion(cli.Version) is { } v && v >= AccountSwitchMinVersion;
         bool tab = OpensInApp(inApp);
         bool admin = !tab && store.Data.RunAsAdmin;
-        Run(dest, Launcher.PrepareInProfile(dest, cwd, store.Data.Shell, skip, store.Data.StatusLine, resumeSessionId: id, allowAccountSwitch: allowSwitch,
-                statusBridge: tab || store.Data.OpenInApp == true, runAsAdmin: admin),
-            TerminalKind.Chat, tab, admin);
+        if (!Run(dest, Launcher.PrepareInProfile(dest, cwd, store.Data.Shell, skip, store.Data.StatusLine, resumeSessionId: id, allowAccountSwitch: allowSwitch,
+                statusBridge: tab || FeedsTabs(dest), runAsAdmin: admin),
+                TerminalKind.Chat, tab, admin, out _)) return false;
         RememberFolder(cwd); // 다른 폴더로 옮겨 이어한 대화는 다음에 이 목록에서 폴더를 알아본다(ResolveTargetFolderAsync)
         dest.LastUsed = DateTime.Now;
         store.Save();
@@ -354,10 +363,10 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     /// 띄우기 직전에 이 계정 폴더를 손본다. 먼저 대화 보관 기간을 맞춘다. claude 는 세션을 시작하자마자 오래된 대화를 지우므로
     /// 시작 시 한 번 맞춘 뒤 새로 만든 프로필 폴더나 claude 가 다시 쓴 설정도 이 자리에서 바로잡힌다.
     /// </summary>
-    // 탭을 쓰지 않으면 걷어 낸다. 쓰는데 claude 의 버전을 아직 모르면(켠 직후) 있는 그대로 둔다 — 깔았다 지웠다 하지 않게.
+    // 탭을 쓰지 않고 열린 탭도 없으면 걷어 낸다. 쓰는데 claude 의 버전을 아직 모르면(켠 직후) 있는 그대로 둔다 — 깔았다 지웠다 하지 않게.
     private void EnsureAttentionHooks(Profile p)
     {
-        if (store.Data.OpenInApp != true) AttentionHooks.Ensure(p, enabled: false);
+        if (!FeedsTabs(p)) AttentionHooks.Ensure(p, enabled: false);
         else if (cli.Version is { Length: > 0 } version) AttentionHooks.Ensure(p, AttentionHooks.Supports(version));
     }
 

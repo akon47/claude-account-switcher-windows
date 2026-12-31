@@ -471,7 +471,8 @@ public sealed class TerminalView : Border
         if (_session.LinkAt(line, index) is { } url) return new Target(url, null);
 
         string folder = _session.WorkingDirectory;
-        return await Task.Run(() => TerminalPaths.Find(line, index, previous, next, folder)) is { } path ? new Target(null, path) : null;
+        string? linked = _session.FileLinkAt(line, index);
+        return await Task.Run(() => (linked is null ? null : TerminalPaths.FromLink(linked, folder)) ?? TerminalPaths.Find(line, index, previous, next, folder)) is { } path ? new Target(null, path) : null;
     }
 
     /// <summary>클릭한 자리에 링크나 경로가 있으면 연다.</summary>

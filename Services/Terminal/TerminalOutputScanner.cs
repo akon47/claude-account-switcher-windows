@@ -8,7 +8,7 @@ namespace ClaudeAccountSwitcher.Services.Terminal;
 /// <item>프로그램이 정한 창 제목(OSC 0/2) — claude 는 대화 주제를 제목으로 둔다.</item>
 /// <item>묶음 붙여넣기 모드(DECSET 2004) — 켜져 있으면 붙여넣은 글을 표식으로 감싸 보내야 줄바꿈이 "실행"으로 읽히지 않는다.</item>
 /// <item>마우스 추적 모드(DECSET 1000/1002/1003) — 켜져 있으면 클릭은 프로그램의 것이라 앱이 가로채지 않는다.</item>
-/// <item>하이퍼링크(OSC 8) — 화면에는 글자만 보이고 주소는 출력에만 있다. 보이는 글자 → 주소를 기억해 두었다가 클릭할 때 찾는다.</item>
+/// <item>하이퍼링크(OSC 8) — 화면에는 글자만 보이고 주소는 출력에만 있다. 그려진 줄과 주소를 기억해 두었다가 클릭할 때 찾는다(<see cref="HyperlinkMap"/>).</item>
 /// <item>프로그램 상태(OSC 7501) — claude 가 "일하는 중 / 확인 필요 / 끝남"을 터미널에 알려 준다. 터미널이 지원한다고 답해야
 ///       보내기 시작하므로, 물음(<c>OSC 7501 ; ?</c>)이 오면 <see cref="TakeStatusQuery"/> 로 알려 답을 보내게 한다.
 ///       <b>지금 Windows 에 든 가상 콘솔에서는 이 답이 인정되지 않는다</b>(2026-12, 26200 에서 확인): claude 는 물음 뒤에 장치 속성
@@ -27,16 +27,13 @@ public sealed class TerminalOutputScanner
     public const string StatusQueryReply = "\u001b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\u001b\\";
 
     private const int MaxSequenceLength = 4096;
-    private const int MaxLinkTextLength = 512;
-    private const int MaxLinks = 512;
 
     private enum State { Ground, Escape, Csi, Osc, OscEscape }
 
     private readonly StringBuilder _sequence = new();
-    private readonly StringBuilder _linkText = new();
-    private readonly Dictionary<string, string> _links = [];
+    private readonly HyperlinkMap _links = new();
     private State _state;
-    private string? _openLink;
+    private int _erased;
 
     /// <summary>프로그램이 마지막으로 정한 창 제목. 아직 없으면 null.</summary>
     public string? Title { get; private set; }
@@ -81,11 +78,12 @@ public sealed class TerminalOutputScanner
             {
                 case State.Ground:
                     if (c == '\u001b') _state = State.Escape;
-                    else if (_openLink is not null) AppendLinkText(c);
+                    else _links.Add(c);
                     break;
 
                 case State.Escape:
                     _sequence.Clear();
+                    if (c is '8' or 'D' or 'E' or 'M') _links.Break(fromStart: c == 'E'); // 커서를 되돌린다 · 한 줄 옮긴다
                     _state = c switch { '[' => State.Csi, ']' => State.Osc, _ => State.Ground };
                     break;
 
@@ -120,40 +118,37 @@ public sealed class TerminalOutputScanner
     }
 
     /// <summary>
-    /// 화면의 한 줄에서 <paramref name="index"/> 자리의 글자가 하이퍼링크의 글자면 그 주소. 아니면 null.
+    /// 화면의 한 줄에서 <paramref name="index"/> 자리의 글자가 하이퍼링크의 글자면 그 주소. 아니면(어느 링크인지 알 수 없어도) null.
     /// </summary>
-    public string? HyperlinkAt(string line, int index)
+    /// <param name="columns">화면의 폭 — 이보다 긴 줄은 여러 줄로 나뉘어 보인다.</param>
+    public string? HyperlinkAt(string line, int index, int columns = int.MaxValue) => _links.At(line, index, columns);
+
+    // 커서를 옮기거나 줄을 지우는 시퀀스: 이어서 적히는 글이 앞의 글과 같은 줄에 이어지는지를 링크 찾기에 알려 준다.
+    private void TrackCursor(char final)
     {
-        foreach (var (text, uri) in _links)
+        string parameters = _sequence.ToString();
+        int erased = _erased;
+        _erased = 0;
+        switch (final)
         {
-            for (int at = line.IndexOf(text, StringComparison.Ordinal); at >= 0; at = line.IndexOf(text, at + 1, StringComparison.Ordinal))
-            {
-                if (index >= at && index < at + text.Length) return uri;
-            }
+            case 'H' or 'f': _links.Break(fromStart: !parameters.Contains(';') || parameters[(parameters.IndexOf(';') + 1)..] is "" or "1"); break;
+            case 'G': _links.Break(fromStart: parameters is "" or "1"); break;
+            case 'E' or 'F': _links.Break(fromStart: true); break;
+            case 'A' or 'B' or 'D' or 'd' or 'P' or '@' or 'u': _links.Break(fromStart: false); break;
+            case 'K' when parameters is "" or "0": _links.EraseToEnd(); break;
+            case 'X': _erased = int.TryParse(parameters, out int count) ? count : 1; break;
+            case 'C':
+                // 가상 콘솔은 이어진 빈칸을 "지우고 건너뛰기"로 줄여 보낸다 — 빈칸을 적은 것과 같다.
+                int skipped = int.TryParse(parameters, out int columns) ? columns : 1;
+                if (skipped != erased) _links.Break(fromStart: false);
+                else for (int i = 0; i < skipped; i++) _links.Add(' ');
+                break;
         }
-        return null;
-    }
-
-    private void AppendLinkText(char c)
-    {
-        // 줄이 바뀌면 그 줄의 글자까지를 한 토막으로 기억한다(화면에서는 줄 단위로 찾는다).
-        if (c is '\r' or '\n') CommitLinkText();
-        else if (!char.IsControl(c) && _linkText.Length < MaxLinkTextLength) _linkText.Append(c);
-    }
-
-    private void CommitLinkText()
-    {
-        string text = _linkText.ToString().Trim();
-        _linkText.Clear();
-        if (text.Length == 0 || _openLink is null) return;
-        if (_links.Count >= MaxLinks) _links.Clear(); // 오래 켜 둔 탭에서 끝없이 쌓이지 않게(지나간 링크는 다시 그려질 때 다시 들어온다)
-        _links[text] = _openLink;
     }
 
     private void EndCsi(char final)
     {
-        // 커서를 옮기는 시퀀스가 오면 링크 글자는 다른 줄·자리에서 이어진다 → 여기까지를 한 토막으로.
-        if (_openLink is not null && final is 'H' or 'f' or 'A' or 'B' or 'C' or 'D' or 'E' or 'F' or 'G' or 'd') CommitLinkText();
+        TrackCursor(final);
         if (final is not ('h' or 'l') || _sequence.Length < 2 || _sequence[0] != '?') return;
 
         bool on = final == 'h';
@@ -184,9 +179,8 @@ public sealed class TerminalOutputScanner
         else if (body.StartsWith("8;", StringComparison.Ordinal) && body.IndexOf(';', 2) is >= 0 and var separator)
         {
             // OSC 8 ; 매개변수 ; 주소 — 주소가 비어 있으면 링크가 끝난 것.
-            CommitLinkText();
             string uri = body[(separator + 1)..];
-            _openLink = uri.Length > 0 ? uri : null;
+            _links.Open(uri.Length > 0 ? uri : null);
         }
     }
 }

@@ -162,7 +162,7 @@ public class TerminalWindowTests
         if (shellIsOpen)
         {
             shell = rig.Open(TerminalKind.Shell);
-            shell.ProgramTitle = "Claude: ready";
+            shell.ProgramTitle = Launcher.PromptTitle + "1";
             rig.Workspace.Detach(shell);
         }
         await OfferCommand(rig, chat, "Write-Output hi");

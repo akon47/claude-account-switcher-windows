@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using ClaudeAccountSwitcher.Controls;
 using Microsoft.Win32;
@@ -22,8 +23,8 @@ public static partial class ClaudeCli
     /// <summary>화면 검증(--screenshot --no-cli) 전용: 설치돼 있어도 없는 것처럼 보이게 한다.</summary>
     internal static bool SimulateMissing { get; set; }
 
-    /// <summary>화면 검증(--screenshot --claude) 전용: 이 실행 파일이 설치된 claude 라고 본다.</summary>
-    internal static string? PathOverride { get; set; }
+    /// <summary>화면 검증(--screenshot --claude)·시험 전용: 이 실행 파일이 설치된 claude 라고 본다.</summary>
+    public static string? PathOverride { get; set; }
 
     /// <summary>네이티브 설치가 claude.exe 를 두는 폴더(%USERPROFILE%\.local\bin).</summary>
     public static string NativeBinDir => Path.Combine(AppPaths.UserHome, ".local", "bin");
@@ -69,13 +70,20 @@ public static partial class ClaudeCli
     /// </summary>
     public static string UpdateChannel()
     {
-        try
-        {
-            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(AppPaths.ClaudeHome, "settings.json")));
-            if (doc.RootElement.TryGetProperty("autoUpdatesChannel", out var c) && c.GetString() is "stable") return "stable";
-        }
-        catch { /* 없거나 깨졌으면 기본값 */ }
-        return "latest";
+        return HomeSetting("autoUpdatesChannel") is JsonValue v && v.TryGetValue(out string? channel) && channel == "stable" ? "stable" : "latest";
+    }
+
+    /// <summary>
+    /// 사용자가 claude 의 자동 업데이트를 껐는지. 환경 변수로도, 공식 문서가 알려 주는 대로 <c>~/.claude/settings.json</c> 의 <c>env</c> 에도 적을 수 있다.
+    /// </summary>
+    public static bool IsAutoUpdateDisabled() => ((string[])["DISABLE_AUTOUPDATER", "DISABLE_UPDATES"]).Any(name =>
+        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(name))
+        || (HomeSetting("env") as JsonObject)?[name]?.ToString() is { Length: > 0 });
+
+    private static JsonNode? HomeSetting(string name)
+    {
+        try { return ClaudeSettingsJson.Read(ClaudeSettingsJson.PathIn(AppPaths.ClaudeHome))?[name]; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>"2.1.340"(또는 "2.2.0-beta.1")을 비교 가능한 Version 으로. 실패하면 null.</summary>

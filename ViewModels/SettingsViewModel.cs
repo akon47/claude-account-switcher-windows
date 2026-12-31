@@ -449,7 +449,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             _store.Data.StatusLine = value;
             _store.Save();
-            foreach (var p in _store.Data.Profiles) StatusLineProvisioner.Ensure(p, value, _store.Data.OpenInApp == true);
+            _launch.EnsureStatusLines();
             OnPropertyChanged();
         }
     }

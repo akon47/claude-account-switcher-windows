@@ -18,6 +18,8 @@ public sealed class TerminalService : IDisposable
     private readonly Dictionary<string, long> _eventOffsets = [];
     private DispatcherTimer? _timer;
 
+    private static readonly TimeSpan HostGrace = TimeSpan.FromMilliseconds(500);
+
     /// <summary>열려 있는 탭(끝난 탭 포함 — 화면을 읽을 수 있게 남겨 둔 것).</summary>
     public ObservableCollection<TerminalSession> Sessions { get; } = [];
 
@@ -49,6 +51,9 @@ public sealed class TerminalService : IDisposable
 
     /// <summary>앱이 꺼져도 계속 도는 탭 수.</summary>
     public int SurvivingCount => Sessions.Count(s => s.SurvivesApp);
+
+    /// <summary>이 계정의 대화가 도는 탭이 있는지.</summary>
+    public bool HasLiveChat(Profile p) => Sessions.Any(s => s is { Kind: TerminalKind.Chat, IsExited: false } && s.Profile.Id == p.Id);
 
     /// <summary>이 계정으로 탭을 열고 프로그램을 띄운다.</summary>
     /// <param name="attentionHooks">이 계정 폴더에 "답을 기다린다"를 알려 주는 훅이 걸려 있는지(<see cref="AttentionHooks"/>).</param>
@@ -112,17 +117,37 @@ public sealed class TerminalService : IDisposable
         var remembered = RememberedTab.LoadAll();
         foreach (var tab in remembered) _remembered[tab.Id] = tab;
 
+        // 떠난 앱이 통로를 놓은 직후에는 호스트가 통로를 다시 만드는 틈(0.2초쯤)이 있다 — 모든 탭이 나눠 쓰는 짧은 유예를 둔다.
+        var grace = DateTime.UtcNow + HostGrace;
+        HashSet<string> unreachable = [];
+        bool IsHosted(string id)
+        {
+            while (!HostedTerminal.IsListening(HostProtocol.PipeName(id)))
+            {
+                if (DateTime.UtcNow >= grace) return false;
+                Thread.Sleep(20);
+            }
+            return true;
+        }
+
         int restored = 0;
         foreach (var record in TerminalRecord.LoadAll())
         {
             if (Sessions.Any(s => s.Id == record.Id)) continue;
+            bool hosted = IsHosted(record.Id);
             if (profiles.FirstOrDefault(p => p.Id == record.ProfileId) is not { } profile)
             {
                 // 계정이 없어졌다 — 그 계정으로 돌던 프로그램을 끝낸다.
-                HostedTerminal.Attach(HostProtocol.PipeName(record.Id), _ => { }, _ => { })?.Close();
+                if (hosted) HostedTerminal.Attach(HostProtocol.PipeName(record.Id), _ => { }, _ => { })?.Close();
                 TerminalRecord.Delete(record.Id);
                 _remembered.Remove(record.Id);
                 RememberedTab.Forget(record.Id);
+                continue;
+            }
+
+            if (!hosted)
+            {
+                TerminalRecord.Delete(record.Id);
                 continue;
             }
 
@@ -130,7 +155,7 @@ public sealed class TerminalService : IDisposable
             SkipPastEvents(session);
             if (!session.Reattach())
             {
-                TerminalRecord.Delete(record.Id);
+                unreachable.Add(record.Id); // 호스트는 돌고 있는데 붙지 못했다(다른 권한으로 켜졌다 등) — 기록을 남겨 두고 다음에 다시 붙는다
                 continue;
             }
 
@@ -143,9 +168,25 @@ public sealed class TerminalService : IDisposable
         // 여기 남아 있지 않다. 같은 Id 로 다시 열어 배치(어느 칸의 몇째 탭)가 그대로 맞게 한다.
         foreach (var tab in remembered)
         {
-            if (Sessions.Any(s => s.Id == tab.Id)) continue;
-            if (reopen is null || profiles.FirstOrDefault(p => p.Id == tab.ProfileId) is not { } profile || reopen(profile, tab) is not { } command)
+            if (unreachable.Contains(tab.Id) || Sessions.Any(s => s.Id == tab.Id)) continue;
+            var owner = profiles.FirstOrDefault(p => p.Id == tab.ProfileId);
+            // 호스트의 기록만 잃은 탭: 프로그램은 돌고 있다. 새로 띄우면 같은 대화가 둘이 되고 하나는 보이지 않게 계속 돈다.
+            if (owner is not null && IsHosted(tab.Id))
             {
+                TerminalSession lost = new(owner, tab.ToCommand(), TerminalKind.Chat, tab.Id) { HasAttentionHooks = AttentionHooks.IsInstalled(owner), CustomName = tab.Name };
+                SkipPastEvents(lost);
+                if (!lost.Reattach()) continue;
+                try { if (!File.Exists(TerminalRecord.PathOf(lost.Id))) TerminalRecord.Save(lost, lost.Command); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 다음에도 기억된 탭으로 다시 붙는다 */ }
+                Track(lost);
+                Restored?.Invoke(lost);
+                restored++;
+                continue;
+            }
+
+            if (reopen is null || owner is not { } profile || reopen(profile, tab) is not { } command)
+            {
+                if (owner is null && IsHosted(tab.Id)) HostedTerminal.Attach(HostProtocol.PipeName(tab.Id), _ => { }, _ => { })?.Close(); // 계정이 없어졌다
                 _remembered.Remove(tab.Id);
                 RememberedTab.Forget(tab.Id);
                 continue;
@@ -380,8 +421,9 @@ public sealed class TerminalService : IDisposable
         {
             FileInfo file = new(session.StatusFile);
             if (!file.Exists || (_statusStamps.TryGetValue(session.Id, out var seen) && seen == file.LastWriteTimeUtc)) return;
-            _statusStamps[session.Id] = file.LastWriteTimeUtc;
-            if (TerminalStatus.Parse(File.ReadAllBytes(file.FullName)) is not { } status) return;
+            byte[] content = File.ReadAllBytes(file.FullName);
+            _statusStamps[session.Id] = file.LastWriteTimeUtc; // 읽은 뒤에 적는다 — 못 읽었으면 다음 틱에 다시 본다
+            if (TerminalStatus.Parse(content) is not { } status) return;
             session.Status = status;
             Remember(session); // 대화가 바뀌었으면(새 대화 · /clear · /resume) 고쳐 적는다
             CheckLimit(session, status);

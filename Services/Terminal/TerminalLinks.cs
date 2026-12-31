@@ -27,13 +27,25 @@ public static partial class TerminalLinks
     /// <summary>웹 주소(http/https)를 기본 브라우저로 연다. 다른 종류의 주소는 열지 않는다 — 화면의 글자는 믿을 수 없는 입력이다.</summary>
     public static bool Open(string url)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) return false;
+        if (!IsWeb(url)) return false;
         try
         {
-            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(new Uri(url).AbsoluteUri) { UseShellExecute = true });
             return true;
         }
         catch { return false; } // 기본 브라우저가 없거나 실행 실패
+    }
+
+    /// <summary>앱이 여는 주소(http/https)인지.</summary>
+    public static bool IsWeb(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
+    /// <summary><c>file://</c> 주소가 가리키는 경로(이 PC 의 이름이 적혀 있으면 이 PC 의 경로로). 다른 종류의 주소면 null.</summary>
+    public static string? FilePath(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || !uri.IsFile) return null;
+        bool here = uri.Host.Length == 0 || uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || uri.Host.Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase);
+        return here ? Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/').Replace('/', '\\') : uri.LocalPath;
     }
 
     private static string TrimTrailing(string url)

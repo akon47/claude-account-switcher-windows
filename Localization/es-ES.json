@@ -605,7 +605,7 @@
   "SetAutoInstall": "Actualizar automáticamente",
   "SetAutoInstallDesc": "Las versiones nuevas se descargan por adelantado y se instalan sin preguntar la próxima vez que se inicia la app (por ejemplo, al encender el PC). Los chats abiertos continúan y no se reemplaza nada mientras usas una ventana de la app.",
   "SetThemeHeader": "Tema",
-  "SetThemeSystem": "Usar la configuración del sistema",
+  "SetThemeSystem": "Según el sistema",
   "SetThemeLight": "Claro",
   "SetThemeDark": "Oscuro",
   "SetGlassHeader": "Fondo de la ventana",

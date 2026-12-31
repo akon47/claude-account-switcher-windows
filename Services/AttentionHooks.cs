@@ -64,7 +64,7 @@ public static class AttentionHooks
     public static bool IsInstalled(Profile p) =>
         File.Exists(Path.Combine(p.ConfigDir, ScriptName))
         && ClaudeSettingsJson.Read(ClaudeSettingsJson.PathIn(p.ConfigDir))?["hooks"] is JsonObject hooks
-        && hooks["PermissionRequest"] is JsonArray groups && groups.Any(IsOurs);
+        && hooks["PermissionRequest"] is JsonArray groups && groups.Any(g => Entries(g).Any(IsOurs));
 
     /// <summary>훅을 깔거나(<paramref name="enabled"/>) 우리 것을 걷어 낸다. 바뀐 것이 없으면 파일을 쓰지 않는다.</summary>
     public static void Ensure(Profile p, bool enabled)
@@ -106,7 +106,11 @@ public static class AttentionHooks
             JsonArray groups = hooks[name] as JsonArray ?? [];
             for (int i = groups.Count - 1; i >= 0; i--)
             {
-                if (IsOurs(groups[i])) groups.RemoveAt(i);
+                // 사용자가 우리 묶음에 자기 훅을 더해 두었을 수 있다 — 우리 항목만 빼고, 그래서 비게 된 묶음만 지운다.
+                var list = Entries(groups[i]);
+                if (list.Where(IsOurs).ToList() is not { Count: > 0 } ours) continue;
+                foreach (var entry in ours) list.Remove(entry);
+                if (list.Count == 0) groups.RemoveAt(i);
             }
             if (command is not null)
             {
@@ -124,9 +128,10 @@ public static class AttentionHooks
         return (root["hooks"]?.ToJsonString() ?? "") != before;
     }
 
-    private static bool IsOurs(JsonNode? group) =>
-        group is JsonObject { } o && o["hooks"] is JsonArray list && list.Count > 0
-        && list.All(h => h is JsonObject entry && entry["command"] is JsonValue v && v.TryGetValue(out string? c) && c.Contains(ScriptName));
+    private static JsonArray Entries(JsonNode? group) => (group as JsonObject)?["hooks"] as JsonArray ?? [];
+
+    private static bool IsOurs(JsonNode? entry) =>
+        entry is JsonObject o && o["command"] is JsonValue v && v.TryGetValue(out string? c) && c.Contains(ScriptName);
 
     /// <summary>사건 파일의 한 줄(<c>훅 이름 탭 도구 이름</c>)을 탭의 상태로. 기다림을 뜻하지 않는 줄은 null.</summary>
     public static ProgramStatus? Parse(string line)
@@ -145,6 +150,7 @@ public static class AttentionHooks
     // 순수 ASCII. 표준 입력의 JSON 에서 훅 이름과 도구 이름만 골라 사건 파일에 한 줄 덧붙인다. 아무것도 출력하지 않고 0 으로 끝난다
     // (출력이 없으면 claude 는 평소대로 한다). 이 앱의 탭이 아니면(CAS_STATUS_FILE 없음) 곧바로 끝난다.
     // 권한 확인이고 앱이 답할 준비가 돼 있으면(.owner) 요청 내용을 .ask-<번호> 로 넘기고 .answer-<번호> 를 기다린다:
+    // (함께 도는 서브에이전트의 훅이 같은 때 적으면 덧붙이기가 실패한다 — 잠깐 쉬고 다시 적는다.)
     // allow · deny 면 그 결정을 출력하고, 그 밖의 글이면 아무것도 출력하지 않는다. 질문과 계획 승인은 내용을 읽고 골라야 해서 넘기지 않는다.
     private const string Script = """
         $f = $env:CAS_STATUS_FILE
@@ -167,7 +173,9 @@ public static class AttentionHooks
               [System.IO.File]::WriteAllBytes("$f.ask-$id", $ms.ToArray())
             }
           }
-          if ($e) { [System.IO.File]::AppendAllText("$f.events", "$e`t$tool`t$id`n") }
+          for ($i = 0; $e -and $i -lt 80; $i++) {
+            try { [System.IO.File]::AppendAllText("$f.events", "$e`t$tool`t$id`n"); break } catch { Start-Sleep -Milliseconds 25 }
+          }
           if ($id) {
             $until = [DateTime]::UtcNow.AddSeconds(560)
             $answer = "$f.answer-$id"

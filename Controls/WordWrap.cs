@@ -107,10 +107,19 @@ public static class WordWrap
                 line = word;
                 while (line.Length > 1 && measure(line) > limit)
                 {
-                    var length = line.Length - 1;
-                    while (length > 1 && measure(line[..length]) > limit)
+                    // 들어가는 가장 긴 길이를 반씩 좁혀 찾는다. 한 글자씩 줄이면 긴 낱말(토큰 · 인코딩한 글)에서 창이 몇 초씩 멈춘다.
+                    int length = 1, tooLong = line.Length;
+                    while (tooLong - length > 1)
                     {
-                        length--;
+                        var middle = (length + tooLong) / 2;
+                        if (measure(line[..middle]) <= limit)
+                        {
+                            length = middle;
+                        }
+                        else
+                        {
+                            tooLong = middle;
+                        }
                     }
 
                     // 두 칸을 쓰는 글자(이모지)의 가운데를 자르지 않는다.

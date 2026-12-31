@@ -30,6 +30,7 @@
     <Compile Include="..\Services\Terminal\NativeMethods.cs" Link="Shared\NativeMethods.cs" />
     <Compile Include="..\Services\Terminal\PseudoConsole.cs" Link="Shared\PseudoConsole.cs" />
     <Compile Include="..\Services\Terminal\HostProtocol.cs" Link="Shared\HostProtocol.cs" />
+    <Compile Include="..\Services\Terminal\TerminalModes.cs" Link="Shared\TerminalModes.cs" />
   </ItemGroup>
 
 </Project>

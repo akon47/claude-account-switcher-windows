@@ -37,7 +37,7 @@ public sealed class TerminalRecord
             StartedAt = DateTime.Now,
             Name = session.CustomName,
         };
-        File.WriteAllText(PathOf(session.Id), JsonSerializer.Serialize(record));
+        SafeFile.WriteAllText(PathOf(session.Id), JsonSerializer.Serialize(record));
     }
 
     /// <summary>적혀 있는 탭의 이름을 바꾼다. 기록이 없는 탭(앱이 직접 쥔 탭 · 이미 끝난 탭)이면 아무것도 하지 않는다.</summary>
@@ -48,7 +48,7 @@ public sealed class TerminalRecord
             string path = PathOf(id);
             if (!File.Exists(path) || JsonSerializer.Deserialize<TerminalRecord>(File.ReadAllText(path)) is not { } record || record.Name == name) return;
             record.Name = name;
-            File.WriteAllText(path, JsonSerializer.Serialize(record));
+            SafeFile.WriteAllText(path, JsonSerializer.Serialize(record));
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { /* 이름은 이번 실행 동안만 남는다 */ }
     }
@@ -59,21 +59,33 @@ public sealed class TerminalRecord
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 남으면 다음에 켜질 때 치운다 */ }
     }
 
-    /// <summary>적혀 있는 탭들. 읽을 수 없는 기록은 지운다.</summary>
-    public static IReadOnlyList<TerminalRecord> LoadAll()
+    /// <summary>적혀 있는 탭들.</summary>
+    public static IReadOnlyList<TerminalRecord> LoadAll() => ReadFolder<TerminalRecord>(AppPaths.TerminalRecordsDir, record => record.Id.Length > 0);
+
+    /// <summary>
+    /// 폴더의 기록을 모두 읽는다. 깨진 기록은 지운다. 다른 프로그램(백신 · 색인)이 잠깐 잡고 있는 것은 조금 기다렸다 다시 읽고,
+    /// 그래도 안 되면 건너뛰되 지우지 않는다 — 지우면 돌고 있는 탭을 잃는다.
+    /// </summary>
+    internal static List<T> ReadFolder<T>(string folder, Func<T, bool> valid) where T : class
     {
-        List<TerminalRecord> records = [];
-        if (!Directory.Exists(AppPaths.TerminalRecordsDir)) return records;
-        foreach (string file in Directory.EnumerateFiles(AppPaths.TerminalRecordsDir, "*.json"))
+        List<T> records = [];
+        if (!Directory.Exists(folder)) return records;
+        foreach (string file in Directory.EnumerateFiles(folder, "*.json"))
         {
-            try
+            for (int attempt = 0; attempt < 5; attempt++)
             {
-                if (JsonSerializer.Deserialize<TerminalRecord>(File.ReadAllText(file)) is { Id.Length: > 0 } record) records.Add(record);
-                else File.Delete(file);
-            }
-            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-            {
-                try { File.Delete(file); } catch { /* 다음에 다시 */ }
+                try
+                {
+                    if (JsonSerializer.Deserialize<T>(File.ReadAllText(file)) is { } record && valid(record)) records.Add(record);
+                    else File.Delete(file);
+                    break;
+                }
+                catch (JsonException)
+                {
+                    try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 다음에 다시 */ }
+                    break;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Thread.Sleep(40); }
             }
         }
         return records;

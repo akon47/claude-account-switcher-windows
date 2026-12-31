@@ -145,8 +145,7 @@ internal sealed class TabRig : IDisposable
         Workspace = new TerminalWorkspace(Terminals, Store, Launch, Usage, Dialogs, sessions);
     }
 
-    private static void PretendCli(string? path) =>
-        typeof(ClaudeCli).GetProperty("PathOverride", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, path);
+    private static void PretendCli(string? path) => ClaudeCli.PathOverride = path;
 
     public Profile Account(string name)
     {

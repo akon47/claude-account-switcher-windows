@@ -255,6 +255,7 @@ public sealed class TerminalWorkspace
         created.Add(session);
         Activate(created);
         if (!ReferenceEquals(source, target)) CollapseIfEmpty(source);
+        CollapseIfEmpty(target); // 빈 대화 창의 가장자리에 놓았다 — 나눌 것이 없으므로 그 창을 다 쓴다
         NotifyLayoutChanged();
         return true;
     }

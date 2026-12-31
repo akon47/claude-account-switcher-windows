@@ -31,6 +31,8 @@ public sealed record RememberedTab
     /// <summary>다른 계정에서 가져온 대화를 잇던 탭인지(<c>--allow-account-switch</c>) — 다시 열 때도 붙여야 claude 가 되묻지 않는다.</summary>
     public bool AllowAccountSwitch { get; init; }
 
+    private const string SkipArgument = "--dangerously-skip-permissions", SwitchArgument = "--allow-account-switch";
+
     private static string PathOf(string id) => Path.Combine(AppPaths.TerminalTabsDir, id + ".json");
 
     /// <summary>탭의 지금 모습. 대화 ID 를 아직 듣지 못했으면 앞서 적어 둔 것(<paramref name="known"/>)을 그대로 둔다.</summary>
@@ -41,8 +43,8 @@ public sealed record RememberedTab
         WorkingDirectory = session.WorkingDirectory,
         SessionId = session.Status?.SessionId is { Length: > 0 } id ? id : known?.SessionId,
         Name = session.CustomName,
-        SkipPermissions = session.Command.Arguments.Contains("--dangerously-skip-permissions", StringComparison.Ordinal),
-        AllowAccountSwitch = session.Command.Arguments.Contains("--allow-account-switch", StringComparison.Ordinal),
+        SkipPermissions = session.Command.Arguments.Contains(SkipArgument, StringComparison.Ordinal),
+        AllowAccountSwitch = session.Command.Arguments.Contains(SwitchArgument, StringComparison.Ordinal),
     };
 
     /// <summary>
@@ -54,6 +56,47 @@ public sealed record RememberedTab
         && File.Exists(Path.Combine(profile.ConfigDir, "projects", ProjectFolderEncoder.Encode(WorkingDirectory), SessionId + ".jsonl"))
             ? SessionId
             : null;
+
+    /// <summary>
+    /// 하던 대화의 기록이 적어 둔 폴더의 것이 아니면, 기록이 있는 폴더로 고친 탭. claude 가 worktree 에 들어가면 기록도 그 폴더 아래로
+    /// 옮겨 간다 — 적어 둔 폴더에서만 찾으면 이을 수 있는 대화를 두고 새 대화로 열린다. 찾지 못하면 그대로.
+    /// </summary>
+    public RememberedTab InConversationFolder(Profile profile)
+    {
+        if (!ProjectFolderEncoder.IsSessionId(SessionId) || ResumableSession(profile) is not null) return this;
+        try
+        {
+            string projects = Path.Combine(profile.ConfigDir, "projects");
+            if (!Directory.Exists(projects)) return this;
+            foreach (string folder in Directory.EnumerateDirectories(projects))
+            {
+                string transcript = Path.Combine(folder, SessionId + ".jsonl");
+                if (File.Exists(transcript) && FolderOf(transcript, Path.GetFileName(folder)) is { } cwd && Directory.Exists(cwd)) return this with { WorkingDirectory = cwd };
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 적어 둔 폴더에서 연다 */ }
+        return this;
+    }
+
+    // 기록 속의 작업 폴더 가운데 그 기록이 놓인 폴더 이름과 맞는 것(대화 도중에 폴더가 바뀌면 앞의 줄에는 옛 폴더가 적혀 있다).
+    private static string? FolderOf(string transcript, string encoded)
+    {
+        foreach (string line in File.ReadLines(transcript))
+        {
+            if (!line.Contains("\"cwd\"", StringComparison.Ordinal)) continue;
+            try
+            {
+                using var json = JsonDocument.Parse(line);
+                if (json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("cwd", out var value)
+                    && value.ValueKind == JsonValueKind.String && value.GetString() is { } cwd && ProjectFolderEncoder.Encode(cwd) == encoded) return cwd;
+            }
+            catch (JsonException) { /* 반쯤 적힌 줄 */ }
+        }
+        return null;
+    }
+
+    /// <summary>아직 돌고 있는 프로그램에 다시 붙을 때의 명령(폴더와 실행 방식을 알 수 있을 만큼만 — 새로 띄우지 않는다).</summary>
+    public ShellCommand ToCommand() => new("", (SkipPermissions ? SkipArgument + " " : "") + (AllowAccountSwitch ? SwitchArgument : ""), WorkingDirectory, null);
 
     public void Save()
     {
@@ -75,23 +118,7 @@ public sealed record RememberedTab
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 남으면 다음에 켜질 때 한 번 더 열린다 */ }
     }
 
-    /// <summary>적혀 있는 탭들. 읽을 수 없는 기록은 지운다.</summary>
-    public static IReadOnlyList<RememberedTab> LoadAll()
-    {
-        List<RememberedTab> tabs = [];
-        if (!Directory.Exists(AppPaths.TerminalTabsDir)) return tabs;
-        foreach (string file in Directory.EnumerateFiles(AppPaths.TerminalTabsDir, "*.json"))
-        {
-            try
-            {
-                if (JsonSerializer.Deserialize<RememberedTab>(File.ReadAllText(file)) is { Id.Length: > 0, ProfileId.Length: > 0 } tab) tabs.Add(tab);
-                else File.Delete(file);
-            }
-            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-            {
-                try { File.Delete(file); } catch { /* 다음에 다시 */ }
-            }
-        }
-        return tabs;
-    }
+    /// <summary>적혀 있는 탭들.</summary>
+    public static IReadOnlyList<RememberedTab> LoadAll() =>
+        TerminalRecord.ReadFolder<RememberedTab>(AppPaths.TerminalTabsDir, tab => tab is { Id.Length: > 0, ProfileId.Length: > 0 });
 }

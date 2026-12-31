@@ -1,4 +1,6 @@
+using System.IO;
 using System.Text;
+using ClaudeAccountSwitcher.Services.Terminal;
 
 namespace ClaudeAccountSwitcher.TerminalHost;
 
@@ -14,143 +16,62 @@ namespace ClaudeAccountSwitcher.TerminalHost;
 /// </summary>
 internal sealed class OutputHistory(int capacity)
 {
-    /// <summary>앱이 붙을 때 다시 켜 줄 모드(DECSET). 대체 화면과 커서는 따로 다룬다.</summary>
-    // 9001 = 키를 win32 방식으로 보내기: 프로그램이 아니라 가상 콘솔이 시작할 때 터미널에 요청한다. 빠지면 다시 붙은 터미널이
-    // Esc 를 날것으로 보내 claude 가 받지 못한다.
-    private static readonly int[] RestoredModes = [9001, 1, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 2004, 2026];
-
-    private const int MaxSequenceLength = 1024;
-
-    private enum State { Ground, Escape, Csi, Osc, OscEscape }
-
     private readonly byte[] _buffer = new byte[capacity];
-    private readonly HashSet<int> _modes = [];
-    private readonly List<byte> _sequence = [];
+    private readonly TerminalModes _now = new();
+    private readonly TerminalModes _dropped = new(); // 보관한 출력이 시작하는 자리의 상태(잘려 나간 출력이 켜 둔 것)
     private int _start;
     private int _length;
-    private State _state;
-    private bool _cursorHidden;
-    private byte[]? _title;
 
     /// <summary>프로그램이 전체 화면(대체 화면)에 있는지.</summary>
-    public bool AlternateScreen { get; private set; }
+    public bool AlternateScreen => _now.AlternateScreen;
 
+    // 바이트를 글자 하나로 넘긴다. UTF-8 의 뒤따르는 바이트는 0x80 이상이라 제어 바이트(ESC, BEL)와 겹치지 않는다.
     public void Append(ReadOnlySpan<byte> data)
     {
-        foreach (byte b in data) Track(b);
+        foreach (byte b in data) _now.Track((char)b);
 
-        if (data.Length >= _buffer.Length) data = data[^_buffer.Length..];
-        int overflow = _length + data.Length - _buffer.Length;
+        ReadOnlySpan<byte> kept = data.Length > _buffer.Length ? data[^_buffer.Length..] : data;
+        int overflow = _length + kept.Length - _buffer.Length;
         if (overflow > 0)
         {
+            for (int i = 0; i < overflow; i++) _dropped.Track((char)At(i));
+            foreach (byte b in data[..^kept.Length]) _dropped.Track((char)b);
             _start = (_start + overflow) % _buffer.Length;
             _length -= overflow;
         }
         int end = (_start + _length) % _buffer.Length;
-        int first = Math.Min(data.Length, _buffer.Length - end);
-        data[..first].CopyTo(_buffer.AsSpan(end));
-        data[first..].CopyTo(_buffer);
-        _length += data.Length;
+        int first = Math.Min(kept.Length, _buffer.Length - end);
+        kept[..first].CopyTo(_buffer.AsSpan(end));
+        kept[first..].CopyTo(_buffer);
+        _length += kept.Length;
     }
+
+    private byte At(int index) => _buffer[(_start + index) % _buffer.Length];
 
     /// <summary>붙은 앱에 보낼 되살리기 출력.</summary>
     public byte[] Replay()
     {
         using MemoryStream replay = new();
-        if (AlternateScreen)
+        int tail = _length - Math.Min(_length, _now.Unfinished); // 끝에 걸린 반쪽 시퀀스는 맨 뒤에 둔다 — 그 뒤의 출력이 이어진다
+        if (!_now.AlternateScreen)
         {
-            replay.Write("\u001b[?1049h"u8);
-        }
-        else
-        {
-            // 잘린 자리가 시퀀스·글자 한가운데일 수 있다 → 첫 줄바꿈 뒤부터 보낸다.
             int skip = 0;
             if (_length == _buffer.Length)
             {
-                while (skip < _length && _buffer[(_start + skip) % _buffer.Length] != (byte)'\n') skip++;
-                skip = Math.Min(_length, skip + 1);
+                // 잘린 자리가 시퀀스·글자 한가운데일 수 있다 → 첫 줄바꿈 뒤부터 보내고, 그 앞에서 켜진 상태를 먼저 알린다.
+                TerminalModes before = new(_dropped);
+                while (skip < tail)
+                {
+                    byte b = At(skip++);
+                    before.Track((char)b);
+                    if (b == (byte)'\n' && before.Unfinished == 0) break;
+                }
+                replay.Write(Encoding.Latin1.GetBytes(before.Restore()));
             }
-            for (int i = skip; i < _length; i++) replay.WriteByte(_buffer[(_start + i) % _buffer.Length]);
+            for (int i = skip; i < tail; i++) replay.WriteByte(At(i));
         }
-
-        foreach (int mode in RestoredModes)
-        {
-            if (_modes.Contains(mode)) replay.Write(Encoding.ASCII.GetBytes($"\u001b[?{mode}h"));
-        }
-        if (_cursorHidden) replay.Write("\u001b[?25l"u8);
-        if (_title is not null)
-        {
-            replay.Write("\u001b]0;"u8);
-            replay.Write(_title);
-            replay.WriteByte(0x07);
-        }
+        replay.Write(Encoding.Latin1.GetBytes(_now.Restore()));
+        for (int i = tail; i < _length; i++) replay.WriteByte(At(i));
         return replay.ToArray();
-    }
-
-    // 출력 바이트를 하나씩 보며 모드 켜고 끄기(CSI ? … h/l)와 창 제목(OSC 0/2)만 골라낸다. UTF-8 의 뒤따르는 바이트는
-    // 0x80 이상이라 제어 바이트(ESC, BEL)와 겹치지 않는다.
-    private void Track(byte b)
-    {
-        switch (_state)
-        {
-            case State.Ground:
-                if (b == 0x1B) _state = State.Escape;
-                break;
-
-            case State.Escape:
-                _sequence.Clear();
-                _state = b switch { (byte)'[' => State.Csi, (byte)']' => State.Osc, _ => State.Ground };
-                break;
-
-            case State.Csi:
-                if (b is >= 0x40 and <= 0x7E)
-                {
-                    EndCsi(b);
-                    _state = State.Ground;
-                }
-                else if (_sequence.Count < MaxSequenceLength) _sequence.Add(b);
-                break;
-
-            case State.Osc:
-                if (b == 0x07)
-                {
-                    EndOsc();
-                    _state = State.Ground;
-                }
-                else if (b == 0x1B) _state = State.OscEscape;
-                else if (_sequence.Count < MaxSequenceLength) _sequence.Add(b);
-                break;
-
-            case State.OscEscape:
-                EndOsc();
-                _sequence.Clear();
-                _state = b switch { (byte)'[' => State.Csi, (byte)']' => State.Osc, _ => State.Ground };
-                break;
-        }
-    }
-
-    private void EndCsi(byte final)
-    {
-        if (final is not ((byte)'h' or (byte)'l') || _sequence.Count < 2 || _sequence[0] != (byte)'?') return;
-        bool on = final == (byte)'h';
-        foreach (string part in Encoding.ASCII.GetString(_sequence.ToArray(), 1, _sequence.Count - 1).Split(';'))
-        {
-            if (!int.TryParse(part, out int mode)) continue;
-            switch (mode)
-            {
-                case 47 or 1047 or 1049: AlternateScreen = on; break;
-                case 25: _cursorHidden = !on; break;
-                default:
-                    if (on) _modes.Add(mode);
-                    else _modes.Remove(mode);
-                    break;
-            }
-        }
-    }
-
-    private void EndOsc()
-    {
-        if (_sequence.Count >= 2 && _sequence[0] is (byte)'0' or (byte)'2' && _sequence[1] == (byte)';')
-            _title = _sequence.Skip(2).ToArray();
     }
 }

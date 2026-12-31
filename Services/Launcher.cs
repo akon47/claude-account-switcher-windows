@@ -50,7 +50,9 @@ public static partial class Launcher
         StatusLineProvisioner.Ensure(p, statusLine, statusBridge);
 
         string cwd = workingDir is not null && Directory.Exists(workingDir) ? workingDir : AppPaths.UserHome;
-        string command = skipPermissions ? "claude --dangerously-skip-permissions" : "claude";
+        // cmd 는 네트워크 폴더(\\서버\공유)를 작업 폴더로 쓰지 못해 C:\Windows 로 가 버린다 — 그 폴더에서는 PowerShell 로 띄운다.
+        if (IsNetworkPath(cwd)) shell = ShellKind.PowerShell;
+        string command = skipPermissions ? " --dangerously-skip-permissions" : "";
         if (worktree) command += " --worktree";
         // 특정 세션 이어하기(--resume <id>): 세션 파일은 호출 측에서 이 프로필 폴더로 복사해 둔다.
         if (!string.IsNullOrEmpty(resumeSessionId))
@@ -61,7 +63,7 @@ public static partial class Launcher
             if (allowAccountSwitch) command += " --allow-account-switch";
         }
 
-        return Build(p.ConfigDir, cwd, shell, command, "Claude: " + p.Name, runAsAdmin);
+        return Build(p.ConfigDir, cwd, shell, ClaudeIn(shell) + command, "Claude: " + p.Name, runAsAdmin);
     }
 
     /// <summary>
@@ -78,15 +80,18 @@ public static partial class Launcher
     {
         Directory.CreateDirectory(configDir ?? p.ConfigDir);
         // 다시 로그인이면 원래 이메일을 미리 채워 다른 계정으로 잘못 로그인하는 일을 막는다(--email, 로그인 화면에서 바꿀 수 있다).
-        string command = "claude auth login";
+        string command = ClaudeIn(shell) + " auth login";
         if (p.Email is { Length: > 0 } email && EmailRegex().IsMatch(email)) command += " --email " + email;
         return Build(configDir ?? p.ConfigDir, AppPaths.UserHome, shell, command, "Claude login: " + p.Name, runAsAdmin: false);
     }
 
     // 돌고 있는 동안의 창 제목. 이 제목이면 그 셸은 아직 앞 명령을 돌리는 중이다(다음 명령을 거기에 쳐 넣지 않는다).
-    public const string CommandRunningTitle = "Claude: running";
+    private const string CommandRunningTitle = "Claude: running";
 
     private const string CommandReadyTitle = "Claude: ready";
+
+    /// <summary>명령 탭의 셸이 프롬프트를 내고 기다리는 동안의 창 제목(뒤에 번호가 붙는다).</summary>
+    public const string PromptTitle = CommandReadyTitle + " ";
 
     /// <summary>
     /// 셸에 치다 만 글을 지우는 Esc 키(누름 · 뗌, win32 입력 방식). 날것(0x1B)으로 보내면 바로 뒤의 글자와 묶여 Alt+글자로 읽힌다 —
@@ -99,14 +104,37 @@ public static partial class Launcher
     private static string RunFunction =>
         $"function global:claude-run($id) {{ $Host.UI.RawUI.WindowTitle='{CommandRunningTitle}'; "
         + $"try {{ $casRun=[IO.File]::ReadAllText((Join-Path '{PsQuote(CommandBlocks.Folder)}' ($id + '.txt'))); Write-Host $casRun -ForegroundColor DarkGray; . ([scriptblock]::Create($casRun)) }} "
-        + $"finally {{ $Host.UI.RawUI.WindowTitle='{CommandReadyTitle}' }} }}; ";
+        + $"finally {{ $Host.UI.RawUI.WindowTitle='{CommandReadyTitle}' }} }}; "
+        + PromptFunction;
+
+    /// <summary>
+    /// 셸이 프롬프트를 낼 때마다 창 제목에 다른 번호를 단다("Claude: ready 3") — 앱은 이것으로 셸이 쉬고 있는지 안다
+    /// (<see cref="Terminal.TerminalSession.IsAtPrompt"/>). 사용자의 프롬프트를 먼저 불러 그 안에서 보는 지난 명령의 결과($?)를 지킨다.
+    /// </summary>
+    private static string PromptFunction =>
+        "$global:casPrompt=$function:prompt; $global:casPrompts=0; "
+        + $"function global:prompt {{ & $global:casPrompt; $global:casPrompts++; $Host.UI.RawUI.WindowTitle='{PromptTitle}'+$global:casPrompts }}; ";
 
     /// <summary>
     /// 이 계정의 설정 폴더로 셸만 열어 명령 한 줄을 돌린다(<see cref="CommandBlocks.Prepare"/>). 셸은 남아 있어 결과를 읽고 이어서 칠 수 있다.
     /// 계정 폴더를 걸어 두므로 "claude mcp add …" 같은 명령도 이 계정에 적용된다.
     /// </summary>
     public static ShellCommand PrepareShell(Profile p, string workingDir, ShellKind shell, string line) =>
-        Build(p.ConfigDir, workingDir, shell, shell == ShellKind.PowerShell ? RunFunction + line : line, CommandReadyTitle, runAsAdmin: false);
+        Build(p.ConfigDir, workingDir, shell,
+            shell == ShellKind.PowerShell ? RunFunction + line
+            : IsNetworkPath(workingDir) ? $"pushd \"{workingDir}\" & {line}" // cmd 는 네트워크 폴더에서 시작하지 못한다 — 드라이브로 붙여 들어간다
+            : line,
+            CommandReadyTitle, runAsAdmin: false);
+
+    private static bool IsNetworkPath(string path) => path.StartsWith(@"\\", StringComparison.Ordinal);
+
+    /// <summary>
+    /// 셸 명령에 적을 claude. 이름만 적으면 셸이 고른다 — cmd 는 작업 폴더의 <c>claude.bat</c> 을 먼저 실행하고(내려받은 저장소에 들어 있을 수
+    /// 있다), PowerShell 은 npm 설치의 <c>claude.ps1</c> 을 골라 스크립트 실행을 막아 둔 PC(기본값)에서 뜨지 않는다. 그래서 찾은 파일을 그대로 적는다.
+    /// </summary>
+    private static string ClaudeIn(ShellKind shell) => ClaudeCli.Locate() is not { } exe ? "claude"
+        : shell == ShellKind.Cmd ? $"\"{exe}\""
+        : $"& '{PsQuote(exe)}'";
 
     // 셸 명령줄에 그대로 들어가므로 따옴표·공백·셸 메타문자가 없는 평범한 주소만 넘긴다.
     [System.Text.RegularExpressions.GeneratedRegex(@"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+$")]
@@ -137,15 +165,16 @@ public static partial class Launcher
                 + $" & title {EscapeCmdTitle(title)} & {command}",
                 cwd, runAsAdmin ? null : binDir),
             _ => new(SystemTools.PowerShell,
-                $"-NoExit -Command \"$env:CLAUDE_CONFIG_DIR='{PsQuote(configDir)}'; "
+                // PowerShell 은 물려받은 작업 폴더의 [ ] 를 와일드카드로 읽어 엉뚱한 폴더에서 시작한다 — 글자 그대로 다시 들어간다.
+                $"-NoExit -Command \"Set-Location -LiteralPath '{PsQuote(cwd)}'; $env:CLAUDE_CONFIG_DIR='{PsQuote(configDir)}'; "
                 + (pathInCommand is null ? "" : $"$env:Path='{PsQuote(pathInCommand)};'+$env:Path; ")
                 + $"$Host.UI.RawUI.WindowTitle='{PsQuote(title)}'; {command}\"",
                 cwd, runAsAdmin ? null : binDir),
         };
     }
 
-    /// <summary>명령을 새 셸 창에서 실행한다.</summary>
-    public static void Start(ShellCommand command, bool runAsAdmin)
+    /// <summary>명령을 새 셸 창에서 실행한다. 사용자가 관리자 권한을 묻는 창(UAC)에서 취소했으면 false.</summary>
+    public static bool Start(ShellCommand command, bool runAsAdmin)
     {
         ProcessStartInfo psi = new() { FileName = command.FileName, Arguments = command.Arguments, WorkingDirectory = command.WorkingDirectory };
         if (command.PathWithBin is { } path) psi.Environment["PATH"] = path;
@@ -157,10 +186,12 @@ public static partial class Launcher
         try
         {
             Process.Start(psi);
+            return true;
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
             // ERROR_CANCELLED — 사용자가 UAC 창에서 취소. 오류로 취급하지 않는다.
+            return false;
         }
     }
 

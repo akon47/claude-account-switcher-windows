@@ -87,6 +87,49 @@ public class ChatHistoryWindowTests
         Assert.Empty(cut);
     }
 
+    /// <summary>설정 창에서 나란히 고르는 단추(테마 · 창 배경 · 권한 확인 등)가 가장 좁은 창에서도 끝까지 보인다.</summary>
+    [Fact]
+    public void No_choice_in_the_settings_is_cut_off_in_any_language() => WpfHost.Run(() =>
+    {
+        using var h = new FakeHome();
+        string was = L.Culture;
+        List<string> cut = [];
+        try
+        {
+            ProfileStore store = new();
+            store.SignedIn("a");
+            foreach (var language in LocalizationManager.Available)
+            {
+                L.Culture = language.Culture;
+                using var provider = Services(store);
+                var window = WpfHost.Show(new SettingsWindow { DataContext = provider.GetRequiredService<SettingsViewModel>() });
+                window.Width = window.MinWidth;
+                WpfHost.Wait(100);
+                var choices = WpfHost.All<RadioButton>(window).Where(b => b.IsVisible).ToList();
+                Assert.True(choices.Count >= 6);
+                foreach (var choice in choices)
+                {
+                    // 잘린 것은 배치 자리(clip)나 바깥 칸보다 넓다
+                    var clip = LayoutInformation.GetLayoutClip(choice)?.Bounds.Width ?? choice.ActualWidth;
+                    for (DependencyObject? up = VisualTreeHelper.GetParent(choice); up is FrameworkElement box and not ScrollContentPresenter; up = VisualTreeHelper.GetParent(up))
+                    {
+                        double right = choice.TranslatePoint(new Point(choice.ActualWidth, 0), box).X;
+                        double room = LayoutInformation.GetLayoutClip(box)?.Bounds.Right ?? box.ActualWidth;
+                        if (right > room + 0.5 || clip < choice.ActualWidth - 0.5) { cut.Add($"{language.Culture}: {choice.Content} {right:0} of {room:0}"); break; }
+                    }
+                }
+                window.Close();
+            }
+        }
+        finally { L.Culture = was; }
+        Assert.True(cut.Count == 0, string.Join("\n", cut));
+    });
+
+    private static ServiceProvider Services(ProfileStore store) => new ServiceCollection()
+        .AddSingleton(store).AddSingleton<ClaudeCliService>().AddSingleton<SessionStore>().AddSingleton<UsageService>().AddSingleton<TerminalService>()
+        .AddSingleton<LaunchService>().AddSingleton<UpdateCoordinator>().AddSingleton<ApprovalService>().AddSingleton(ScriptedDialogs.Create().Service).AddSingleton<SettingsViewModel>()
+        .BuildServiceProvider();
+
     /// <summary>설정 창의 보관 기간: 적용하지 못한 계정이 있으면 "모든 계정에 적용했어요"라고 하지 않는다. 연달아 바꾸면 마지막 것이 남는다.</summary>
     [Theory]
     [InlineData("{}", true)]
@@ -98,10 +141,7 @@ public class ChatHistoryWindowTests
         Profile a = store.SignedIn("a");
         store.Data.SessionRetentionDays = 45; // 선택지에 없는 값
         File.WriteAllText(Path.Combine(a.ConfigDir, "settings.json"), settings);
-        ServiceCollection services = new();
-        services.AddSingleton(store).AddSingleton<ClaudeCliService>().AddSingleton<SessionStore>().AddSingleton<UsageService>().AddSingleton<TerminalService>()
-            .AddSingleton<LaunchService>().AddSingleton<UpdateCoordinator>().AddSingleton<ApprovalService>().AddSingleton(ScriptedDialogs.Create().Service).AddSingleton<SettingsViewModel>();
-        using var provider = services.BuildServiceProvider();
+        using var provider = Services(store);
         SettingsViewModel vm = provider.GetRequiredService<SettingsViewModel>();
         Assert.Equal(45, vm.SelectedRetention!.Days);
         Assert.Contains(vm.SelectedRetention, vm.RetentionOptions);
