@@ -43,6 +43,15 @@ Or download the installer from the [latest release](https://github.com/akon47/cl
 - **No Claude Code yet?** The app offers to install the official build the first time you add an account.
 - **Keeps itself up to date**, and runs an update only after checking its signature.
 
+> [!NOTE]
+> **Windows may warn you about the installer.** It isn't code-signed yet, so SmartScreen can show *"Windows protected
+> your PC"*, and your browser may flag the download. If you downloaded it from this repository's
+> [Releases page](https://github.com/akon47/claude-account-switcher-windows/releases) and want to continue, click
+> **More info → Run anyway**. PCs with **Smart App Control** turned on may block it with no way to continue.
+>
+> To check the file first, run `Get-FileHash <installer>` in PowerShell and compare the result with the `sha256`
+> value in that release's `update.json`.
+
 **First run:** open the app from the system tray → **Add account** (sign in, or import the sign-in already on
 this PC) → **New window**. Add the next account the same way; each one keeps its own sign-in, chat history and settings.
 
@@ -53,7 +62,7 @@ this PC) → **New window**. Add the next account the same way; each one keeps i
 Claude Code opens as a tab in the app's chat window, drawn by the same engine as Windows Terminal.
 
 - **One account per tab.** Split the window left/right and top/bottom, drag tabs between panes, or tear one off into its own window.
-- **Chats outlive the app.** Close the window, quit or update the app, even restart the PC — the tabs come back where they were, conversations resumed.
+- **Chats outlive the app.** Close the window, quit or update the app, and they keep running. After a PC restart, the tabs reopen and resume their conversations the next time the app starts.
 - **Less copy and paste.** Paths in Claude's answers open with a click, screenshots paste with Ctrl+V, and commands Claude suggests run in a shell pane after you confirm them.
 - **A live status bar** shows the account, folder, model, context and remaining limits for the tab you're in.
 
@@ -83,7 +92,7 @@ The 5-hour and weekly limits of every account with reset countdowns, plus a 7 or
 <td><img src="docs/images/explorer-context-menu.png" alt="Explorer right-click menu: Run with Claude, with one entry per account"></td>
 <td>
 <h3>Right-click a folder → Run with Claude</h3>
-Pick the account right in Explorer, including the new Windows 11 menu. Give a folder its own account and the app asks before opening it with another one.
+Pick the account right in Explorer. <b>Off by default</b>: turn on <b>Add 'Run with Claude' to the Explorer right-click menu</b> in Settings, then <b>Also show in the Windows 11 right-click menu</b> to see it without Shift+right-click (Windows asks for administrator approval once). Give a folder its own account and the app asks before opening it with another one.
 </td>
 </tr>
 <tr>
@@ -115,7 +124,7 @@ Light, dark or follow the system. Lives in the tray, snaps like a native window,
 - **Changes can be undone.** Before switching accounts the app backs up the current sign-in and settings; switching
   and deleting come with **Undo**, and a deleted account's folder is kept for 30 days. Other settings the app adds
   change only their own entries and leave the rest of the file alone.
-- **Signed updates.** Each release carries a signed manifest. The app runs an installer only after verifying that
+- **Signed updates.** (This covers updates made by the app; the installer itself [isn't code-signed yet](#install).) Each release carries a signed manifest. The app runs an installer only after verifying that
   signature with the key built into it and matching the file's size and SHA-256.
 - **Clicking never runs anything by surprise.** Paths on screen open documents and pictures only — programs and
   scripts are just shown in Explorer — and commands always ask before they run.
@@ -247,8 +256,8 @@ account's `settings.json`. DPAPI-based encryption at rest is on the roadmap.
   UAC prompt each time), and decide whether to pass `--dangerously-skip-permissions` (with an optional
   *don't ask again* that remembers your choice — reset it any time in **Settings**). Applies to
   Explorer right-click launches too.
-- Optional Explorer right-click **"Run with Claude"** submenu (per account). On Windows 11, turn on
-  **Settings → "Also show in the Windows 11 context menu"** to get it directly in the new menu instead of
+- Optional Explorer right-click **"Run with Claude"** submenu (per account, off by default — turn it on in
+  **Settings**). On Windows 11, also turn on **"Also show in the Windows 11 right-click menu"** to get it directly in the new menu instead of
   behind *Show more options* (recent Windows 11 builds hide *Show more options* by default, so without this
   you need Shift+right-click or a Windows setting to see it). The new menu only accepts signed app packages,
   so the first time you enable it Windows asks for administrator approval (UAC) once to register the app's
