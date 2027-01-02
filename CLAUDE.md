@@ -122,7 +122,7 @@
   (확인 단계가 사전 릴리스를 건너뛴다). 시험: `StagedUpdateTests` 5개(정상 · 받아 둔 뒤 바뀐 파일 · 다른 키 · 이미 그 버전 · 버전 불일치) +
   `StartupUpdateTests`. **끝까지는 안 해 봤다**: 진짜 릴리스 피드로 받아 두고 다음 시작에 적용되는 것(서명된 두 버전이 있어야 한다 — 위 "끝까지
   가는 시험"의 Sandbox 방식에 `--apply-update` 대신 평소 시작을 쓰면 된다. 지금은 `--sandbox` 에서 자동 확인이 돌지 않는다).
-- **버전**: csproj `<Version>`(현재 0.29.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.29.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -819,6 +819,8 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   **함정**: WPF 는 포커스를 받은 적 없는 글 상자의 선택을 그리지 않는다 → 찾은 자리는 덧그린다(`TextSpanBehavior`). 잠깐 포커스를 주면 한글 조합이 끊긴다.
   화면 확인: `--page find --transcript <jsonl> --search <글>` · `--page sessions --all` · `--page terminal --find <글>`(결과 `<png>.state.txt`).
   **안 해 본 것**: 진짜 429 · 초기화권이 있는 진짜 계정(기록의 모양은 꾸민 값으로만 시험) · 진짜 계정에서의 자동 전환 · Ctrl+Shift+F 를 손으로 눌러 보기.
+- **0.29.1**(2027-01-02): 0.29.0 에서 사용자가 겪은 검색 칸의 버그 둘. ① 안내 글이 친 글보다 2px 왼쪽에서 시작해 캐럿과 겹치던 것(글 상자는 글 옆에 2px 를 둔다). ② **조합 중인 한글이 검색에
+  안 들어가던 것**: WPF 는 입력기가 조합하는 동안 `UpdateSourceTrigger=PropertyChanged` 여도 바인딩을 넘기지 않는다 → 치는 대로 찾는 칸은 `LiveTextBehavior`(`SearchBoxStyle` 이 켠다)가 직접 넘긴다. 시험: `SearchBoxTests`(입력기는 흉내).
 
 ## 남은 일 / 다음 후보
 
