@@ -122,7 +122,7 @@
   (확인 단계가 사전 릴리스를 건너뛴다). 시험: `StagedUpdateTests` 5개(정상 · 받아 둔 뒤 바뀐 파일 · 다른 키 · 이미 그 버전 · 버전 불일치) +
   `StartupUpdateTests`. **끝까지는 안 해 봤다**: 진짜 릴리스 피드로 받아 두고 다음 시작에 적용되는 것(서명된 두 버전이 있어야 한다 — 위 "끝까지
   가는 시험"의 Sandbox 방식에 `--apply-update` 대신 평소 시작을 쓰면 된다. 지금은 `--sandbox` 에서 자동 확인이 돌지 않는다).
-- **버전**: csproj `<Version>`(현재 0.28.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.29.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -343,6 +343,7 @@ Controls/TabDrag.cs        탭 끌기(마우스를 붙잡아 화면 좌표로 �
                           놓았을 때의 일은 DropAt 한곳(화면 확인의 --drop 도 같은 길)
 Controls/TabStripPanels.cs 탭 줄 배치: 자리가 모자라면 넓은 탭부터 줄이고(ShrinkingTabPanel), [+] 는 마지막 탭 뒤에 붙되 밀려 사라지지 않는다(TabStripPanel)
 Views/ApiKeyDialog         API 키 계정 추가·수정(키 · 주소 · 모델 · 보내는 방식 세그먼트 · 이름; 빈 칸 안내 글은 뷰의 Placeholder 스타일)
+Views/FindWindow           탭에서 글 찾기(Ctrl+Shift+F): 대화 탭은 대화 기록에서, 명령 탭은 화면과 지나간 출력에서
 Views/InputDialog          이름 입력 다이얼로그(테마, 빈 값이면 확인 잠금, 아래 도움말 한 줄)
 Views/MessageDialog        정보/오류/확인 다이얼로그(종류 아이콘 + 굵은 제목(첫 문단) + 흐린 본문, 버튼 문구 지정, 위험이면 빨강·Enter=취소)
 Views/SkipPermissionsDialog 권한 확인 건너뛸지(안전한 "확인받으며 실행"이 강조·기본, "확인 없이 실행"은 빨강) + "이 선택 기억하기"
@@ -407,7 +408,9 @@ Services/SessionStore.cs   프로필별 대화 세션(트랜스크립트) 열거
                           세션 이름은 트랜스크립트의 `ai-title`(대화 진행 중 갱신 → 파일 꼬리에서 마지막 값 = 현재 이름; ReadLastAiTitle).
                           서브에이전트는 신구조 모두 복사: (신) 세션 사이드카 폴더 `<enc>\<id>\`(subagents 등) 통째 + (구) 평면 agent-*.jsonl(내부 sessionId==부모).
                           ImportInto(overrideProjectFolder): 다른 PC 로 옮겨 작업 폴더가 바뀌면 새 cwd 로 다시 인코딩한 enc 폴더로 복사(resume 가 찾게)
-Services/SessionSearch.cs  대화 기록의 내용 검색(이름·미리보기에 없는 낱말을 대화 파일에서 — 사람과 Claude 가 쓴 글만)
+Services/SessionSearch.cs  대화 기록의 내용 검색(이름·미리보기에 없는 낱말을 대화 파일에서 — 사람과 Claude 가 쓴 글만) + 대화의 글 모두 읽기(ReadAll — 탭에서 찾기)
+Services/LimitResets.cs    남은 초기화권: claude 가 .claude.json 에 적어 둔 것만 읽는다(앱이 서버에 묻지 않는다)
+Services/ClaudeModel.cs    그 계정이 쓰도록 정해 둔 모델(계정을 고를 때 그 모델의 주간 한도까지 본다)
 Services/ClaudeUpdateWatchService.cs 탭에서 도는 claude 보다 새 버전이 설치됐는지 지켜보기(상태 막대의 [다시 시작])
 Services/McpWatchService.cs MCP 서버 설정 지켜보기(모든 계정에 맞추기 · 탭에 알리기) · McpServers.cs 어떤 폴더의 claude 가 읽을 서버들과 "더해지기만 했는지" ·
                           ClaudeConfigLock.cs claude 와 같이 쓰는 .claude.json 잠금
@@ -795,7 +798,7 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   하위 작업 · 도구 · 내용이 같은 물음이 떠 있으면 카드를 더하지 않고 답을 두 훅에 함께 준다(`ApprovalRequest.Ids`). ② **권한을 묻는데 "작업이 끝났어요"가 먼저 뜨던 것**: 멈추고 1.5초 안에 훅이
   안 오면 끝난 것으로 봤는데, 훅(PowerShell)은 바쁜 PC 에서 몇 초 걸린다. claude 가 `sessions\<pid>.json` 에 곧바로 적는 `"status":"waiting"` 을 보고 기다린다(`TerminalSession.AsksUser`).
   **시험할 때**: 권한을 건너뛰는 방식에서도 `cd $변수` 뒤의 `rm -rf 폴더/*` 는 묻는다. 시험용 claude 창은 한꺼번에 여러 개 띄우지 않는다(돌리던 중 PC 가 블루스크린으로 꺼졌다 — 까닭은 모른다).
-- **다음 릴리스(아직 버전을 올리지 않음, 2027-01-02)**: 비슷한 프로그램들을 다시 조사해 반박·시험을 거친 것 가운데 셋 + 사용자 요청 둘.
+- **0.29.0**(2027-01-02): 비슷한 프로그램들을 다시 조사해 반박·시험을 거친 것 가운데 셋 + 사용자 요청 둘.
   ① **탭에서 claude 를 끝내면 탭도 닫힌다**(`PrepareInProfile(closeOnExit)` — 탭만, 새 창은 그대로): 종료 코드 0(exit · /exit · Ctrl+C 두 번, 2.1.358 에서 확인)이면
   셸도 끝난다. 오류로 끝나면 셸이 남는다. npm 설치의 `claude.cmd` 는 cmd 에서 `call` 로 불러야 한다(안 그러면 `&&` 가 오류 종료도 성공으로 읽는다).
   셸만 쓰고 싶으면 [+] 메뉴의 "명령 탭". ② **[관리자 권한으로 실행]**(적어 준 명령을 확인하는 창, `Launcher.PrepareAdmin`): 그 명령만 돌리는 새 창 — 명령을 파일이 아니라
@@ -805,6 +808,17 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   로그인 파일이 바뀌면 다시 시작하지 않아도 다음 메시지부터 새 로그인을 쓴다(2.1.358, 가짜 토큰 두 개와 로컬 서버로 확인). 옛 버전 · API 키는 예전 문구. ⑤ **Ctrl+Shift+A** = 답을 기다리는
   다음 탭(없으면 안 보는 사이 끝난 탭, 떼어 낸 창까지). 화면 확인: `--page runadmin`. **함정**: Window 의 Width 를 바인딩하면 모든 확인 창이 1440 으로 늘어난다 — MinWidth 로 한다.
   **안 해 본 것**: 실제 UAC 승인을 거친 실행(같은 명령줄을 승격 없이 돌려 확인) · 진짜 계정 둘 사이의 전환(claude 가 먼저 물을 수 있다) · 단축키를 손으로 눌러 보기.
+  **같은 릴리스에 이어서(2027-01-02, 비슷한 프로그램들의 소스까지 비교해 뒤처진 것)**:
+  ⑥ **오래된 값으로 기본 계정을 바꾸지 않는다**: 자동 전환은 15분 안에 확인한 값만 본다(`AccountAdvisor.FreshFor`). 후보의 값이 오래됐으면 먼저 다시 묻고 본다.
+  ⑦ **모델별 주간 한도도 본다**: 계정을 고를 때 그 계정이 쓰는 모델(`ClaudeModel`)의 한도까지 셈한다. 모르는 모델이면 다 쓴 모델이 있는 계정을 뒤로 둔다.
+  ⑧ **429 의 `Retry-After` 를 지킨다**(`UsageService.WaitAfterTooMany`): 그때까지는 새로고침으로도 묻지 않고 직전 값을 보인다. 말한 시각에 딱 맞춰 물으면 또 막힌다고 알려져 있어 조금 더 기다린다.
+  ⑨ **초기화권 표시**(`LimitResets` — 툴팁 · 한도를 다 쓴 탭의 상태 막대 · 알림): 서버는 이 정보를 Claude Code 에만 준다. **Claude Code 인 척 묻지 않기로 했다** — claude 가 `.claude.json` 의
+  `cachedUsageUtilization.utilization.cedar_ember` 에 적어 둔 것만 읽는다(같은 계정 · 7일 안). 앱이 쓰지는 않고 `/limit-reset` 을 알려 주기만 한다.
+  ⑩ **대화 기록의 "모든 계정"**: 계정이 둘 이상이면 고를 수 있다(처음에는 예전처럼 기본 계정). "이어서 열 계정"은 고른 대화의 계정을 따라간다. 내보낼 때 여러 계정에 사본이 있는 대화는 가장 최근 것 하나만 담는다.
+  ⑪ **탭에서 찾기(Ctrl+Shift+F)**: claude 는 전체 화면으로 그려 지나간 글이 터미널에 없다 → 대화 기록에서 찾는다. Ctrl+F 는 claude 와 셸이 쓰는 키라 가로채지 않는다.
+  **함정**: WPF 는 포커스를 받은 적 없는 글 상자의 선택을 그리지 않는다 → 찾은 자리는 덧그린다(`TextSpanBehavior`). 잠깐 포커스를 주면 한글 조합이 끊긴다.
+  화면 확인: `--page find --transcript <jsonl> --search <글>` · `--page sessions --all` · `--page terminal --find <글>`(결과 `<png>.state.txt`).
+  **안 해 본 것**: 진짜 429 · 초기화권이 있는 진짜 계정(기록의 모양은 꾸민 값으로만 시험) · 진짜 계정에서의 자동 전환 · Ctrl+Shift+F 를 손으로 눌러 보기.
 
 ## 남은 일 / 다음 후보
 
@@ -819,7 +833,7 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   파일로 업데이트했을 때 탭이 이어지는 것(게시본을 `--sandbox` 로 띄워 "강제 종료 → 다시 켜기 → 탭·배치·화면 복원"은 확인했다).
   문제가 있으면 설정에서 끄면 예전 방식 그대로다.
 - **앱 안 탭 다음 단계**: ① 최근에 쓴 순서로 도는 Ctrl+Tab. ② 떼어 낸 창의 제목 표시줄을 끌어
-  탭 줄에 다시 붙이기(Simple Remote Desktop 의 방식) — 지금은 탭을 끌거나 창을 닫아서 되돌린다. ③ 터미널 안 검색 · 색 테마 고르기.
+  탭 줄에 다시 붙이기(Simple Remote Desktop 의 방식) — 지금은 탭을 끌거나 창을 닫아서 되돌린다. ③ 색 테마 고르기.
   ⑤ 앱에서 [허용]/[거절]로 답하기(훅이 결정을 돌려주면 된다 — 지금 훅은 알리기만 한다).
   ⑥ 한도를 다 쓰면 그 탭을 다음 계정으로 자동 이어하기(한도가 풀린 뒤 잇는 것은 claude 가 스스로 한다. 다른 통합 터미널을 조사해 추린 후보, 2026-12-22.
     기본 계정을 바꾸는 것은 0.24.0 에 넣었다 — 탭을 스스로 잇는 것은 진짜 한도로 확인할 방법이 있어야 한다).
