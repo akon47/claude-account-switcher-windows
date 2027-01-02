@@ -621,5 +621,15 @@
   "SetGlassNone": "Sólido",
   "SetGlassMica": "Sutil",
   "SetGlassAcrylic": "Vidro",
-  "SetGlassDesc": "Deixa aparecer o que está atrás da janela. 'Sutil' pega um toque das cores da área de trabalho; 'Vidro' mostra desfocado o que está atrás. Só aparece na janela que você está usando."
+  "SetGlassDesc": "Deixa aparecer o que está atrás da janela. 'Sutil' pega um toque das cores da área de trabalho; 'Vidro' mostra desfocado o que está atrás. Só aparece na janela que você está usando.",
+  "SessAllAccounts": "Todas as contas",
+  "UsageTipResets": "Redefinições de limite restantes: {0} · até {1} · use /limit-reset na conversa",
+  "UsageTipResetsNoEnd": "Redefinições de limite restantes: {0} · use /limit-reset na conversa",
+  "TermResetsNote": "Redefinições: {0} · /limit-reset",
+  "TermNotifyLimitResets": "Esta conta atingiu o limite. Redefinições restantes: {0}. Use /limit-reset na conversa.",
+  "KeysFind": "Localizar nesta aba",
+  "FindHint": "Texto a localizar",
+  "FindNone": "Nada encontrado.",
+  "FindUnreadable": "Não foi possível ler o texto desta aba.",
+  "FindYou": "Você"
 }

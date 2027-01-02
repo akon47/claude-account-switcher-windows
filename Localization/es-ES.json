@@ -621,5 +621,15 @@
   "SetGlassNone": "Sólido",
   "SetGlassMica": "Sutil",
   "SetGlassAcrylic": "Cristal",
-  "SetGlassDesc": "Deja ver lo que hay detrás de la ventana. «Sutil» toma un toque de los colores de tu escritorio; «Cristal» muestra desenfocado lo que hay detrás. Solo aparece en la ventana que estás usando."
+  "SetGlassDesc": "Deja ver lo que hay detrás de la ventana. «Sutil» toma un toque de los colores de tu escritorio; «Cristal» muestra desenfocado lo que hay detrás. Solo aparece en la ventana que estás usando.",
+  "SessAllAccounts": "Todas las cuentas",
+  "UsageTipResets": "Restablecimientos de límite: {0} · hasta el {1} · usa /limit-reset en la conversación",
+  "UsageTipResetsNoEnd": "Restablecimientos de límite: {0} · usa /limit-reset en la conversación",
+  "TermResetsNote": "Restablecimientos: {0} · /limit-reset",
+  "TermNotifyLimitResets": "Esta cuenta ha alcanzado su límite. Restablecimientos disponibles: {0}. Usa /limit-reset en la conversación.",
+  "KeysFind": "Buscar en esta pestaña",
+  "FindHint": "Texto a buscar",
+  "FindNone": "No se encontró nada.",
+  "FindUnreadable": "No se pudo leer el texto de esta pestaña.",
+  "FindYou": "Tú"
 }

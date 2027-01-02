@@ -9,8 +9,8 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace ClaudeAccountSwitcher.ViewModels;
 
-/// <summary>계정 선택 콤보용 항목(프로필 + 표시 라벨).</summary>
-public sealed record AccountChoice(Profile Profile, string Display);
+/// <summary>계정 선택 콤보용 항목(프로필 + 표시 라벨). 프로필이 null 이면 "모든 계정"(대화를 볼 계정에만 있다).</summary>
+public sealed record AccountChoice(Profile? Profile, string Display);
 
 /// <summary>
 /// 계정별 대화 세션을 훑어보고, 선택한 세션을 다른 계정으로 이어하기(resume)하는 창의 VM.
@@ -63,9 +63,9 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
     }
 
     /// <summary>[내보내기 ▾] 메뉴의 두 줄: "고른 3개 내보내기" / "전체 내보내기 (42)".</summary>
-    public string ExportSelectedText => L.Tr("SessExportSelected", SelectedSessions.Count);
+    public string ExportSelectedText => L.Tr("SessExportSelected", LatestCopies(SelectedSessions.OfType<SessionItemViewModel>().Select(vm => vm.Entry)).Count);
 
-    public string ExportAllText => L.Tr("SessExportAll", Sessions.Count);
+    public string ExportAllText => L.Tr("SessExportAll", LatestCopies(Sessions.Select(vm => vm.Entry)).Count);
 
     /// <summary>목록이 비었을 때의 안내(검색 결과 없음 / 대화 없음).</summary>
     public string EmptyText => IsSearchingContent ? L["SessSearchingContent"]
@@ -169,9 +169,10 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
             SourceAccounts.Add(new AccountChoice(p, Label(p)));
             DestAccounts.Add(new AccountChoice(p, Label(p)));
         }
+        if (SourceAccounts.Count > 1) SourceAccounts.Insert(0, new AccountChoice(null, L["SessAllAccounts"]));
 
-        SetDest(DestAccounts.FirstOrDefault(a => a.Profile.Id == activeId) ?? DestAccounts.FirstOrDefault());
-        SelectedSource = SourceAccounts.FirstOrDefault(a => a.Profile.Id == activeId) ?? SourceAccounts.FirstOrDefault();
+        SetDest(DestAccounts.FirstOrDefault(a => a.Profile?.Id == activeId) ?? DestAccounts.FirstOrDefault());
+        SelectedSource = SourceAccounts.FirstOrDefault(a => a.Profile is { } p && p.Id == activeId) ?? SourceAccounts.FirstOrDefault(a => a.Profile is not null);
         SelectedSessions.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(ExportSelectedText));
@@ -187,8 +188,19 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
     {
         if (value is null) return; // 파일 모드로 들어가며 선택 해제한 경우엔 재로딩하지 않음
         _lastSource = value;
-        if (!_destChosenByUser) SetDest(DestAccounts.FirstOrDefault(a => a.Profile.Id == value.Profile.Id) ?? SelectedDest);
+        if (value.Profile is { } p) FollowDest(p.Id);
         _ = LoadAsync(value);
+    }
+
+    // 모든 계정을 볼 때는 고른 대화의 계정을 따라간다.
+    partial void OnSelectedSessionChanged(SessionItemViewModel? value)
+    {
+        if (value is { ShowAccount: true }) FollowDest(value.Entry.ProfileId);
+    }
+
+    private void FollowDest(string profileId)
+    {
+        if (!_destChosenByUser) SetDest(DestAccounts.FirstOrDefault(a => a.Profile?.Id == profileId) ?? SelectedDest);
     }
 
     private AccountChoice? _lastSource;
@@ -217,16 +229,18 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
 
         int load = ++_loads;
         IsBusy = true;
-        var p = source.Profile;
-        bool isActive = p.Id == _store.Data.ActiveProfileId;
+        List<Profile> accounts = source.Profile is { } one ? [one] : [.. SourceAccounts.Select(a => a.Profile).OfType<Profile>()];
+        string? activeId = _store.Data.ActiveProfileId;
         try
         {
-            var (list, days) = await Task.Run(() => (_sessions.ListForProfile(p, isActive), RetentionOf(p, isActive)));
+            var (list, days) = await Task.Run(() => (
+                accounts.SelectMany(p => _sessions.ListForProfile(p, p.Id == activeId)).OrderByDescending(e => e.LastModified).ToList(),
+                accounts.Min(p => RetentionOf(p, p.Id == activeId))));
             if (load != _loads) return;
             _retentionDays = days;
             OnPropertyChanged(nameof(ShowRetentionHint));
             OnPropertyChanged(nameof(RetentionHint));
-            ReplaceSessions(list, fromAccount: true);
+            ReplaceSessions(list, fromAccount: true, showAccount: source.Profile is null);
         }
         catch (Exception ex)
         {
@@ -238,7 +252,7 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
         }
     }
 
-    private void ReplaceSessions(IEnumerable<SessionEntry> list, bool fromAccount = false)
+    private void ReplaceSessions(IEnumerable<SessionEntry> list, bool fromAccount = false, bool showAccount = false)
     {
         foreach (var shown in _all.Take(1)) _finished.Add(shown.Entry);
         List<SessionItemViewModel> items = [];
@@ -252,7 +266,7 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
                 if (!retention.TryGetValue(dir, out int d)) retention[dir] = d = SessionRetention.EffectiveDays(dir);
                 days = d;
             }
-            items.Add(new SessionItemViewModel { Entry = e, RetentionDays = days });
+            items.Add(new SessionItemViewModel { Entry = e, RetentionDays = days, ShowAccount = showAccount });
         }
         _all = items;
         ApplyFilter();
@@ -306,11 +320,15 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
 
     /// <summary>고른 대화만 내보낸다.</summary>
     [RelayCommand(CanExecute = nameof(CanExportSelected))]
-    private Task ExportSelected() => ExportAsync(SelectedSessions.OfType<SessionItemViewModel>().Select(vm => vm.Entry).ToList());
+    private Task ExportSelected() => ExportAsync(LatestCopies(SelectedSessions.OfType<SessionItemViewModel>().Select(vm => vm.Entry)));
 
     /// <summary>지금 목록(검색 중이면 걸러진 목록)을 모두 내보낸다.</summary>
     [RelayCommand(CanExecute = nameof(CanExportAll))]
-    private Task ExportAll() => ExportAsync(Sessions.Select(vm => vm.Entry).ToList());
+    private Task ExportAll() => ExportAsync(LatestCopies(Sessions.Select(vm => vm.Entry)));
+
+    // 계정을 오가며 이어한 대화는 계정마다 사본이 있다. 파일 하나에는 대화마다 하나만 들어가므로 가장 최근 것을 담는다.
+    private static List<SessionEntry> LatestCopies(IEnumerable<SessionEntry> entries) =>
+        [.. entries.GroupBy(e => (e.SessionId.ToLowerInvariant(), e.ProjectFolder.ToLowerInvariant())).Select(copies => copies.MaxBy(e => e.LastModified)!)];
 
     /// <summary>대화들을 단일 번들 파일로 내보낸다. 작업 폴더 포함 여부를 물어본다.</summary>
     private async Task ExportAsync(List<SessionEntry> toExport)
@@ -476,9 +494,9 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanResume))]
     private async Task Resume()
     {
-        if (SelectedSession is not { } item || SelectedDest is not { } dest) return;
+        if (SelectedSession is not { } item || SelectedDest?.Profile is not { } dest) return;
         _resuming++;
-        try { await _launch.ResumeAsync(item.Entry, dest.Profile); }
+        try { await _launch.ResumeAsync(item.Entry, dest); }
         catch (Exception ex) { _dialogs.ShowError(ex.Message); }
         finally
         {
@@ -490,7 +508,7 @@ public sealed partial class SessionBrowserViewModel : ObservableObject
     /// <summary>내보내기 기본 파일명(계정명 + 날짜 + 세션 수).</summary>
     private string SuggestFileName(int count)
     {
-        string acct = SelectedSource?.Profile.Name ?? "sessions";
+        string acct = SelectedSource?.Profile?.Name ?? "sessions";
         string safe = string.Concat(acct.Split(Path.GetInvalidFileNameChars()));
         return $"{safe}-{count}sessions-{DateTime.Now:yyyyMMdd}{SessionBundle.FileExtension}";
     }

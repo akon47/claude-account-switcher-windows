@@ -621,5 +621,15 @@
   "SetGlassNone": "Deckend",
   "SetGlassMica": "Dezent",
   "SetGlassAcrylic": "Glas",
-  "SetGlassDesc": "Lässt durchscheinen, was hinter einem Fenster liegt. „Dezent“ nimmt einen Hauch der Farben deines Desktops auf; „Glas“ zeigt unscharf, was dahinter liegt. Es erscheint nur im aktiven Fenster."
+  "SetGlassDesc": "Lässt durchscheinen, was hinter einem Fenster liegt. „Dezent“ nimmt einen Hauch der Farben deines Desktops auf; „Glas“ zeigt unscharf, was dahinter liegt. Es erscheint nur im aktiven Fenster.",
+  "SessAllAccounts": "Alle Konten",
+  "UsageTipResets": "Limit-Resets übrig: {0} · bis {1} · im Gespräch mit /limit-reset einlösen",
+  "UsageTipResetsNoEnd": "Limit-Resets übrig: {0} · im Gespräch mit /limit-reset einlösen",
+  "TermResetsNote": "Limit-Resets: {0} · /limit-reset",
+  "TermNotifyLimitResets": "Dieses Konto hat sein Limit erreicht. Limit-Resets übrig: {0} – nutze /limit-reset im Gespräch.",
+  "KeysFind": "In diesem Tab suchen",
+  "FindHint": "Suchtext",
+  "FindNone": "Nichts gefunden.",
+  "FindUnreadable": "Der Text in diesem Tab konnte nicht gelesen werden.",
+  "FindYou": "Du"
 }

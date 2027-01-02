@@ -34,6 +34,7 @@ public sealed class ShortcutsViewModel
             new(L["TermZoomPane"], "Ctrl+Shift+M"),
             new(L["KeysFontSize"], "Ctrl++", "Ctrl+−", "Ctrl+0")),
         new(L["KeysText"],
+            new(L["KeysFind"], "Ctrl+Shift+F"),
             new(L["KeysCopy"], "Ctrl+C"),
             new(L["KeysPaste"], "Ctrl+V"),
             new(L["KeysOpen"], L["KeysClick"])),

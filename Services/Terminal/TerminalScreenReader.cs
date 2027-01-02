@@ -51,6 +51,20 @@ public static class TerminalScreenReader
         }
     }
 
+    /// <summary>지나간 출력까지 모두(줄 끝의 빈칸과 맨 끝의 빈 줄은 뺀다). 읽지 못하면 null.</summary>
+    public static string? AllText(nint terminalHwnd)
+    {
+        try
+        {
+            if (UiAutomation.TextOf(terminalHwnd)?.GetDocumentRange() is not { } all) return null;
+            return string.Join('\n', TextIn(all).ReplaceLineEndings("\n").Split('\n').Select(line => line.TrimEnd())).TrimEnd();
+        }
+        catch (Exception ex) when (UiAutomation.IsUnavailable(ex))
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// 터미널 커서가 있는 칸(화면 픽셀). 읽지 못하면 null. 조합 중인 글자를 그 자리에 그리려고 읽는다.
     /// 선택한 글이 없을 때 "선택 범위"로 커서 자리의 빈 범위가 온다 — 글자 하나로 넓혀 그 칸의 네모를 얻는다.

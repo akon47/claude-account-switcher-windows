@@ -621,5 +621,15 @@
   "SetGlassNone": "Solid",
   "SetGlassMica": "Subtle",
   "SetGlassAcrylic": "Glass",
-  "SetGlassDesc": "Lets what is behind a window show through. 'Subtle' picks up a hint of your desktop's colors; 'Glass' shows a blur of what is behind. It only appears on the window you are using."
+  "SetGlassDesc": "Lets what is behind a window show through. 'Subtle' picks up a hint of your desktop's colors; 'Glass' shows a blur of what is behind. It only appears on the window you are using.",
+  "SessAllAccounts": "All accounts",
+  "UsageTipResets": "{0} limit reset(s) left · until {1} · use /limit-reset in the chat",
+  "UsageTipResetsNoEnd": "{0} limit reset(s) left · use /limit-reset in the chat",
+  "TermResetsNote": "Limit resets: {0} · /limit-reset",
+  "TermNotifyLimitResets": "This account has reached its limit. You have {0} limit reset(s) — use /limit-reset in the chat.",
+  "KeysFind": "Find in this tab",
+  "FindHint": "Text to find",
+  "FindNone": "Nothing found.",
+  "FindUnreadable": "Couldn't read the text in this tab.",
+  "FindYou": "You"
 }

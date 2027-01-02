@@ -367,6 +367,13 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         if (index >= 0 && index < tabs.Count) ActiveGroup.Selected = tabs[index];
     }
 
+    /// <summary>이 탭에서 글 찾기(Ctrl+Shift+F · 탭 메뉴): 대화 탭은 대화 기록에서, 명령 탭은 화면과 지나간 출력에서.</summary>
+    [RelayCommand]
+    private void Find(TerminalSession? session)
+    {
+        if ((session ?? Selected) is { } tab) Workspace.Dialogs.ShowFind(tab);
+    }
+
     /// <summary>단축키 목록을 보인다(F1 · [+] 메뉴).</summary>
     [RelayCommand]
     private void ShowShortcuts() => Workspace.Dialogs.ShowShortcuts();
@@ -842,6 +849,8 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
             PrimaryUsage = Meter(L["SessionWeeklyLabel"], weekly, usage, tip);
         }
         IsLimitReached = s.Kind == TerminalKind.Chat && AccountAdvisor.Headroom(usage, DateTimeOffset.Now) <= 0;
+        if (IsLimitReached && UsageFormatter.ResetsLeft(usage, DateTimeOffset.Now) is { } resets)
+            (UsageNote, UsageNoteTip) = (L.Tr("TermResetsNote", resets.Left), tip);
     }
 
     /// <summary>긴 경로는 끝(지금 있는 폴더) 쪽을 남기고 앞을 줄인다.</summary>

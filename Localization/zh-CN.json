@@ -621,5 +621,15 @@
   "SetGlassNone": "默认",
   "SetGlassMica": "柔和",
   "SetGlassAcrylic": "玻璃",
-  "SetGlassDesc": "让窗口后面的内容透出来。“柔和”会略带桌面的颜色，“玻璃”会模糊地显示后面的内容。只在正在使用的窗口上显示。"
+  "SetGlassDesc": "让窗口后面的内容透出来。“柔和”会略带桌面的颜色，“玻璃”会模糊地显示后面的内容。只在正在使用的窗口上显示。",
+  "SessAllAccounts": "所有账户",
+  "UsageTipResets": "剩余 {0} 次额度重置 · 有效期至 {1} · 在对话中使用 /limit-reset",
+  "UsageTipResetsNoEnd": "剩余 {0} 次额度重置 · 在对话中使用 /limit-reset",
+  "TermResetsNote": "额度重置 {0} 次 · /limit-reset",
+  "TermNotifyLimitResets": "此账号的额度已用完。还有 {0} 次额度重置，请在对话中使用 /limit-reset。",
+  "KeysFind": "在此标签页中查找",
+  "FindHint": "要查找的文本",
+  "FindNone": "未找到。",
+  "FindUnreadable": "无法读取此标签页的文本。",
+  "FindYou": "我"
 }

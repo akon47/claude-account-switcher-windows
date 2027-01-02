@@ -192,10 +192,11 @@ account's `settings.json`. DPAPI-based encryption at rest is on the roadmap.
     files open in their default app; programs and scripts are only shown in Explorer, never run.
   - **Notifications**: you're told whether a tab you aren't looking at has finished or is waiting for a permission
     answer or a question (the tab blinks and stays tinted until you open it, a "Waiting for you" entry in the tray menu, a flashing taskbar button),
-    and when an account reaches its limit. Optionally the PC stays awake while Claude works.
+    and when an account reaches its limit (and whether it has a `/limit-reset` left). Optionally the PC stays awake while Claude works.
   - **Files and pictures**: drop files or folders on a tab to insert their paths, and paste a screenshot straight from
     the clipboard with Ctrl+V.
-  - **Tidy tabs**: name a tab with F2, and reopen a closed tab with its conversation with Ctrl+Shift+Z. Ctrl+Shift+A goes to the next tab waiting for you. Show a single
+  - **Tidy tabs**: name a tab with F2, and reopen a closed tab with its conversation with Ctrl+Shift+Z. Ctrl+Shift+A goes to the next tab waiting for you, and Ctrl+Shift+F
+    searches the whole conversation in a tab. Show a single
     pane of a split layout (Ctrl+Shift+M) or make panes the same size, pick from the tab list when there are many
     tabs, and choose the font in Settings.
   - **Run the commands Claude gives you**: when an answer says "paste this into PowerShell", **Run command** appears in the
@@ -220,7 +221,7 @@ account's `settings.json`. DPAPI-based encryption at rest is on the roadmap.
 - **Resume sessions across accounts** — browse any account's past Claude Code conversations and
   continue one under a *different* account (opens a copy, so the original stays put). Going back and
   forth is safe: when you resume a session that the target account already has an older copy of, the
-  newer transcript wins (the old copy is backed up); if both copies diverged you're asked which to keep. Search,
+  newer transcript wins (the old copy is backed up); if both copies diverged you're asked which to keep. Search one account or all of them at once,
   double-click to continue, `/rename` titles, and /rewind history travel with the copy; the latest Claude Code's
   account check is handled for you.
 - **Chat history retention** — Claude Code deletes conversations unused for 30 days by default (`cleanupPeriodDays`).

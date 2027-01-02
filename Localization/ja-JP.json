@@ -621,5 +621,15 @@
   "SetGlassNone": "標準",
   "SetGlassMica": "ほんのり",
   "SetGlassAcrylic": "ガラス",
-  "SetGlassDesc": "ウィンドウの後ろが透けて見えるようにします。「ほんのり」はデスクトップの色がうっすら映り、「ガラス」は後ろにあるものがぼかして見えます。使っているウィンドウにだけ表示されます。"
+  "SetGlassDesc": "ウィンドウの後ろが透けて見えるようにします。「ほんのり」はデスクトップの色がうっすら映り、「ガラス」は後ろにあるものがぼかして見えます。使っているウィンドウにだけ表示されます。",
+  "SessAllAccounts": "すべてのアカウント",
+  "UsageTipResets": "リセット権 残り{0}回 · {1}まで · 会話で /limit-reset を使います",
+  "UsageTipResetsNoEnd": "リセット権 残り{0}回 · 会話で /limit-reset を使います",
+  "TermResetsNote": "リセット権 {0}回 · /limit-reset",
+  "TermNotifyLimitResets": "このアカウントは上限に達しました。リセット権が{0}回あります。会話で /limit-reset を使ってください。",
+  "KeysFind": "このタブ内を検索",
+  "FindHint": "検索する文字",
+  "FindNone": "見つかりませんでした。",
+  "FindUnreadable": "このタブの文字を読み取れませんでした。",
+  "FindYou": "自分"
 }

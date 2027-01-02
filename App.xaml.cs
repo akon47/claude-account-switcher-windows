@@ -928,7 +928,8 @@ public partial class App : Application
     private void OnTerminalLimitReached(TerminalSession session)
     {
         if (!_store.Data.TerminalNotifications || IsWatching(session)) return;
-        Notify($"{session.Profile.Name} · {session.TabDetail}", L["TermNotifyLimit"], () => OpenTab(session));
+        string text = UsageFormatter.ResetsLeft(session.Profile.LastUsage, DateTimeOffset.Now) is { } resets ? L.Tr("TermNotifyLimitResets", resets.Left) : L["TermNotifyLimit"];
+        Notify($"{session.Profile.Name} · {session.TabDetail}", text, () => OpenTab(session));
     }
 
     /// <summary>
@@ -1207,7 +1208,7 @@ public partial class App : Application
         Window window = page switch
         {
             "settings" => new SettingsWindow { DataContext = _services.GetRequiredService<SettingsViewModel>() },
-            "sessions" => new SessionBrowserWindow { DataContext = SampleSessionBrowser(Option("--search")) },
+            "sessions" => new SessionBrowserWindow { DataContext = SampleSessionBrowser(Option("--search"), args.Contains("--all")) },
             "keepalive" => new KeepAliveDialog { DataContext = SampleKeepAlive() },
             "skip" => new SkipPermissionsDialog { DataContext = new SkipPermissionsDialogViewModel { ProfileName = _store.Data.Profiles.FirstOrDefault()?.Name ?? "Claude" } },
             "confirm" => new MessageDialog
@@ -1229,6 +1230,7 @@ public partial class App : Application
             },
             "update" => new UpdateWindow(_services.GetRequiredService<UpdateWindowViewModel>()),
             "input" => new InputDialog { DataContext = new InputDialogViewModel { Title = L["CtxRename"], Message = L["ColName"], Hint = L["TipRename"] } },
+            "find" => new FindWindow { DataContext = new FindViewModel("Work · shop", () => SessionSearch.ReadAll(Option("--transcript")!)) { SearchText = Option("--search") ?? "" } },
             "shortcuts" => new ShortcutsWindow { DataContext = new ShortcutsViewModel() },
             "usage" => new UsageHistoryWindow { DataContext = SampleUsageHistory(args.Contains("--month")) },
             "approval" => new ApprovalWindow { DataContext = SampleApproval() },
@@ -1311,10 +1313,11 @@ public partial class App : Application
     }
 
     /// <summary>대화 창에 탭 하나를 연다(화면 확인용): 계정의 claude, 또는 <paramref name="run"/> 명령.</summary>
-    // --search <글>: 대화 기록 창을 그 검색어로 연다(이름·미리보기에 없으면 대화 내용에서 찾는 것까지 본다).
-    private SessionBrowserViewModel SampleSessionBrowser(string? search)
+    // --search <글>: 대화 기록 창을 그 검색어로 연다(이름·미리보기에 없으면 대화 내용에서 찾는 것까지 본다). --all: "모든 계정"으로 연다.
+    private SessionBrowserViewModel SampleSessionBrowser(string? search, bool all)
     {
         var vm = _services.GetRequiredService<SessionBrowserViewModel>();
+        if (all) vm.SelectedSource = vm.SourceAccounts[0];
         if (search is not null) vm.SearchText = search;
         return vm;
     }
@@ -1722,6 +1725,14 @@ public partial class App : Application
         {
             nint terminal = host.Handle;
             if (await Task.Run(() => TerminalScreenReader.VisibleText(terminal)) is { } text) await File.WriteAllTextAsync(output + ".screen.txt", text);
+            // --find "<글>": 첫 탭에서 그 글을 찾는다(Ctrl+Shift+F 와 같은 길). 몇 곳인지와 가장 오래된 자리를 남긴다.
+            if (Environment.GetCommandLineArgs() is var all && Array.IndexOf(all, "--find") is > 0 and var at0 && all.ElementAtOrDefault(at0 + 1) is { } word)
+            {
+                FindViewModel find = new(_terminals.Sessions[0]);
+                await find.Loaded;
+                find.SearchText = word;
+                await File.AppendAllTextAsync(output + ".state.txt", $"find={find.Position} oldest={find.Places.LastOrDefault()?.Excerpt}{Environment.NewLine}");
+            }
             // 커서 자리(조합 중인 글자를 그릴 곳)를 읽는 길도 확인한다 — 화면 픽셀: 왼쪽,위,너비,높이.
             // cell = 조합 글자를 그릴 때 쓰는 한 칸의 너비(커서가 넓은 글자 위에 있어도 한 칸이어야 한다).
             if (await Task.Run(() => TerminalScreenReader.CursorRect(terminal)) is { } cursor)

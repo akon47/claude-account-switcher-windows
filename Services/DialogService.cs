@@ -99,6 +99,8 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
         Show(new UsageHistoryWindow { DataContext = vm });
     }
 
+    public void ShowFind(Terminal.TerminalSession session) => Show(new FindWindow { DataContext = new FindViewModel(session) });
+
     public void ShowShortcuts() => Show(new ShortcutsWindow { DataContext = new ShortcutsViewModel() });
 
     public string? ShowSaveFile(string title, string filter, string defaultFileName)

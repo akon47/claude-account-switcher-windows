@@ -1,0 +1,132 @@
+<ctrl:ThemedWindow
+    x:Class="ClaudeAccountSwitcher.Views.FindWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:b="clr-namespace:ClaudeAccountSwitcher.Behaviors"
+    xmlns:ctrl="clr-namespace:ClaudeAccountSwitcher.Controls"
+    xmlns:loc="clr-namespace:ClaudeAccountSwitcher.Localization"
+    Title="{loc:Loc KeysFind}"
+    Width="720"
+    Height="560"
+    MinWidth="460"
+    MinHeight="380"
+    ResizeMode="CanResize"
+    ShowInTaskbar="False"
+    WindowStartupLocation="CenterOwner"
+    Style="{DynamicResource ThemedWindowStyle}"
+    >
+    <ctrl:ThemedWindow.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+    </ctrl:ThemedWindow.Resources>
+    <ctrl:ThemedWindow.InputBindings>
+        <KeyBinding Key="Escape" Command="{x:Static SystemCommands.CloseWindowCommand}" />
+        <KeyBinding Key="F3" Command="{Binding NextCommand}" />
+        <KeyBinding Key="F3" Modifiers="Shift" Command="{Binding PreviousCommand}" />
+    </ctrl:ThemedWindow.InputBindings>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="2*" />
+            <RowDefinition Height="3*" />
+        </Grid.RowDefinitions>
+
+        <!-- 찾을 글(Enter · ↓ = 다음, Shift+Enter · ↑ = 이전) · 몇째 · 어느 탭인지 -->
+        <DockPanel Margin="0 0 0 12">
+            <TextBlock
+                DockPanel.Dock="Right"
+                MaxWidth="260"
+                Margin="12 0 0 0"
+                VerticalAlignment="Center"
+                TextTrimming="CharacterEllipsis"
+                Foreground="{DynamicResource SageMistBrush}"
+                Text="{Binding Tab, Mode=OneTime}"
+                ToolTip="{Binding Tab, Mode=OneTime}"
+                />
+            <TextBlock
+                DockPanel.Dock="Right"
+                Margin="12 0 0 0"
+                VerticalAlignment="Center"
+                Foreground="{DynamicResource WhiteBrush}"
+                Text="{Binding Position}"
+                />
+            <TextBox
+                b:FocusOnLoadBehavior.IsEnabled="True"
+                Style="{DynamicResource SearchBoxStyle}"
+                Tag="{loc:Loc FindHint}"
+                Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                >
+                <TextBox.InputBindings>
+                    <KeyBinding Key="Return" Command="{Binding NextCommand}" />
+                    <KeyBinding Key="Down" Command="{Binding NextCommand}" />
+                    <KeyBinding Key="Return" Modifiers="Shift" Command="{Binding PreviousCommand}" />
+                    <KeyBinding Key="Up" Command="{Binding PreviousCommand}" />
+                </TextBox.InputBindings>
+            </TextBox>
+        </DockPanel>
+
+        <!-- 찾은 자리들(최근 것이 위) -->
+        <Border
+            Grid.Row="1"
+            Background="{DynamicResource ControlBackgroundBrush}"
+            BorderBrush="{DynamicResource CharcoalAshBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            SnapsToDevicePixels="True"
+            >
+            <Grid>
+                <ListBox
+                    BorderThickness="0"
+                    Background="Transparent"
+                    ItemsSource="{Binding Places}"
+                    SelectedItem="{Binding Selected, Mode=TwoWay}"
+                    ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                    b:ScrollToSelectedBehavior.IsEnabled="True"
+                    >
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <TextBlock
+                                    DockPanel.Dock="Right"
+                                    Margin="12 0 0 0"
+                                    FontSize="11"
+                                    VerticalAlignment="Center"
+                                    Foreground="{DynamicResource SageMistBrush}"
+                                    Text="{Binding When, Mode=OneTime}"
+                                    />
+                                <TextBlock
+                                    DockPanel.Dock="Left"
+                                    Margin="0 0 10 0"
+                                    FontSize="11"
+                                    VerticalAlignment="Center"
+                                    Foreground="{DynamicResource AzureMistBrush}"
+                                    Text="{Binding Who, Mode=OneTime}"
+                                    Visibility="{Binding HasWho, Mode=OneTime, Converter={StaticResource BoolToVisibility}}"
+                                    />
+                                <TextBlock TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="{Binding Excerpt, Mode=OneTime}" />
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <ctrl:WordWrapTextBlock
+                    Text="{Binding Note, TargetNullValue=''}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Foreground="{DynamicResource SageMistBrush}"
+                    />
+            </Grid>
+        </Border>
+
+        <!-- 고른 자리의 글 전체(골라서 복사할 수 있다) -->
+        <AdornerDecorator Grid.Row="2" Margin="0 12 0 0">
+        <TextBox
+            Padding="10 8"
+            IsReadOnly="True"
+            TextWrapping="Wrap"
+            VerticalContentAlignment="Top"
+            VerticalScrollBarVisibility="Auto"
+            b:TextSpanBehavior.Span="{Binding Selected.Span, FallbackValue={x:Null}}"
+            />
+        </AdornerDecorator>
+    </Grid>
+</ctrl:ThemedWindow>

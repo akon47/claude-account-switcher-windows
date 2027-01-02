@@ -32,6 +32,9 @@ public sealed class SessionItemViewModel
 
     public string ProfileName => Entry.ProfileName;
 
+    /// <summary>여러 계정의 대화를 함께 보고 있어 어느 계정의 것인지 적는다.</summary>
+    public bool ShowAccount { get; init; }
+
     /// <summary>상대 시각(방금/N분 전/N시간 전/N일 전) — 최근 대화 파악용.</summary>
     public string When => RelativeTime(Entry.LastModified);
 
@@ -68,7 +71,8 @@ public sealed class SessionItemViewModel
         Name.Contains(word, StringComparison.CurrentCultureIgnoreCase)
         || Project.Contains(word, StringComparison.CurrentCultureIgnoreCase)
         || Preview.Contains(word, StringComparison.CurrentCultureIgnoreCase)
-        || Cwd.Contains(word, StringComparison.CurrentCultureIgnoreCase);
+        || Cwd.Contains(word, StringComparison.CurrentCultureIgnoreCase)
+        || (ShowAccount && ProfileName.Contains(word, StringComparison.CurrentCultureIgnoreCase));
 
     public static string ProjectNameOf(SessionEntry e) =>
         string.IsNullOrEmpty(e.Cwd)

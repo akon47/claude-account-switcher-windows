@@ -621,5 +621,15 @@
   "SetGlassNone": "Pieno",
   "SetGlassMica": "Tenue",
   "SetGlassAcrylic": "Vetro",
-  "SetGlassDesc": "Lascia intravedere ciò che sta dietro la finestra. «Tenue» riprende appena i colori del desktop; «Vetro» mostra sfocato ciò che sta dietro. Appare solo nella finestra in uso."
+  "SetGlassDesc": "Lascia intravedere ciò che sta dietro la finestra. «Tenue» riprende appena i colori del desktop; «Vetro» mostra sfocato ciò che sta dietro. Appare solo nella finestra in uso.",
+  "SessAllAccounts": "Tutti gli account",
+  "UsageTipResets": "Azzeramenti del limite rimasti: {0} · fino al {1} · usa /limit-reset nella conversazione",
+  "UsageTipResetsNoEnd": "Azzeramenti del limite rimasti: {0} · usa /limit-reset nella conversazione",
+  "TermResetsNote": "Azzeramenti: {0} · /limit-reset",
+  "TermNotifyLimitResets": "Questo account ha raggiunto il limite. Azzeramenti rimasti: {0}. Usa /limit-reset nella conversazione.",
+  "KeysFind": "Trova in questa scheda",
+  "FindHint": "Testo da trovare",
+  "FindNone": "Nessun risultato.",
+  "FindUnreadable": "Impossibile leggere il testo di questa scheda.",
+  "FindYou": "Tu"
 }

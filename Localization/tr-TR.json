@@ -621,5 +621,15 @@
   "SetGlassNone": "Düz",
   "SetGlassMica": "Hafif",
   "SetGlassAcrylic": "Cam",
-  "SetGlassDesc": "Pencerenin arkasındakilerin görünmesini sağlar. 'Hafif' masaüstünüzün renklerinden bir iz taşır; 'Cam' arkadakileri bulanık gösterir. Yalnızca kullandığınız pencerede görünür."
+  "SetGlassDesc": "Pencerenin arkasındakilerin görünmesini sağlar. 'Hafif' masaüstünüzün renklerinden bir iz taşır; 'Cam' arkadakileri bulanık gösterir. Yalnızca kullandığınız pencerede görünür.",
+  "SessAllAccounts": "Tüm hesaplar",
+  "UsageTipResets": "Kalan sınır sıfırlama: {0} · son tarih {1} · konuşmada /limit-reset kullanın",
+  "UsageTipResetsNoEnd": "Kalan sınır sıfırlama: {0} · konuşmada /limit-reset kullanın",
+  "TermResetsNote": "Sınır sıfırlama: {0} · /limit-reset",
+  "TermNotifyLimitResets": "Bu hesap sınırına ulaştı. Kalan sınır sıfırlama: {0}. Konuşmada /limit-reset kullanın.",
+  "KeysFind": "Bu sekmede bul",
+  "FindHint": "Aranacak metin",
+  "FindNone": "Hiçbir şey bulunamadı.",
+  "FindUnreadable": "Bu sekmedeki metin okunamadı.",
+  "FindYou": "Siz"
 }

@@ -3,6 +3,9 @@ using System.Text.Json;
 
 namespace ClaudeAccountSwitcher.Services;
 
+/// <summary>대화에 적힌 글 하나: 사람이 썼는지(아니면 Claude) · 언제 · 글.</summary>
+public sealed record ChatText(bool ByUser, DateTime? At, string Text);
+
 /// <summary>
 /// 대화 기록의 내용 검색. 목록의 이름·프로젝트·미리보기에 없는 낱말을 대화 파일(트랜스크립트)에서 찾는다 — "그때 그 오류 메시지가
 /// 나왔던 대화"를 이름을 몰라도 찾을 수 있게. 사람과 Claude 가 주고받은 글만 본다(도구가 읽은 파일 내용·명령 출력은 보지 않는다 —
@@ -31,7 +34,7 @@ public static class SessionSearch
                 // 줄 전체에서 먼저 본다(대부분의 줄이 여기서 걸러진다). 따옴표·역슬래시가 든 낱말은 줄에서는 다르게 적혀 있어 건너뛴다.
                 if (!missing.Any(w => w.AsSpan().IndexOfAny('"', '\\') >= 0 || line.Contains(w, StringComparison.OrdinalIgnoreCase))) continue;
 
-                foreach (string text in Texts(line))
+                foreach (var (_, _, text) in Messages(line))
                 {
                     for (int i = missing.Count - 1; i >= 0; i--)
                     {
@@ -51,10 +54,30 @@ public static class SessionSearch
         return null;
     }
 
-    // 한 줄(JSON)에서 사람이나 Claude 가 쓴 글들. 서브에이전트·주입된 메시지(<태그>로 시작)는 뺀다.
-    private static IEnumerable<string> Texts(string line)
+    /// <summary>이 대화에서 사람과 Claude 가 쓴 글을 순서대로 모두 읽는다. 읽지 못하면 null.</summary>
+    public static IReadOnlyList<ChatText>? ReadAll(string file)
     {
-        List<string> texts = [];
+        List<ChatText> all = [];
+        try
+        {
+            using FileStream stream = SharedFile.Open(file);
+            using StreamReader reader = new(stream);
+            while (reader.ReadLine() is { } line)
+            {
+                // 글이 아닌 줄(도구가 읽은 파일 등)은 수백 KB 일 수 있다 — 풀어 보기 전에 거른다.
+                if (line.Contains("\"user\"", StringComparison.Ordinal) || line.Contains("\"assistant\"", StringComparison.Ordinal)) all.AddRange(Messages(line));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        return all;
+    }
+
+    // 한 줄(JSON)에서 사람이나 Claude 가 쓴 글들. 서브에이전트·주입된 메시지(<태그>로 시작)는 뺀다.
+    private static List<ChatText> Messages(string line)
+    {
+        List<ChatText> texts = [];
+        bool byUser = false;
+        DateTime? at = null;
         try
         {
             using var document = JsonDocument.Parse(line);
@@ -63,6 +86,8 @@ public static class SessionSearch
             if (root.TryGetProperty("isSidechain", out var side) && side.ValueKind == JsonValueKind.True) return texts;
             if (root.TryGetProperty("isMeta", out var meta) && meta.ValueKind == JsonValueKind.True) return texts;
             if (!root.TryGetProperty("message", out var message) || !message.TryGetProperty("content", out var content)) return texts;
+            byUser = type.GetString() == "user";
+            if (root.TryGetProperty("timestamp", out var time) && time.ValueKind == JsonValueKind.String && time.TryGetDateTimeOffset(out var written)) at = written.LocalDateTime;
 
             if (content.ValueKind == JsonValueKind.String) Add(JsonText.Of(content));
             else if (content.ValueKind == JsonValueKind.Array)
@@ -83,12 +108,12 @@ public static class SessionSearch
 
         void Add(string? text)
         {
-            if (!string.IsNullOrWhiteSpace(text) && !text.TrimStart().StartsWith('<')) texts.Add(text);
+            if (!string.IsNullOrWhiteSpace(text) && !text.TrimStart().StartsWith('<')) texts.Add(new(byUser, at, text));
         }
     }
 
     // 찾은 자리의 앞뒤를 한 줄로: "…앞글 낱말 뒷글…"
-    private static string Excerpt(string text, int at, int length)
+    internal static string Excerpt(string text, int at, int length)
     {
         int start = Math.Max(0, at - Before), end = Math.Min(text.Length, at + length + After);
         if (start > 0 && char.IsLowSurrogate(text[start])) start--; // 이모지 가운데에서 자르지 않는다

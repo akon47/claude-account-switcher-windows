@@ -621,5 +621,15 @@
   "SetGlassNone": "Padat",
   "SetGlassMica": "Halus",
   "SetGlassAcrylic": "Kaca",
-  "SetGlassDesc": "Membuat apa yang ada di belakang jendela terlihat tembus. 'Halus' mengambil sedikit warna desktop Anda; 'Kaca' menampilkan apa yang di belakang secara buram. Hanya muncul di jendela yang sedang dipakai."
+  "SetGlassDesc": "Membuat apa yang ada di belakang jendela terlihat tembus. 'Halus' mengambil sedikit warna desktop Anda; 'Kaca' menampilkan apa yang di belakang secara buram. Hanya muncul di jendela yang sedang dipakai.",
+  "SessAllAccounts": "Semua akun",
+  "UsageTipResets": "Sisa reset batas: {0} · hingga {1} · gunakan /limit-reset di percakapan",
+  "UsageTipResetsNoEnd": "Sisa reset batas: {0} · gunakan /limit-reset di percakapan",
+  "TermResetsNote": "Reset batas: {0} · /limit-reset",
+  "TermNotifyLimitResets": "Akun ini sudah mencapai batasnya. Sisa reset batas: {0}. Gunakan /limit-reset di percakapan.",
+  "KeysFind": "Cari di tab ini",
+  "FindHint": "Teks yang dicari",
+  "FindNone": "Tidak ditemukan.",
+  "FindUnreadable": "Teks di tab ini tidak dapat dibaca.",
+  "FindYou": "Anda"
 }

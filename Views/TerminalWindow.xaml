@@ -308,6 +308,12 @@
                             ItemContainerStyle="{StaticResource MenuEntryStyle}"
                             />
                         <MenuItem
+                            Header="{loc:Loc KeysFind}"
+                            InputGestureText="Ctrl+Shift+F"
+                            Command="{Binding PlacementTarget.Tag.FindCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                            CommandParameter="{Binding}"
+                            />
+                        <MenuItem
                             Header="{loc:Loc CtxRename}"
                             InputGestureText="F2"
                             Command="{Binding PlacementTarget.Tag.RenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
@@ -667,6 +673,7 @@
         <KeyBinding Key="W" Modifiers="Ctrl+Shift" Command="{Binding CloseCommand}" />
         <KeyBinding Key="Z" Modifiers="Ctrl+Shift" Command="{Binding ReopenClosedCommand}" />
         <KeyBinding Key="A" Modifiers="Ctrl+Shift" Command="{Binding NextWaitingCommand}" />
+        <KeyBinding Key="F" Modifiers="Ctrl+Shift" Command="{Binding FindCommand}" />
         <KeyBinding Key="F11" Command="{x:Static ctrl:ThemedWindow.ToggleFullScreenCommand}" />
         <KeyBinding Key="F1" Command="{Binding ShowShortcutsCommand}" />
         <KeyBinding Key="D1" Modifiers="Ctrl" Command="{Binding GoToTabCommand}" CommandParameter="1" />

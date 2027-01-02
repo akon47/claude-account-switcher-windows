@@ -621,5 +621,15 @@
   "SetGlassNone": "Opaque",
   "SetGlassMica": "Subtil",
   "SetGlassAcrylic": "Verre",
-  "SetGlassDesc": "Laisse transparaître ce qui se trouve derrière la fenêtre. « Subtil » reprend légèrement les couleurs de votre bureau ; « Verre » montre en flou ce qui est derrière. L'effet n'apparaît que sur la fenêtre active."
+  "SetGlassDesc": "Laisse transparaître ce qui se trouve derrière la fenêtre. « Subtil » reprend légèrement les couleurs de votre bureau ; « Verre » montre en flou ce qui est derrière. L'effet n'apparaît que sur la fenêtre active.",
+  "SessAllAccounts": "Tous les comptes",
+  "UsageTipResets": "Réinitialisations restantes : {0} · jusqu'au {1} · /limit-reset dans la conversation",
+  "UsageTipResetsNoEnd": "Réinitialisations restantes : {0} · /limit-reset dans la conversation",
+  "TermResetsNote": "Réinitialisations : {0} · /limit-reset",
+  "TermNotifyLimitResets": "Ce compte a atteint sa limite. Réinitialisations restantes : {0} — utilisez /limit-reset dans la conversation.",
+  "KeysFind": "Rechercher dans cet onglet",
+  "FindHint": "Texte à rechercher",
+  "FindNone": "Aucun résultat.",
+  "FindUnreadable": "Impossible de lire le texte de cet onglet.",
+  "FindYou": "Vous"
 }

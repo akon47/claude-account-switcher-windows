@@ -621,5 +621,15 @@
   "SetGlassNone": "기본",
   "SetGlassMica": "은은하게",
   "SetGlassAcrylic": "유리",
-  "SetGlassDesc": "창 뒤가 비쳐 보이게 해요. '은은하게'는 바탕 화면의 색이 옅게 배어나고, '유리'는 뒤에 있는 것이 흐리게 비쳐요. 쓰고 있는 창에만 나타나요."
+  "SetGlassDesc": "창 뒤가 비쳐 보이게 해요. '은은하게'는 바탕 화면의 색이 옅게 배어나고, '유리'는 뒤에 있는 것이 흐리게 비쳐요. 쓰고 있는 창에만 나타나요.",
+  "SessAllAccounts": "모든 계정",
+  "UsageTipResets": "초기화권 {0}개 남음 · {1}까지 · 대화에서 /limit-reset 으로 써요",
+  "UsageTipResetsNoEnd": "초기화권 {0}개 남음 · 대화에서 /limit-reset 으로 써요",
+  "TermResetsNote": "초기화권 {0}개 · /limit-reset",
+  "TermNotifyLimitResets": "이 계정의 한도를 다 썼어요. 초기화권이 {0}개 있어요 — 대화에서 /limit-reset 으로 써요.",
+  "KeysFind": "이 탭에서 찾기",
+  "FindHint": "찾을 글",
+  "FindNone": "찾는 글이 없어요.",
+  "FindUnreadable": "이 탭의 글을 읽지 못했어요.",
+  "FindYou": "나"
 }

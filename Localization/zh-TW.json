@@ -621,5 +621,15 @@
   "SetGlassNone": "預設",
   "SetGlassMica": "柔和",
   "SetGlassAcrylic": "玻璃",
-  "SetGlassDesc": "讓視窗後面的內容透出來。「柔和」會略帶桌面的顏色，「玻璃」會模糊地顯示後面的內容。只在正在使用的視窗上顯示。"
+  "SetGlassDesc": "讓視窗後面的內容透出來。「柔和」會略帶桌面的顏色，「玻璃」會模糊地顯示後面的內容。只在正在使用的視窗上顯示。",
+  "SessAllAccounts": "所有帳號",
+  "UsageTipResets": "剩餘 {0} 次額度重設 · 有效至 {1} · 在對話中使用 /limit-reset",
+  "UsageTipResetsNoEnd": "剩餘 {0} 次額度重設 · 在對話中使用 /limit-reset",
+  "TermResetsNote": "額度重設 {0} 次 · /limit-reset",
+  "TermNotifyLimitResets": "此帳號的額度已用完。還有 {0} 次額度重設，請在對話中使用 /limit-reset。",
+  "KeysFind": "在此分頁中尋找",
+  "FindHint": "要尋找的文字",
+  "FindNone": "找不到。",
+  "FindUnreadable": "無法讀取此分頁的文字。",
+  "FindYou": "我"
 }

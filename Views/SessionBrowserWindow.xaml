@@ -149,12 +149,32 @@
                                 >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate>
-                                        <TextBlock
-                                            Text="{Binding Name}"
-                                            ToolTip="{Binding Name}"
-                                            TextTrimming="CharacterEllipsis"
-                                            Foreground="{DynamicResource WhiteBrush}"
-                                            />
+                                        <DockPanel>
+                                            <!-- "모든 계정"을 볼 때: 어느 계정의 대화인지 -->
+                                            <Border
+                                                DockPanel.Dock="Right"
+                                                Margin="6 0 0 0"
+                                                Style="{DynamicResource ChipStyle}"
+                                                Background="{DynamicResource AzureBrushOpacity20}"
+                                                Visibility="{Binding ShowAccount, Converter={StaticResource BoolToVisibility}}"
+                                                >
+                                                <TextBlock
+                                                    MaxWidth="80"
+                                                    FontSize="11"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    Foreground="{DynamicResource AzureMistBrush}"
+                                                    Text="{Binding ProfileName}"
+                                                    ToolTip="{Binding ProfileName}"
+                                                    />
+                                            </Border>
+                                            <TextBlock
+                                                Text="{Binding Name}"
+                                                ToolTip="{Binding Name}"
+                                                VerticalAlignment="Center"
+                                                TextTrimming="CharacterEllipsis"
+                                                Foreground="{DynamicResource WhiteBrush}"
+                                                />
+                                        </DockPanel>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>

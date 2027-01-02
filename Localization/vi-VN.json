@@ -621,5 +621,15 @@
   "SetGlassNone": "Đặc",
   "SetGlassMica": "Nhẹ",
   "SetGlassAcrylic": "Kính",
-  "SetGlassDesc": "Cho phép nhìn xuyên những gì ở sau cửa sổ. 'Nhẹ' phảng phất màu của màn hình nền; 'Kính' hiện mờ những gì ở phía sau. Chỉ xuất hiện trên cửa sổ bạn đang dùng."
+  "SetGlassDesc": "Cho phép nhìn xuyên những gì ở sau cửa sổ. 'Nhẹ' phảng phất màu của màn hình nền; 'Kính' hiện mờ những gì ở phía sau. Chỉ xuất hiện trên cửa sổ bạn đang dùng.",
+  "SessAllAccounts": "Tất cả tài khoản",
+  "UsageTipResets": "Còn {0} lượt đặt lại hạn mức · đến {1} · dùng /limit-reset trong cuộc trò chuyện",
+  "UsageTipResetsNoEnd": "Còn {0} lượt đặt lại hạn mức · dùng /limit-reset trong cuộc trò chuyện",
+  "TermResetsNote": "Lượt đặt lại: {0} · /limit-reset",
+  "TermNotifyLimitResets": "Tài khoản này đã hết hạn mức. Còn {0} lượt đặt lại — dùng /limit-reset trong cuộc trò chuyện.",
+  "KeysFind": "Tìm trong tab này",
+  "FindHint": "Nội dung cần tìm",
+  "FindNone": "Không tìm thấy.",
+  "FindUnreadable": "Không thể đọc nội dung của tab này.",
+  "FindYou": "Bạn"
 }

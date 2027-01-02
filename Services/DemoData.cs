@@ -44,7 +44,7 @@ internal static class DemoData
 
         // 5시간 한도가 없는 플랜: 주간 값이 주 표시가 된다.
         Profile research = Subscription("Research", "alex@lab.example", "max", "default_claude_max_20x");
-        samples[research.Id] = Usage(null, new(85, now.AddDays(4)));
+        samples[research.Id] = new(new SessionUsage(null, new(85, now.AddDays(4)), []) { Resets = new(1, now.AddDays(20)) }, UsageState.Ok);
 
         Profile api = ApiKey("Anthropic API", new("sk-ant-api03-demo-0000000000000000000000ab12"));
         Profile gateway = ApiKey("Gateway", new("demo-token-000000000000000000x7Qk", UseBearer: true, "https://gateway.acme.example", "claude-sonnet-5-5"));

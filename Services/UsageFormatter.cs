@@ -53,6 +53,9 @@ public static class UsageFormatter
         return hours > 0 ? L.Tr("SessionResetsHm", hours, mins) : L.Tr("SessionResetsM", mins);
     }
 
+    /// <summary>지금 쓸 수 있는 초기화권. 없거나 그 사이에 기한이 지났으면 null.</summary>
+    public static LimitResets? ResetsLeft(SessionUsage? u, DateTimeOffset now) => u?.Resets is { } r && !(r.EndsAt <= now) ? r : null;
+
     /// <summary>
     /// 상세 툴팁(여러 줄): 세션 창 · 주간 창 · 모델별 범위 한도. 세션 창이 없는 플랜엔 그 설명을 첫 줄에 둔다.
     /// </summary>
@@ -72,6 +75,9 @@ public static class UsageFormatter
             sb.AppendLine(L.Tr("UsageTipScoped", sc.Label, sc.RemainingPercent) + (sc.IsWarning ? " ⚠" : ""));
 
         var now = DateTimeOffset.Now;
+        if (ResetsLeft(u, now) is { } resets)
+            sb.AppendLine(resets.EndsAt is { } ends ? L.Tr("UsageTipResets", resets.Left, ends.ToLocalTime().ToString("d")) : L.Tr("UsageTipResetsNoEnd", resets.Left));
+
         if (u.AsOf is { } asOf && (u.IsOutdated(u.Session, now) || u.IsOutdated(u.Weekly, now)))
             sb.AppendLine(L.Tr("UsageTipOutdated", Remaining(now - asOf)));
 

@@ -68,6 +68,9 @@ public interface IDialogService
     /// <summary>계정별 남은 한도의 추이 창을 연다. <paramref name="profile"/> 을 주면 그 계정부터 보여 준다.</summary>
     void ShowUsageHistory(Profile? profile = null);
 
+    /// <summary>이 탭의 대화(명령 탭이면 화면과 지나간 출력)에서 글을 찾는 창을 연다.</summary>
+    void ShowFind(Terminal.TerminalSession session);
+
     /// <summary>대화 창의 단축키 목록을 보인다.</summary>
     void ShowShortcuts();
 
