@@ -68,7 +68,14 @@ Claude Code opens as a tab in the app's chat window, drawn by the same engine as
 
 <table>
 <tr>
-<td width="55%"><img src="docs/images/main-window.png" alt="Account list with plan, remaining limit, status and auto start for each account"></td>
+<td width="55%"><img src="docs/images/work-panel.png" alt="Work panel next to a chat: changed files, the diff of the fix, and a commit box"></td>
+<td>
+<h3>Several tasks at once, no IDE</h3>
+Describe a job and Claude starts on it in its own git worktree. See who is working and who needs an answer, review the diff, send line notes back to Claude, then commit, push and merge — all from the tool rail on the right.
+</td>
+</tr>
+<tr>
+<td><img src="docs/images/main-window.png" alt="Account list with plan, remaining limit, status and auto start for each account"></td>
 <td>
 <h3>Every account in one list</h3>
 Plan, remaining limit, sign-in state and expiry for each account, side by side. Make any account the default with one click — your usual <code>claude</code> command follows it — or open an account in its own isolated session without switching at all.

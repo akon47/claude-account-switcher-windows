@@ -68,7 +68,14 @@ Claude Code 가 앱의 대화 창에 탭으로 열립니다. Windows Terminal �
 
 <table>
 <tr>
-<td width="55%"><img src="docs/images/main-window.png" alt="계정 목록 — 계정마다 플랜·남은 한도·상태·자동 시작"></td>
+<td width="55%"><img src="docs/images/work-panel.ko.png" alt="대화 옆의 작업 패널 — 바뀐 파일, 고친 내용의 디프, 커밋 칸"></td>
+<td>
+<h3>여러 일을 동시에, IDE 없이</h3>
+할 일을 적으면 Claude가 따로 떨어진 폴더(git worktree)에서 시작합니다. 누가 일하는 중이고 누가 답을 기다리는지 보고, 바뀐 내용을 검토하며 줄마다 메모를 달아 돌려보내고, 커밋 · 올리기 · 합치기까지 오른쪽 도구 줄에서 끝냅니다.
+</td>
+</tr>
+<tr>
+<td><img src="docs/images/main-window.png" alt="계정 목록 — 계정마다 플랜·남은 한도·상태·자동 시작"></td>
 <td>
 <h3>모든 계정을 한 목록에서</h3>
 계정마다 플랜, 남은 한도, 로그인 상태와 만료일이 나란히 보입니다. 클릭 한 번으로 기본 계정을 바꾸면 평소 쓰는 <code>claude</code> 명령이 그 계정으로 동작하고, 전환하지 않고 계정마다 격리된 세션을 따로 열 수도 있습니다.

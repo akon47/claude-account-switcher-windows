@@ -6,12 +6,14 @@ README 의 그림과 움직이는 그림을 다시 찍는다(예시 계정 — �
 
 찍는 것: chat-demo(.ko).gif · chat-window.png  — 예시 계정의 탭 셋에서 진짜 claude 가 로컬 응답 서버(server.cs)와 대화한다
          mini-window(.ko).gif · mini-window.png — 작은 창의 상태 넷
+         work-panel(.ko).png           — 작업 패널: claude 가 고친 것을 보는 모습(예시 저장소를 만들어서)
          main-window(-light) · tray-menu · settings · api-key-account · usage-history .png, social-preview.png
 explorer-context-menu.png 만 탐색기의 실제 화면이라 손으로 찍는다.
 
-필요한 것: .NET 10 SDK, 이 PC 에 깔린 Claude Code. 창이 몇 번 떴다 사라지지만 포커스는 가져가지 않는다. 3분쯤 걸린다.
+필요한 것: .NET 10 SDK, 이 PC 에 깔린 Claude Code. 3분쯤 걸린다. 창은 화면 밖에 뜨지만 작은 창만은 화면 왼쪽 위에 잠깐씩 보인다
+(화면을 그대로 떠야 유리 배경이 찍힌다 — 화면을 쓰는 중이면 -KeepMini 로 그것만 건너뛴다).
 #>
-param([string]$Out = (Join-Path $PSScriptRoot '..\..\docs\images'), [int]$Port = 8765, [string]$Drive = 'W')
+param([string]$Out = (Join-Path $PSScriptRoot '..\..\docs\images'), [int]$Port = 8765, [string]$Drive = 'W', [switch]$KeepMini)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Out = (New-Item -ItemType Directory -Force $Out).FullName
@@ -57,7 +59,7 @@ try {
     Write-Host "대화 창 ($lang)…"
     $env:LC_ALL = $env:LANG = $lang.Replace('-', '_') + '.UTF-8' # claude 가 적는 시각의 꼴
     $frames = "$work\chat-$lang"
-    $p = Start-Process $exe -PassThru -ArgumentList "--screenshot `"$work\chat-$lang.png`" --page terminal --theme dark --demo --demo-api http://127.0.0.1:$Port --dir ${Drive}:\shop-web --lang $lang --tabs 3 --split grid --wait 9000 --type `"$($asks[$lang])`""
+    $p = Start-Process $exe -PassThru -ArgumentList "--screenshot `"$work\chat-$lang.png`" --page terminal --theme dark --demo --demo-api http://127.0.0.1:$Port --dir ${Drive}:\shop-web --lang $lang --tabs 3 --split grid --offscreen --wait 9000 --type `"$($asks[$lang])`""
     $capture = Start-Process $record -ArgumentList "capture $($p.Id) `"$frames`" 70000 60" -WindowStyle Hidden -PassThru
     if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; throw '시간 초과: 대화 창' }
     if (-not $capture.WaitForExit(20000)) { Stop-Process -Id $capture.Id -Force }
@@ -71,9 +73,37 @@ try {
     if ($lang -eq 'en-US') { Copy-Item (Join-Path $frames ('{0:000000}.png' -f $at[-2])) "$Out\chat-window.png" -Force }
   }
 
+  # ── 작업 패널: 같은 폴더를 저장소로 만들고, claude 가 말한 것과 같은 변경을 넣어 둔다 ──────────────────────
+  $git = (Get-Command git -ErrorAction SilentlyContinue).Source
+  if (-not $git) { $git = 'C:\Program Files\Git\cmd\git.exe' }
+  $repoDir = "${Drive}:\shop-web"
+  function Lines([string]$file, [string[]]$text) {
+    New-Item -ItemType Directory -Force (Split-Path "$repoDir\$file") | Out-Null
+    [IO.File]::WriteAllText("$repoDir\$file", ($text -join "`n") + "`n")
+  }
+  function Git { $ErrorActionPreference = 'Continue'; & $git -C $repoDir -c user.name=Alex -c user.email=alex@example.com -c core.autocrlf=false @args 2>&1 | Out-Null }
+  $head = "import { session } from './session';", '', 'export async function signIn(user: User, url: URL) {'
+  $tail = '  await session.start(user);', "  return redirect(returnTo ?? '/');", '}'
+  $read = "  const returnTo = url.searchParams.get('returnTo');"
+  Lines 'src/auth/redirect.ts' ($head + '  session.reset();' + $read + $tail)
+  Lines 'src/auth/session.ts' "export const session = createSession();"
+  Git init -b main
+  Git add -A
+  Git commit -m 'Add sign-in'
+  Git switch -c fix-login-redirect
+  Lines 'src/auth/redirect.ts' ($head + $read + '  session.reset();' + $tail)
+  Lines 'tests/redirect.test.ts' "test('returns to the page you came from', async () => {", "  const page = await signIn(alex, '/login?returnTo=/cart');", "  expect(page.path).toBe('/cart');", '});'
+  foreach ($lang in 'en-US', 'ko-KR') {
+    Write-Host "작업 패널 ($lang)…"
+    $env:LC_ALL = $env:LANG = $lang.Replace('-', '_') + '.UTF-8'
+    $ask = $asks[$lang].Split('@')[0].TrimEnd('+') + '\p\p\p\p'
+    $suffix = if ($lang -eq 'en-US') { '' } else { '.ko' }
+    Shot "$Out\work-panel$suffix.png" "--page terminal --theme dark --demo-api http://127.0.0.1:$Port --dir $repoDir --lang $lang --tabs 3 --panel changes --offscreen --wait 9000 --tabstate `"2:waiting;3:done`" --type `"$ask`""
+  }
+
   # ── 작은 창: 일하는 중 → 답을 기다림 → 펼친 목록 → 끝남 ────────────────────────────────────────────
   $states = @(@('working', '--state working', 2200), @('waiting', '--state waiting', 2600), @('expand', '--state mixed --expand', 3600), @('done', '--state done', 2400))
-  foreach ($lang in 'en-US', 'ko-KR') {
+  foreach ($lang in @(if (-not $KeepMini) { 'en-US', 'ko-KR' })) {
     Write-Host "작은 창 ($lang)…"
     $frames = (New-Item -ItemType Directory -Force "$work\pill-$lang").FullName
     $list = foreach ($s in $states) {
@@ -92,7 +122,7 @@ try {
     'main-window' = '--page main --theme dark'; 'main-window-light' = '--page main --theme light'; 'tray-menu' = '--page tray --theme dark'
     'settings' = '--page settings --theme dark'; 'api-key-account' = '--page apikey --theme dark'; 'usage-history' = '--page usage --theme dark'
   }
-  foreach ($name in $pages.Keys) { Shot "$Out\$name.png" "$($pages[$name]) --lang en-US" }
+  foreach ($name in $pages.Keys) { Shot "$Out\$name.png" "$($pages[$name]) --offscreen --lang en-US" }
 }
 finally {
   if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
