@@ -51,8 +51,26 @@ public sealed partial class MessageDialogViewModel : ObservableObject
 
     public string CancelText => CancelTextOverride ?? L["DlgCancel"];
 
+    /// <summary>확인하는 다른 길의 버튼 문구. 없으면 그 버튼은 보이지 않는다.</summary>
+    public string? OtherText { get; init; }
+
+    public Visibility OtherVisibility => OtherText is null ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>창의 최소 너비. 버튼이 셋이면 긴 언어에서도 잘리지 않게 넓힌다.</summary>
+    public double MinWidth => OtherText is null ? 0 : 540;
+
+    /// <summary>확인 대신 다른 길을 골랐다.</summary>
+    public bool OtherChosen { get; private set; }
+
     [RelayCommand]
     private void Accept() => DialogResult = true;
+
+    [RelayCommand]
+    private void AcceptOther()
+    {
+        OtherChosen = true;
+        DialogResult = true;
+    }
 
     private (string Heading, string Body) Split()
     {

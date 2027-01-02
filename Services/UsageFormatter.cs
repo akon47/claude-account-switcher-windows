@@ -19,6 +19,13 @@ public static class UsageFormatter
         _ => $"{u.DisplayPercent:0}%",
     };
 
+    /// <summary><see cref="Inline"/> 과 같되, 지금 것이 아닐 수 있는 값이면 언제 것인지 덧붙인다: "73% (40분 전)". 흐리게 그릴 수 없는 곳(메뉴·툴팁)에서 쓴다.</summary>
+    public static string InlineWithAge(SessionUsage u)
+    {
+        var now = DateTimeOffset.Now;
+        return u.AsOf is { } at && u.IsDisplayOutdated(now) ? $"{Inline(u)} ({L.Tr("UsageAgo", Remaining(now - at))})" : Inline(u);
+    }
+
     /// <summary>
     /// 주 표시 창의 리셋 카운트다운. 반환: (Inline = "↻ 2시간 13분", Tooltip = 전체 문장).
     /// 리셋 시각이 없거나 이미 지났으면 ("", null). 절대 시각을 쓰므로 조회가 몇 분 전이어도 표시 시점 기준으로 정확하다.
@@ -63,6 +70,10 @@ public static class UsageFormatter
 
         foreach (var sc in u.Scoped)
             sb.AppendLine(L.Tr("UsageTipScoped", sc.Label, sc.RemainingPercent) + (sc.IsWarning ? " ⚠" : ""));
+
+        var now = DateTimeOffset.Now;
+        if (u.AsOf is { } asOf && (u.IsOutdated(u.Session, now) || u.IsOutdated(u.Weekly, now)))
+            sb.AppendLine(L.Tr("UsageTipOutdated", Remaining(now - asOf)));
 
         return sb.ToString().TrimEnd();
 

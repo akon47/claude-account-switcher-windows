@@ -133,7 +133,7 @@ public static partial class CommandBlocks
         if (block.Shell == CommandShell.Cmd)
         {
             file += ".cmd";
-            File.WriteAllText(file, "@chcp 65001 >nul\r\n" + ForBatchFile(block.Text).Replace("\n", "\r\n") + "\r\n");
+            File.WriteAllText(file, BatchText(block.Text));
             return (ShellKind.Cmd, $"\"{file}\"");
         }
 
@@ -146,6 +146,9 @@ public static partial class CommandBlocks
         else File.WriteAllText(file + ".txt", block.Text);
         return (ShellKind.PowerShell, $". claude-run {id}"); // Launcher.PrepareShell 이 심어 둔 함수
     }
+
+    /// <summary>cmd 명령을 담은 배치 파일의 내용.</summary>
+    public static string BatchText(string text) => "@chcp 65001 >nul\r\n" + ForBatchFile(text).Replace("\n", "\r\n") + "\r\n";
 
     /// <summary>
     /// 프롬프트에 치도록 적힌 cmd 명령을 배치 파일에서 똑같이 돌게 고친다: for 의 변수는 프롬프트에서 <c>%f</c>, 파일에서는 <c>%%f</c> 다

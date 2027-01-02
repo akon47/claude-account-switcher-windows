@@ -619,7 +619,7 @@ public partial class App : Application
     {
         string waiting = waitingTabs > 0 ? "\n" + L.Tr("TrayWaitingCount", waitingTabs) : "";
         if (active is null) return $"Claude Account Switcher\n{L["TrayNoActive"]}{waiting}";
-        string usage = active.LastUsage is { } u ? $"  ·  {UsageFormatter.Inline(u)}" : "";
+        string usage = active.LastUsage is { } u ? $"  ·  {UsageFormatter.InlineWithAge(u)}" : "";
         string tip = $"Claude Account Switcher\n{L["TrayActivePrefix"]}{active.Name}{usage}{waiting}";
         return tip.Length > 127 ? tip[..127] : tip; // Shell_NotifyIcon 툴팁 상한
     }
@@ -1219,6 +1219,14 @@ public partial class App : Application
                     Message = L.Tr("SessReplaceAsk", "회사", DateTime.Now.AddHours(-2).ToString("g"), DateTime.Now.AddDays(-1).ToString("g")),
                 },
             },
+            "runadmin" => new MessageDialog
+            {
+                DataContext = new MessageDialogViewModel
+                {
+                    Title = L["TermRunTitle"], Kind = MessageDialogKind.Question, OkTextOverride = L["TermRunOk"], OtherText = L["TermRunAdmin"],
+                    Message = L.Tr("TermRunAskReuse", L.Tr("TermRunAdminNote", @"C:\work\shop") + "\n\nnetsh advfirewall firewall add rule name=shop dir=in action=allow protocol=TCP localport=8080", L["TermShellTab"] + " · shop"),
+                },
+            },
             "update" => new UpdateWindow(_services.GetRequiredService<UpdateWindowViewModel>()),
             "input" => new InputDialog { DataContext = new InputDialogViewModel { Title = L["CtxRename"], Message = L["ColName"], Hint = L["TipRename"] } },
             "shortcuts" => new ShortcutsWindow { DataContext = new ShortcutsViewModel() },
@@ -1469,7 +1477,7 @@ public partial class App : Application
         {
             var p = _store.Data.Profiles.ElementAtOrDefault(same ? row : row + i) ?? new Profile { Name = "Claude" };
             ShellCommand command = run is null
-                ? Launcher.PrepareInProfile(p, cwd, _store.Data.Shell, skipPermissions: false, _store.Data.StatusLine, statusBridge: true)
+                ? Launcher.PrepareInProfile(p, cwd, _store.Data.Shell, skipPermissions: false, _store.Data.StatusLine, statusBridge: true, closeOnExit: true)
                 : new ShellCommand("cmd.exe", "/D /K " + run, cwd, null);
             // 진짜 claude 를 띄울 때는 평소의 탭처럼 "답을 기다린다" 훅도 건다(상태는 <png>.state.txt 로 남는다).
             if (run is null) AttentionHooks.Ensure(p, enabled: true);
@@ -1986,8 +1994,8 @@ public partial class App : Application
     private static string UsageSuffix(Profile p) => p switch
     {
         { NeedsRelogin: true } => L["TrayNeedRelogin"],
-        { LastUsage: { HasSessionWindow: false } u } => $"   · {UsageFormatter.Inline(u)}",
-        { LastUsage: { } u } => $"   · {L["TraySessionPrefix"]}{UsageFormatter.Inline(u)}",
+        { LastUsage: { HasSessionWindow: false } u } => $"   · {UsageFormatter.InlineWithAge(u)}",
+        { LastUsage: { } u } => $"   · {L["TraySessionPrefix"]}{UsageFormatter.InlineWithAge(u)}",
         _ => "",
     };
 

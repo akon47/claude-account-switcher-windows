@@ -101,4 +101,48 @@ public class ClaudeCliCompatTests(ITestOutputHelper output)
         Assert.True(status["loggedIn"]!.GetValue<bool>());
         Assert.NotEqual("claude.ai", status["authMethod"]?.GetValue<string>());
     }
+
+    /// <summary>탭에서 claude 를 스스로 끝내면 셸도 끝난다(그래서 탭이 닫힌다). claude 가 이때 종료 코드를 바꾸면 여기서 깨진다.</summary>
+    [Theory]
+    [InlineData("exit\r")]
+    [InlineData("/exit\r")]
+    [InlineData("\u0003", "\u0003")]
+    public async Task Leaving_claude_ends_the_shell_of_its_tab(params string[] keys)
+    {
+        if (ClaudeExe is null) return;
+        using var h = new FakeHome();
+        Models.Profile p = new() { Id = "p", Name = "A" };
+        string work = Directory.CreateDirectory(Path.Combine(h.Root, "work")).FullName, config = Path.Combine(p.ConfigDir, ".claude.json");
+        Directory.CreateDirectory(p.ConfigDir);
+        File.WriteAllText(config, new JsonObject
+        {
+            ["hasCompletedOnboarding"] = true, ["theme"] = "dark",
+            ["projects"] = new JsonObject { [work.Replace('\\', '/')] = new JsonObject { ["hasTrustDialogAccepted"] = true } },
+        }.ToJsonString());
+        ApiKeyAccount.Write(p.ConfigDir, new ApiKeySettings("sk-ant-api03-fake-0000000000000000000000", BaseUrl: "http://127.0.0.1:9"));
+        ClaudeCli.PathOverride = ClaudeExe;
+        try
+        {
+            var command = Launcher.PrepareInProfile(p, work, Models.ShellKind.PowerShell, false, false, closeOnExit: true);
+            Dictionary<string, string?> environment = Environment.GetEnvironmentVariables().Keys.Cast<string>()
+                .Where(k => k.StartsWith("CLAUDE", StringComparison.OrdinalIgnoreCase) || k.StartsWith("ANTHROPIC", StringComparison.OrdinalIgnoreCase)).ToDictionary(k => k, _ => (string?)null);
+            (environment["USERPROFILE"], environment["DISABLE_AUTOUPDATER"], environment["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"]) = (h.Home, "1", "1");
+            System.Text.StringBuilder screen = new();
+            TaskCompletionSource<int> exited = new();
+            string Text() { lock (screen) return screen.ToString(); }
+            using var pty = Services.Terminal.PseudoConsole.Start(command.CommandLine, work, environment, 120, 40,
+                data => { lock (screen) screen.Append(System.Text.Encoding.UTF8.GetString(data.Span)); }, code => exited.TrySetResult(code));
+            for (int i = 0; i < 300 && !Text().Contains('❯'); i++) await Task.Delay(100);
+            await Task.Delay(1500); // 입력칸이 뜬 뒤에도 잠깐은 키를 받지 않는다
+            Assert.False(exited.Task.IsCompleted, Text());
+            foreach (string key in keys)
+            {
+                foreach (char c in key) { pty.Write(System.Text.Encoding.UTF8.GetBytes(c.ToString())); await Task.Delay(60); }
+                await Task.Delay(300);
+            }
+            output.WriteLine(Text());
+            Assert.Equal(0, await exited.Task.WaitAsync(TimeSpan.FromSeconds(20)));
+        }
+        finally { ClaudeCli.PathOverride = null; }
+    }
 }

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using ClaudeAccountSwitcher.Localization;
 using ClaudeAccountSwitcher.Models;
 
 namespace ClaudeAccountSwitcher.Services;
@@ -41,9 +42,12 @@ public static partial class Launcher
     /// </param>
     /// <param name="statusBridge">앱 안 탭이 claude 의 상태(모델·한도)를 받아 볼 수 있게 상태줄 스크립트를 깔아 둘지.</param>
     /// <param name="worktree">같은 저장소의 따로 떨어진 작업 폴더(git worktree)에서 시작할지. 만들고 치우는 일은 claude 가 한다.</param>
+    /// <param name="closeOnExit">
+    /// claude 가 정상으로 끝나면(종료 코드 0 — exit · Ctrl+C 두 번) 셸도 끝낼지. 탭은 그러면 함께 닫힌다. 오류로 끝나면 셸이 남아 까닭을 읽을 수 있다.
+    /// </param>
     /// <param name="runAsAdmin">관리자 권한으로 띄울 명령이면 true(환경 변수를 넘길 수 없어 PATH 를 명령 안에서 붙인다).</param>
     public static ShellCommand PrepareInProfile(Profile p, string? workingDir, ShellKind shell, bool skipPermissions, bool statusLine,
-        string? resumeSessionId = null, bool allowAccountSwitch = false, bool statusBridge = false, bool runAsAdmin = false, bool worktree = false)
+        string? resumeSessionId = null, bool allowAccountSwitch = false, bool statusBridge = false, bool runAsAdmin = false, bool worktree = false, bool closeOnExit = false)
     {
         Directory.CreateDirectory(p.ConfigDir);
         // 이 계정으로 띄운 claude 하단의 계정 상태줄: 설정이 켜져 있으면 설치/갱신, 꺼져 있으면 우리 것 제거.
@@ -63,7 +67,11 @@ public static partial class Launcher
             if (allowAccountSwitch) command += " --allow-account-switch";
         }
 
-        return Build(p.ConfigDir, cwd, shell, ClaudeIn(shell) + command, "Claude: " + p.Name, runAsAdmin);
+        // 띄우지 못했으면 $LASTEXITCODE 가 비어 있다 — 그때도 셸이 남는다.
+        if (closeOnExit) command += shell == ShellKind.PowerShell ? "; if ($LASTEXITCODE -eq 0) { exit }" : " && exit";
+        // npm 설치의 claude.cmd 를 cmd 가 call 없이 돌리면 배치가 어떻게 끝났든 && 가 성공으로 읽는다.
+        string call = closeOnExit && shell == ShellKind.Cmd && ClaudeCli.Locate() is { } exe && !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? "call " : "";
+        return Build(p.ConfigDir, cwd, shell, call + ClaudeIn(shell) + command, "Claude: " + p.Name, runAsAdmin);
     }
 
     /// <summary>
@@ -125,6 +133,61 @@ public static partial class Launcher
             : IsNetworkPath(workingDir) ? $"pushd \"{workingDir}\" & {line}" // cmd 는 네트워크 폴더에서 시작하지 못한다 — 드라이브로 붙여 들어간다
             : line,
             CommandReadyTitle, runAsAdmin: false);
+
+    /// <summary>명령 없이 셸만 연다([+] 메뉴의 "명령 탭"). 나중에 Claude 가 적어 준 명령도 이 탭에서 이어 돌릴 수 있다.</summary>
+    public static ShellCommand PrepareShell(Profile p, string workingDir, ShellKind shell) => PrepareShell(p, workingDir, shell, "cd .");
+
+    /// <summary>이보다 긴 명령은 관리자 권한으로 돌리지 않는다(명령줄에 통째로 싣는다).</summary>
+    private const int MaxAdminCommandLine = 16000;
+
+    /// <summary>
+    /// Claude 가 적어 준 명령 하나를 관리자 권한의 새 창에서 돌리는 명령. 끝나면 결과를 읽고 Enter 로 닫는다 — 관리자 셸을 남겨 두지 않는다.
+    /// 너무 길면 null.
+    /// <para>
+    /// 명령을 파일에 적어 넘기지 않고 명령줄에 싣는다: 앱의 폴더는 일반 권한으로도 고칠 수 있어, 사용자가 승인 창을 보는 사이에 다른 프로그램이
+    /// 내용을 바꿔치기할 수 있다. 같은 까닭으로 사용자 프로필을 읽지 않고, 시스템 폴더에서 시작해 작업 폴더로 들어간다. 그 폴더에 들어가지
+    /// 못하면(관리자에게는 보이지 않는 네트워크 드라이브 등) 돌리지 않는다 — 엉뚱한 폴더에서 돌게 된다.
+    /// </para>
+    /// </summary>
+    public static ShellCommand? PrepareAdmin(Profile p, string workingDir, CommandBlock block)
+    {
+        string run = ". ([scriptblock]::Create($casRun))";
+        string text = block.Text;
+        string? bash = block.Shell == CommandShell.Bash ? ClaudeCli.LocateGitBash() : null;
+        if (block.Shell == CommandShell.Cmd)
+        {
+            text = CommandBlocks.BatchText(block.Text);
+            run = InAdminFile(".cmd", $"& '{PsQuote(SystemTools.Cmd)}' /D /C $casFile");
+        }
+        else if (bash is not null)
+        {
+            text += "\n";
+            run = InAdminFile(".sh", $"& '{PsQuote(bash)}' -l $casFile.Replace('\\', '/')");
+        }
+
+        // 끝의 빈 표: 표로 나올 결과는 화면에 쓰는 것이 미뤄져 "끝났어요" 뒤에 나온다 — 다른 표를 하나 내보내면 앞의 것이 먼저 나온다.
+        string script = $"$Host.UI.RawUI.WindowTitle='{PsQuote(CleanTitle("Claude: " + p.Name))}'; $env:CLAUDE_CONFIG_DIR='{PsQuote(p.ConfigDir)}'; "
+            + (ClaudeCli.Locate() is { } exe ? $"$env:Path+=';{PsQuote(Path.GetDirectoryName(exe)!)}'; " : "")
+            + $"$casRun='{PsQuote(text)}'; Write-Host '{PsQuote(block.Text)}' -ForegroundColor DarkGray; "
+            + $"try {{ Set-Location -LiteralPath '{PsQuote(workingDir)}' -ErrorAction Stop; {run} }} catch {{ Write-Host ($_ | Out-String) -ForegroundColor Red }}; "
+            + $"[pscustomobject]@{{ a=' ' }} | Format-Table -HideTableHeaders; Write-Host '{PsQuote(L["TermRunAdminDone"])}' -ForegroundColor DarkGray; [void][Console]::ReadLine()";
+        string arguments = $"-NoProfile -Command {QuoteArgument(script)}";
+        return arguments.Length > MaxAdminCommandLine ? null : new(SystemTools.PowerShell, arguments, Environment.SystemDirectory, null);
+    }
+
+    // 파일이라야 돌릴 수 있는 명령(cmd · Git Bash)은 관리자 쪽에서 적는다: Windows\Temp 에 관리자가 만든 파일은 일반 권한으로 고치지 못한다.
+    private static string InAdminFile(string extension, string run)
+    {
+        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp");
+        return $"& {{ $casFile='{PsQuote(folder)}\\cas-'+[guid]::NewGuid().ToString('N')+'{extension}'; [IO.File]::WriteAllText($casFile,$casRun); "
+            + $"try {{ {run} }} finally {{ Remove-Item -LiteralPath $casFile }} }}";
+    }
+
+    /// <summary>프로그램이 인자 하나로 읽게 큰따옴표로 감싼다(따옴표 앞의 역슬래시는 두 배로 — Windows 의 명령줄 규칙).</summary>
+    private static string QuoteArgument(string s) =>
+        "\"" + System.Text.RegularExpressions.Regex.Replace(s, @"(\\*)(""|\z)", m => m.Groups[1].Value + m.Groups[1].Value + (m.Groups[2].Length > 0 ? "\\\"" : "")) + "\"";
+
+    private static LocalizationManager L => LocalizationManager.Instance;
 
     private static bool IsNetworkPath(string path) => path.StartsWith(@"\\", StringComparison.Ordinal);
 

@@ -392,6 +392,17 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         Workspace.Activate(groups[(groups.IndexOf(ActiveGroup) + delta + groups.Count) % groups.Count]);
     }
 
+    /// <summary>
+    /// 답을 기다리는 다음 탭으로(칸 · 떼어 낸 창을 가리지 않고 차례로). 기다리는 탭이 없으면 안 보는 사이 끝난 다음 탭으로, 그것도 없으면 그대로 있는다.
+    /// </summary>
+    [RelayCommand]
+    private void NextWaiting()
+    {
+        if (Workspace.NextWaiting(Selected) is not { } next) return;
+        Select(next);
+        Workspace.Show(next); // 다른 창에 있는 탭일 수 있다
+    }
+
     /// <summary>같은 계정·같은 폴더로 같은 칸에 탭을 하나 더 연다.</summary>
     [RelayCommand(CanExecute = nameof(HasSelection))]
     private Task Duplicate(TerminalSession? session) =>
@@ -519,6 +530,16 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
             });
         }
 
+        if (group.Selected is { Kind: TerminalKind.Chat or TerminalKind.Shell } here)
+        {
+            menu.Add(new TerminalMenuEntry
+            {
+                Header = L.Tr("TermNewShell", here.Profile.Name, here.FolderName),
+                Tip = here.WorkingDirectory + "\n" + L["TermNewShellTip"],
+                Command = new AsyncRelayCommand(() => OpenShellAsync(here.Profile, here.WorkingDirectory, () => group)),
+            });
+        }
+
         if (Workspace.LastClosed is { } closed)
         {
             menu.Add(new TerminalMenuEntry
@@ -559,6 +580,14 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         menu.Add(new TerminalMenuEntry { Header = L["KeysTitle"], Gesture = "F1", Command = ShowShortcutsCommand });
     }
 
+    private async Task OpenShellAsync(Profile p, string folder, Func<PaneGroup?> placement)
+    {
+        Workspace.PlaceNextIn(placement);
+        try { await Workspace.Launch.OpenShellAsync(p, folder); }
+        catch (Exception ex) { Workspace.Dialogs.ShowError(ex.Message); }
+        finally { Workspace.ClearNextPlacement(); }
+    }
+
     /// <summary>이 계정으로 탭을 열어 <paramref name="placement"/> 가 가리키는 칸에 놓는다. 폴더가 null 이면 묻는다.</summary>
     /// <param name="sameAsTab">열려 있는 탭과 같은 계정·폴더다(폴더에 정해 둔 계정을 다시 묻지 않는다).</param>
     private async Task OpenAsync(Profile p, string? folder, Func<PaneGroup?> placement, bool sameAsTab = false, bool worktree = false)
@@ -589,7 +618,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
             ContinueMenu.Add(new TerminalMenuEntry
             {
                 Header = p.Name,
-                Gesture = p.LastUsage is { } usage ? UsageFormatter.Inline(usage) : p.Identity,
+                Gesture = p.LastUsage is { } usage ? UsageFormatter.InlineWithAge(usage) : p.Identity,
                 Tip = p.Identity,
                 Command = new AsyncRelayCommand(() => ContinueAsAsync(s, p)),
             });
@@ -687,8 +716,17 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     {
         // 쓰던 명령 탭에서 이어 돌리면 그 탭에서 cd 한 폴더에서 돈다 — 대화의 폴더라고 말하지 않는다.
         string ask = Workspace.Launch.FindReusableShell(session, block) is { } shell
-            ? L.Tr("TermRunAskReuse", block.Text, shell.TabDetail) : L.Tr("TermRunAsk", block.Text, session.WorkingDirectory);
-        if (!Workspace.Dialogs.Confirm(L["TermRunTitle"], ask, L["TermRunOk"])) return;
+            ? L.Tr("TermRunAskReuse", L.Tr("TermRunAdminNote", session.WorkingDirectory) + "\n\n" + block.Text, shell.TabDetail)
+            : L.Tr("TermRunAsk", block.Text, session.WorkingDirectory);
+        var admin = LaunchService.PrepareAdminCommand(session, block);
+        switch (Workspace.Dialogs.Choose(L["TermRunTitle"], ask, L["TermRunOk"], admin is null ? null : L["TermRunAdmin"]))
+        {
+            case DialogChoice.Cancel: return;
+            case DialogChoice.Other:
+                try { Launcher.Start(admin!, runAsAdmin: true); }
+                catch (Exception ex) { Workspace.Dialogs.ShowError(ex.Message); }
+                return;
+        }
         if (Workspace.Find(session) is not { } group) return;
         // 명령 탭이 이미 어느 칸에 있으면 그 칸에, 없으면 아래에 칸을 나눠 대화와 결과를 함께 본다.
         Workspace.PlaceNextIn(() => Root.Groups.FirstOrDefault(g => g.Tabs.Any(t => t.Kind == TerminalKind.Shell)) ?? Workspace.AddGroupBeside(group, SplitSide.Bottom));
@@ -796,23 +834,23 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         string tip = UsageFormatter.Detail(usage);
         if (session is not null && !usage.WeeklyExhausted)
         {
-            PrimaryUsage = Meter(L["TermUsageSession"], session, tip);
-            if (weekly is not null) SecondaryUsage = Meter(L["SessionWeeklyLabel"], weekly, tip);
+            PrimaryUsage = Meter(L["TermUsageSession"], session, usage, tip);
+            if (weekly is not null) SecondaryUsage = Meter(L["SessionWeeklyLabel"], weekly, usage, tip);
         }
         else if (weekly is not null)
         {
-            PrimaryUsage = Meter(L["SessionWeeklyLabel"], weekly, tip);
+            PrimaryUsage = Meter(L["SessionWeeklyLabel"], weekly, usage, tip);
         }
-        IsLimitReached = s.Kind == TerminalKind.Chat && usage.DisplayPercent <= 0;
+        IsLimitReached = s.Kind == TerminalKind.Chat && AccountAdvisor.Headroom(usage, DateTimeOffset.Now) <= 0;
     }
 
     /// <summary>긴 경로는 끝(지금 있는 폴더) 쪽을 남기고 앞을 줄인다.</summary>
     private static string ShortPath(string path) => path.Length <= MaxPathLength ? path : "…" + path[^(MaxPathLength - 1)..];
 
-    private static UsageMeter Meter(string label, UsageWindow window, string tip)
+    private static UsageMeter Meter(string label, UsageWindow window, SessionUsage usage, string tip)
     {
         double percent = window.RemainingPercent;
-        var level = percent switch { >= 50 => SessionLevel.High, >= 20 => SessionLevel.Medium, _ => SessionLevel.Low };
+        var level = percent switch { _ when usage.IsOutdated(window, DateTimeOffset.Now) => SessionLevel.Unknown, >= 50 => SessionLevel.High, >= 20 => SessionLevel.Medium, _ => SessionLevel.Low };
         string reset = window.ResetsAt is { } at && at > DateTimeOffset.Now ? "↻ " + UsageFormatter.Remaining(at - DateTimeOffset.Now) : "";
         return new UsageMeter(label, percent, $"{percent:0}%", level, reset, tip);
     }

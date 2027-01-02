@@ -124,6 +124,20 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         return null;
     }
 
+    /// <summary>
+    /// 이 명령을 관리자 권한으로 돌릴 준비(<see cref="Launcher.PrepareAdmin"/>). 너무 길어 그렇게 돌릴 수 없으면 null.
+    /// 일반 권한인 앱은 관리자 프로그램의 화면을 탭에 담을 수 없어 늘 새 창이다. 앱이 그 창에 다음 명령을 이어 넣는 일은 없다.
+    /// </summary>
+    public static ShellCommand? PrepareAdminCommand(TerminalSession source, CommandBlock block) =>
+        Launcher.PrepareAdmin(source.Profile, source.WorkingDirectory, block);
+
+    /// <summary>이 계정·폴더로 셸만 있는 명령 탭을 연다.</summary>
+    public async Task OpenShellAsync(Profile p, string workingDir)
+    {
+        if (!await FolderProbe.ExistsAsync(workingDir)) dialogs.ShowError(L.Tr("ErrFolderUnreachable", workingDir));
+        else terminals.Open(p, Launcher.PrepareShell(p, workingDir, store.Data.Shell), TerminalKind.Shell);
+    }
+
     /// <summary>이 명령을 돌리면 이어 쓸 명령 탭. 새로 열 것이면 null.</summary>
     public TerminalSession? FindReusableShell(TerminalSession source, CommandBlock block) =>
         block.Shell == CommandShell.Cmd ? null : FindIdleShell(source);
@@ -170,7 +184,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         if (!Directory.Exists(tab.WorkingDirectory) || !store.HasCredentials(p)) return null;
         PrepareConfig(p);
         return Launcher.PrepareInProfile(p, tab.WorkingDirectory, store.Data.Shell, tab.SkipPermissions, store.Data.StatusLine,
-            resumeSessionId: tab.ResumableSession(p), allowAccountSwitch: tab.AllowAccountSwitch, statusBridge: true);
+            resumeSessionId: tab.ResumableSession(p), allowAccountSwitch: tab.AllowAccountSwitch, statusBridge: true, closeOnExit: true);
     }
 
     /// <summary>
@@ -262,7 +276,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         PrepareConfig(p);
         bool tab = OpensInApp(inApp);
         bool admin = !tab && store.Data.RunAsAdmin;
-        if (!Run(p, Launcher.PrepareInProfile(p, workingDir, store.Data.Shell, skip, store.Data.StatusLine, statusBridge: tab || FeedsTabs(p), runAsAdmin: admin, worktree: worktree),
+        if (!Run(p, Launcher.PrepareInProfile(p, workingDir, store.Data.Shell, skip, store.Data.StatusLine, statusBridge: tab || FeedsTabs(p), runAsAdmin: admin, worktree: worktree, closeOnExit: tab),
                 TerminalKind.Chat, tab, admin, out var session)) return false;
         if (worktree && session is not null) session.CustomName = L.Tr("TermWorktreeName", session.FolderName);
         store.Data.LastWorkingDir = workingDir;
@@ -307,7 +321,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         bool tab = OpensInApp(inApp);
         bool admin = !tab && store.Data.RunAsAdmin;
         if (!Run(dest, Launcher.PrepareInProfile(dest, cwd, store.Data.Shell, skip, store.Data.StatusLine, resumeSessionId: id, allowAccountSwitch: allowSwitch,
-                statusBridge: tab || FeedsTabs(dest), runAsAdmin: admin),
+                statusBridge: tab || FeedsTabs(dest), runAsAdmin: admin, closeOnExit: tab),
                 TerminalKind.Chat, tab, admin, out _)) return false;
         RememberFolder(cwd); // 다른 폴더로 옮겨 이어한 대화는 다음에 이 목록에서 폴더를 알아본다(ResolveTargetFolderAsync)
         dest.LastUsed = DateTime.Now;

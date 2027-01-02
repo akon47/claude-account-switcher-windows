@@ -666,6 +666,7 @@
         <KeyBinding Key="T" Modifiers="Ctrl+Shift" Command="{Binding DuplicateCommand}" />
         <KeyBinding Key="W" Modifiers="Ctrl+Shift" Command="{Binding CloseCommand}" />
         <KeyBinding Key="Z" Modifiers="Ctrl+Shift" Command="{Binding ReopenClosedCommand}" />
+        <KeyBinding Key="A" Modifiers="Ctrl+Shift" Command="{Binding NextWaitingCommand}" />
         <KeyBinding Key="F11" Command="{x:Static ctrl:ThemedWindow.ToggleFullScreenCommand}" />
         <KeyBinding Key="F1" Command="{Binding ShowShortcutsCommand}" />
         <KeyBinding Key="D1" Modifiers="Ctrl" Command="{Binding GoToTabCommand}" CommandParameter="1" />

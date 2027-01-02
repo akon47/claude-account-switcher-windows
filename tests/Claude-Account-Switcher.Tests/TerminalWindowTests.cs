@@ -172,7 +172,8 @@ public class TerminalWindowTests
         rig.Main.CommandMenu[0].Command!.Execute(null);
         string asked = Assert.Single(rig.Script.Asked);
         var ran = Assert.Single(rig.Terminals.Sessions, s => s.Kind == TerminalKind.Shell);
-        Assert.Equal(shell is null ? L.Tr("TermRunAsk", "Write-Output hi", chat.WorkingDirectory) : L.Tr("TermRunAskReuse", "Write-Output hi", shell.TabDetail), asked);
+        Assert.Equal(shell is null ? L.Tr("TermRunAsk", "Write-Output hi", chat.WorkingDirectory) : L.Tr("TermRunAskReuse", L.Tr("TermRunAdminNote", chat.WorkingDirectory) + "\n\nWrite-Output hi", shell.TabDetail), asked);
+        Assert.Equal(L["TermRunAdmin"], rig.Script.OtherText);
         Assert.Contains(rig.Workspace.Find(ran)!.Window, shown);
     });
 

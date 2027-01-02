@@ -29,6 +29,21 @@ public sealed record ScopedLimit(string Label, double RemainingPercent, DateTime
 /// </summary>
 public sealed record SessionUsage(UsageWindow? Session, UsageWindow? Weekly, IReadOnlyList<ScopedLimit> Scoped)
 {
+    /// <summary>이보다 오래 새 값을 받지 못했으면 옛 값으로 본다(앱은 10분마다 묻는다 — 여러 번 실패한 것이다).</summary>
+    private static readonly TimeSpan OutdatedAfter = TimeSpan.FromMinutes(30);
+
+    /// <summary>이 값을 안 때. 모르면 null.</summary>
+    public DateTimeOffset? AsOf { get; init; }
+
+    /// <summary>
+    /// 이 한도(<see cref="Session"/> 또는 <see cref="Weekly"/>)의 값이 지금 것이 아닐 수 있는지: 초기화 시각이 지났거나(이미 다시 찼다) 한참 새로 받지 못했다.
+    /// 조회에 잠깐 실패한 것만으로는 그렇게 보지 않는다.
+    /// </summary>
+    public bool IsOutdated(UsageWindow? window, DateTimeOffset now) => window?.ResetsAt <= now || now - AsOf > OutdatedAfter;
+
+    /// <summary>화면의 주 표시가 지금 것이 아닐 수 있는지.</summary>
+    public bool IsDisplayOutdated(DateTimeOffset now) => IsOutdated(DisplayIsWeekly ? Weekly : Session, now);
+
     /// <summary>이 플랜에 5시간 세션 창이 있는지. false = 주간 한도만 적용(인증된 Ultra 등).</summary>
     public bool HasSessionWindow => Session is not null;
 
@@ -53,7 +68,7 @@ public sealed record SessionUsage(UsageWindow? Session, UsageWindow? Weekly, IRe
     {
         var s = Newer(known?.Session, session, now);
         var w = Newer(known?.Weekly, weekly, now);
-        return known is not null && ReferenceEquals(s, known.Session) && ReferenceEquals(w, known.Weekly) ? known : new(s, w, known?.Scoped ?? []);
+        return known is not null && ReferenceEquals(s, known.Session) && ReferenceEquals(w, known.Weekly) ? known : new(s, w, known?.Scoped ?? []) { AsOf = now };
     }
 
     private static UsageWindow? Newer(UsageWindow? known, UsageWindow? heard, DateTimeOffset now)
@@ -415,7 +430,7 @@ public sealed class UsageService
             var weekly = ReadWindow(root, "seven_day");
             if (session is null && weekly is null) return null;
 
-            return new SessionUsage(session, weekly, ReadScopedLimits(root));
+            return new SessionUsage(session, weekly, ReadScopedLimits(root)) { AsOf = DateTimeOffset.Now };
         }
         catch { return null; }
     }

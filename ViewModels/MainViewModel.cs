@@ -489,6 +489,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         item.SessionRemaining = loading ? "…" : UsageFormatter.Inline(u);
         item.SessionPercent = u?.DisplayPercent;
+        item.IsUsageOutdated = !loading && u?.IsDisplayOutdated(DateTimeOffset.Now) == true;
         (item.SessionResetsIn, item.SessionResetsTip) = UsageFormatter.Reset(u);
         item.UsageTip = u is null ? null : UsageFormatter.Detail(u);
         item.HasUsageWarning = u?.HasScopedWarning == true;
@@ -765,6 +766,7 @@ public sealed partial class MainViewModel : ObservableObject
         Changed?.Invoke();
         string room = to.LastUsage is { } usage ? AccountAdvisor.Headroom(usage, DateTimeOffset.Now).ToString("0") : "?";
         string text = L.Tr("AutoSwitched", from.Name, to.Name, room);
+        if (RunningSwitchNote(from, to) is { } note) text = Join(text, note);
         ShowToast(text, ToastKind.Info, L["ToastUndo"], new RelayCommand(() => UndoSwitch(before)), ToastWithActionDuration);
         return text;
     }
@@ -777,14 +779,16 @@ public sealed partial class MainViewModel : ObservableObject
         if (p.Id == _store.Data.ActiveProfileId) { _dialogs.ShowInfo(L["MsgSwitchTitle"], L["MsgSwitchAlready"]); return false; }
 
         // 묻지 않고 바로 바꾸고, 되돌리기를 준다(전환은 언제든 되돌릴 수 있는 동작이다).
-        // 이미 떠 있는 기본 claude 창은 시작할 때의 계정을 계속 쓰므로, 그런 창이 있으면 그 사실을 함께 알린다.
-        bool running = IsClaudeRunning();
+        // 이미 떠 있는 기본 claude 창이 있으면 그 창이 어느 계정을 쓰게 되는지 함께 알린다.
+        string? note = RunningSwitchNote(_store.Active, p);
+        bool running = note is not null;
         try
         {
             var before = _store.SwitchTo(p);
             ReloadFromStore();
             Changed?.Invoke();
-            string text = L.Tr(running ? "ToastSwitchedRunning" : "ToastSwitched", p.Name);
+            string text = L.Tr("ToastSwitched", p.Name);
+            if (note is not null) text = Join(text, note);
             if (before.CanRestore)
                 ShowToast(text, running ? ToastKind.Info : ToastKind.Success, L["ToastUndo"], new RelayCommand(() => UndoSwitch(before)));
             else
@@ -1001,4 +1005,22 @@ public sealed partial class MainViewModel : ObservableObject
     /// — 예전처럼 claude.exe 를 모두 세면 거의 매번 "실행 중인 claude 가 있다"가 떠 경고가 의미를 잃었다.
     /// </summary>
     internal static bool IsClaudeRunning() => ClaudeSessions.LiveCount(AppPaths.ClaudeHome) > 0;
+
+    private static string Join(string sentence, string next) => sentence + (sentence.EndsWith('。') ? "" : " ") + next;
+
+    /// <summary>켜진 채로 바뀐 로그인을 따라오는 것을 확인한 첫 버전.</summary>
+    private static readonly Version FollowsLoginVersion = new(2, 1, 358);
+
+    /// <summary>
+    /// 기본 계정을 바꿀 때, 이미 떠 있는 claude 에 대해 할 말(없으면 null). claude 는 로그인 파일이 바뀌면 다음 메시지부터 새 로그인을 쓴다
+    /// (2.1.358 에서 확인). 그것을 확인하지 못한 옛 버전과, 켜질 때 환경 변수로 읽는 API 키는 다시 시작해야 적용된다고 말한다.
+    /// </summary>
+    public static string? RunningSwitchNote(Profile? from, Profile to)
+    {
+        if (!IsClaudeRunning()) return null;
+        var live = ClaudeSessions.LiveSessions(AppPaths.ClaudeHome);
+        bool follows = from is not { IsApiKey: true } && !to.IsApiKey && live.Count > 0
+            && live.All(s => ClaudeCli.ParseVersion(s.Version) is { } v && v >= FollowsLoginVersion);
+        return L[follows ? "SwitchNoteLive" : "SwitchNoteRestart"];
+    }
 }

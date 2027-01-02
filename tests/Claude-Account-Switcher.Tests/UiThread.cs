@@ -98,6 +98,7 @@ public class AskedDialogs : DispatchProxy
 {
     public List<string> Asked { get; } = [];
     public Func<string, bool> Answer { get; set; } = _ => true;
+    public string? OtherText { get; private set; }
     public Func<string?> Input { get; set; } = () => null;
 
     protected override object? Invoke(MethodInfo? m, object?[]? args)
@@ -105,6 +106,7 @@ public class AskedDialogs : DispatchProxy
         switch (m!.Name)
         {
             case nameof(IDialogService.Confirm): Asked.Add((string)args![1]!); return Answer((string)args[1]!);
+            case nameof(IDialogService.Choose): Asked.Add((string)args![1]!); OtherText = (string?)args[3]; return Answer((string)args[1]!) ? DialogChoice.Ok : DialogChoice.Cancel;
             case nameof(IDialogService.ShowInput): return Input();
             case nameof(IDialogService.ShowError): Asked.Add("ERROR " + args![0]); return null;
             case nameof(IDialogService.ShowInfo): Asked.Add("INFO " + args![1]); return null;

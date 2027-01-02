@@ -24,6 +24,7 @@ public sealed class ShortcutsViewModel
             new(L["KeysReopen"], "Ctrl+Shift+Z"),
             new(L["KeysStepTab"], "Ctrl+Tab", "Ctrl+Shift+Tab"),
             new(L["KeysJumpTab"], "Ctrl+1 – 8", "Ctrl+9"),
+            new(L["KeysNextWaiting"], "Ctrl+Shift+A"),
             new(L["CtxRename"], "F2")),
         new(L["KeysView"],
             new(L["KeysFullScreen"], "F11"),

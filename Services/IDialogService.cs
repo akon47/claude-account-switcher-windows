@@ -18,6 +18,9 @@ public sealed record KeepAliveSettingsResult(bool Enabled, KeepAliveSchedule? Sc
 /// <summary>API 키 계정 다이얼로그 결과: 계정 이름과 연결 정보. (취소하면 결과 자체가 null)</summary>
 public sealed record ApiKeyAccountResult(string Name, ApiKeySettings Settings);
 
+/// <summary><see cref="IDialogService.Choose"/> 에서 고른 것.</summary>
+public enum DialogChoice { Cancel, Ok, Other }
+
 /// <summary>테마가 적용된 다이얼로그를 띄우는 서비스. ViewModel은 WPF 창을 직접 참조하지 않는다.</summary>
 public interface IDialogService
 {
@@ -30,6 +33,12 @@ public interface IDialogService
     /// <paramref name="danger"/> 면 확인 버튼이 빨강이고 Enter 로는 눌리지 않는다(실수로 위험한 동작을 고르지 않게).
     /// </summary>
     bool Confirm(string title, string message, string? okText = null, string? cancelText = null, bool danger = false);
+
+    /// <summary>
+    /// 확인 질문인데 확인하는 길이 둘이다(예: [실행]과 [관리자 권한으로 실행]). Enter 는 <paramref name="okText"/> 쪽이다.
+    /// <paramref name="otherText"/> 가 null 이면 그 버튼은 보이지 않는다.
+    /// </summary>
+    DialogChoice Choose(string title, string message, string okText, string? otherText);
 
     void ShowInfo(string title, string message);
 

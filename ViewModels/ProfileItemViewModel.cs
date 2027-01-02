@@ -190,8 +190,14 @@ public sealed partial class ProfileItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(SessionLevel))]
     private double? _sessionPercent;
 
+    /// <summary>지금 것이 아닐 수 있는 값이다(초기화가 지났거나 한참 새로 받지 못했다) — 흐리게, 색 없이 보인다.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SessionLevel))]
+    private bool _isUsageOutdated;
+
     public SessionLevel SessionLevel => SessionPercent switch
     {
+        _ when IsUsageOutdated => SessionLevel.Unknown,
         null => SessionLevel.Unknown,
         >= 50 => SessionLevel.High,
         >= 20 => SessionLevel.Medium,

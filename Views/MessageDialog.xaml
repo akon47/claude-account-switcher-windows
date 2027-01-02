@@ -4,7 +4,7 @@
                    xmlns:ctrl="clr-namespace:ClaudeAccountSwitcher.Controls"
                    xmlns:b="clr-namespace:ClaudeAccountSwitcher.Behaviors"
                    Title="{Binding Title}"
-                   Width="450" SizeToContent="Height"
+                   Width="450" MinWidth="{Binding MinWidth}" SizeToContent="Height"
                    ResizeMode="NoResize"
                    ShowInTaskbar="False"
                    WindowStartupLocation="CenterOwner"
@@ -36,6 +36,8 @@
             <StackPanel Style="{DynamicResource DialogButtonsPanelStyle}">
                 <Button Content="{Binding CancelText}" IsCancel="True" IsDefault="{Binding IsDanger, Mode=OneTime}"
                         Visibility="{Binding CancelVisibility}" Style="{DynamicResource DialogButtonStyle}" />
+                <Button Content="{Binding OtherText, Mode=OneTime}" Command="{Binding AcceptOtherCommand}"
+                        Visibility="{Binding OtherVisibility, Mode=OneTime}" Style="{DynamicResource DialogButtonStyle}" />
                 <Button Content="{Binding OkText}" IsDefault="{Binding OkIsDefault, Mode=OneTime}" IsCancel="{Binding OkIsCancel, Mode=OneTime}" Command="{Binding AcceptCommand}">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource DialogPrimaryButtonStyle}">

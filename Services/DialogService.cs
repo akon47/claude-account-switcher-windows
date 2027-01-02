@@ -31,6 +31,12 @@ public sealed class DialogService(IServiceProvider services) : IDialogService
             },
         });
 
+    public DialogChoice Choose(string title, string message, string okText, string? otherText)
+    {
+        MessageDialogViewModel vm = new() { Title = title, Message = message, Kind = MessageDialogKind.Question, OkTextOverride = okText, OtherText = otherText };
+        return !Show(new MessageDialog { DataContext = vm }) ? DialogChoice.Cancel : vm.OtherChosen ? DialogChoice.Other : DialogChoice.Ok;
+    }
+
     public void ShowInfo(string title, string message) => ShowMessage(title, message, MessageDialogKind.Info);
 
     public void ShowError(string message) => ShowMessage(LocalizationManager.Instance["DlgError"], message, MessageDialogKind.Error);

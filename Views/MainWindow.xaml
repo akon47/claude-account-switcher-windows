@@ -555,6 +555,9 @@
                                                             <DataTrigger Binding="{Binding SessionLevel}" Value="Low">
                                                                 <Setter Property="Foreground" Value="{DynamicResource VermilionBrush}" />
                                                             </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsUsageOutdated}" Value="True">
+                                                                <Setter Property="Opacity" Value="0.6" />
+                                                            </DataTrigger>
                                                             <!-- API 키 계정: 숫자가 아니라 "종량제" 같은 설명이라 굵게 강조하지 않는다 -->
                                                             <DataTrigger Binding="{Binding IsApiKey}" Value="True">
                                                                 <Setter Property="FontWeight" Value="Normal" />

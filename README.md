@@ -195,11 +195,11 @@ account's `settings.json`. DPAPI-based encryption at rest is on the roadmap.
     and when an account reaches its limit. Optionally the PC stays awake while Claude works.
   - **Files and pictures**: drop files or folders on a tab to insert their paths, and paste a screenshot straight from
     the clipboard with Ctrl+V.
-  - **Tidy tabs**: name a tab with F2, and reopen a closed tab with its conversation with Ctrl+Shift+Z. Show a single
+  - **Tidy tabs**: name a tab with F2, and reopen a closed tab with its conversation with Ctrl+Shift+Z. Ctrl+Shift+A goes to the next tab waiting for you. Show a single
     pane of a split layout (Ctrl+Shift+M) or make panes the same size, pick from the tab list when there are many
     tabs, and choose the font in Settings.
   - **Run the commands Claude gives you**: when an answer says "paste this into PowerShell", **Run command** appears in the
-    status bar. Pick one, check it, and it runs in a shell pane below — no selecting, copying and pasting.
+    status bar. Pick one, check it, and it runs in a shell pane below — no selecting, copying and pasting. It can also run in a new administrator window.
   - **Answer permission requests right away**: when a tab you aren't looking at asks for permission, a small window in the
     corner shows exactly what would run, with Allow and Deny.
   - **New tab in a worktree**: opens a separate working folder of the same repository so two chats don't overwrite each

@@ -167,6 +167,18 @@ public sealed class TerminalWorkspace
     /// <summary>이 칸이 아직 창에 있는지. 탭을 여는 사이에 칸이 접히거나 창이 닫혔을 수 있다.</summary>
     public bool IsPlaced(PaneGroup group) => Windows.Any(w => w.Root.Groups.Contains(group));
 
+    /// <summary>
+    /// <paramref name="current"/> 다음으로 봐야 할 탭: 답을 기다리는 탭, 없으면 안 보는 사이 끝난 탭. 보이는 차례(창 → 칸 → 탭)로 돌고 끝에서 처음으로
+    /// 이어진다. 없으면 null.
+    /// </summary>
+    public TerminalSession? NextWaiting(TerminalSession? current)
+    {
+        var tabs = Windows.SelectMany(w => w.Root.Groups).SelectMany(g => g.Tabs).ToList();
+        int at = current is null ? -1 : tabs.IndexOf(current);
+        var others = tabs.Skip(at + 1).Concat(tabs.Take(Math.Max(at, 0))).ToList();
+        return others.FirstOrDefault(t => t.NeedsAttention) ?? others.FirstOrDefault(t => t.HasUnread);
+    }
+
     /// <summary>이 탭이 있는 창을 보이고 앞으로 가져온다.</summary>
     public void Show(TerminalSession session)
     {
