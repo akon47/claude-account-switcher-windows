@@ -96,7 +96,7 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     public Profile? Suggest(string folder)
     {
         if (FolderAccounts.Find(store.Data, folder) is { } bound && store.HasCredentials(bound)) return bound;
-        return AccountAdvisor.Best(store.Data.Profiles.Where(store.HasCredentials), DateTimeOffset.Now)
+        return AccountAdvisor.Best(store.Data.Profiles.Where(store.HasCredentials), DateTimeOffset.Now, modelOf: ClaudeModel.Of)
             ?? (store.Active is { } active && store.HasCredentials(active) ? active : store.Data.Profiles.FirstOrDefault(store.HasCredentials));
     }
 

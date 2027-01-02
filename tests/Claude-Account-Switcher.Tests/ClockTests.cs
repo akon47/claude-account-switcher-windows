@@ -59,12 +59,15 @@ public sealed class ClockTests
         var b = store.CreateForLogin("B");
         FakeHome.LoginIsolated(b, "tok-b", "b@example.com");
         store.RefreshMetadata(b);
-        b.LastUsage = Left(90);
         store.Data.AutoSwitchDefault = true;
         UsageMonitor monitor = new(store, new UsageService(), new UsageHistory(), new Services.Terminal.TerminalService());
         int due = 0;
         monitor.AutoSwitchDue += (_, _) => due++;
-        void Check(DateTimeOffset now) => typeof(UsageMonitor).GetMethod("CheckAutoSwitch", Hidden)!.Invoke(monitor, [a, Left(1), now]);
+        void Check(DateTimeOffset now)
+        {
+            b.LastUsage = Left(90) with { AsOf = now };
+            typeof(UsageMonitor).GetMethod("CheckAutoSwitch", Hidden)!.Invoke(monitor, [a, Left(1), now, false]);
+        }
         var now = DateTimeOffset.Now;
 
         Check(now.AddHours(1)); // 시계가 한 시간 앞서 있었다

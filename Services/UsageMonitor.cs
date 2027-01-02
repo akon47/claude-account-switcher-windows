@@ -74,6 +74,11 @@ public sealed class UsageMonitor
         }
         catch { /* 다음 번에 다시 */ }
         finally { _busy = false; }
+
+        // 바꿀 계정의 값이 오래돼 다시 확인하던 참이었으면, 새 값으로 한 번 더 본다.
+        if (_recheck is not { } r) return;
+        _recheck = null;
+        CheckAutoSwitch(r.Profile, r.Usage, DateTimeOffset.Now, mayAsk: false);
     }
 
     /// <summary>
@@ -86,7 +91,7 @@ public sealed class UsageMonitor
         bool weekly = Crossed(p.Id, true, usage.Weekly), session = Crossed(p.Id, false, usage.Session);
         if (!weekly && !session) return;
         var window = weekly ? usage.Weekly! : usage.Session!; // 둘 다면 더 오래 막히는 주간을 말한다
-        RunningLow?.Invoke(new LowUsageAlert(p, weekly, window, AccountAdvisor.Best(_store.Data.Profiles, DateTimeOffset.Now, p.Id)));
+        RunningLow?.Invoke(new LowUsageAlert(p, weekly, window, AccountAdvisor.Best(_store.Data.Profiles, DateTimeOffset.Now, p.Id, ClaudeModel.Of)));
     }
 
     /// <summary>
@@ -99,12 +104,22 @@ public sealed class UsageMonitor
     internal static readonly TimeSpan AutoSwitchCooldown = TimeSpan.FromMinutes(30);
 
     private DateTimeOffset? _autoSwitchedAt;
+    private (Profile Profile, SessionUsage Usage)? _recheck;
 
-    internal void CheckAutoSwitch(Profile p, SessionUsage usage, DateTimeOffset now)
+    /// <param name="mayAsk">바꿀 만한 계정의 값이 오래됐으면 서버에 다시 물어보고 정할지. 물어본 뒤의 두 번째 확인은 false.</param>
+    internal void CheckAutoSwitch(Profile p, SessionUsage usage, DateTimeOffset now, bool mayAsk = true)
     {
         if (!_store.Data.AutoSwitchDefault || p.Id != _store.Data.ActiveProfileId) return;
         if (_autoSwitchedAt is { } at && now >= at && now - at < AutoSwitchCooldown) return;
-        if (AccountAdvisor.SwitchTarget(p, usage, _store.Data.Profiles, now) is not { } target || !_store.HasCredentials(target)) return;
+        string? model = ClaudeModel.In(AppPaths.ClaudeHome); // 기본 계정은 ~/.claude 의 설정으로 돈다
+        var usable = _store.Data.Profiles.Where(_store.HasCredentials).ToList();
+        if (AccountAdvisor.SwitchTarget(p, usage, usable, now, model) is not { } target)
+        {
+            if (!mayAsk || AccountAdvisor.SwitchTarget(p, usage, usable, now, model, freshOnly: false) is null) return;
+            _recheck = (p, usage);
+            _ = PollAsync(); // 이미 묻는 중이면 그것이 끝날 때 다시 본다
+            return;
+        }
         _autoSwitchedAt = now;
         AutoSwitchDue?.Invoke(p, target);
     }

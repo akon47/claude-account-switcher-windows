@@ -17,6 +17,9 @@ public sealed record UsageWindow(double RemainingPercent, DateTimeOffset? Resets
 /// </summary>
 public sealed record ScopedLimit(string Label, double RemainingPercent, DateTimeOffset? ResetsAt, string Severity)
 {
+    /// <summary>모델의 한도인지. false 면 쓰는 곳(surface)의 한도다.</summary>
+    public bool IsModel { get; init; } = true;
+
     public bool IsWarning => !string.Equals(Severity, "normal", StringComparison.OrdinalIgnoreCase);
 }
 
@@ -107,6 +110,9 @@ public sealed record PlanInfo(string? OrganizationType, string? RateLimitTier, s
 /// "한도가 풀렸다"고 판단하면 안 된다(세션 자동 시작·알림).</param>
 public sealed record UsageResult(SessionUsage? Usage, UsageState State, PlanInfo? Plan = null, bool IsStale = false)
 {
+    /// <summary>서버가 너무 자주 묻는다고 했다(429): 이만큼 지난 뒤에 다시 묻는다.</summary>
+    public TimeSpan? RetryAfter { get; init; }
+
     public static readonly UsageResult Unauthorized = new(null, UsageState.Unauthorized);
     public static readonly UsageResult Unavailable = new(null, UsageState.Unavailable);
 
@@ -158,7 +164,7 @@ public sealed class UsageService
     /// force=true 면 TTL 을 무시하고 새로 조회한다(새로고침 버튼).
     /// 자격증명 파일이 바뀌면(재로그인·토큰 회전) TTL 이 남아 있어도 캐시를 버린다 —
     /// 로그인 직후까지 "다시 로그인 필요"가 남아 보이지 않게 한다.
-    /// 일시적 실패(429 등) 시엔 직전 정상값을 유지하고 재시도 시점을 늦춘다.
+    /// 일시적 실패(429 등) 시엔 직전 정상값을 유지하고 재시도 시점을 늦춘다. 서버가 언제 다시 물으라고 했으면 그때까지는 force 여도 묻지 않는다.
     /// </summary>
     public async Task<UsageResult> GetSessionUsageAsync(IReadOnlyList<string> credentialsPaths, string cacheKey, bool force = false)
     {
@@ -196,7 +202,7 @@ public sealed class UsageService
         long before = Stamp(paths);
         string? asked = Account();
         // 화면 스레드에서 돌리지 않는다 — 앱이 끝날 때 화면 스레드가 진행 중인 토큰 갱신을 기다린다(FinishRefreshes).
-        var result = await Task.Run(() => FetchFirstUsableAsync(paths));
+        var result = IsHeldOff(key, asked) ? UsageResult.Unavailable : await Task.Run(() => FetchFirstUsableAsync(paths));
         long after = Stamp(paths); // 조회 중 토큰이 갱신됐을 수 있다
         string? account = Account();
         if (after != before && (result.NeedsRelogin || account != asked))
@@ -212,6 +218,7 @@ public sealed class UsageService
 
         lock (_cacheLock)
         {
+            if (result.RetryAfter is { } wait) _heldOff[key] = (Environment.TickCount64 + (long)wait.TotalMilliseconds, account);
             if (result.State is UsageState.Unavailable && _cache.TryGetValue(key, out var prev))
             {
                 // 일시적 실패: 마지막 정상값을 유지하되 At 을 갱신해 잠시 재시도하지 않는다(백오프). 그 사이 다른 계정으로 로그인했으면 남의 값이다.
@@ -229,10 +236,41 @@ public sealed class UsageService
         string? Account() => paths.Select(CredentialsSync.AccountOf).FirstOrDefault(a => a is not null);
     }
 
+    // 서버가 "나중에 다시 물으라"고 한 계정 → 그때(PC 를 켠 뒤로 흐른 시간 — 시계를 바꿔도 어긋나지 않는다)와 그때의 로그인.
+    private readonly Dictionary<string, (long Until, string? Account)> _heldOff = [];
+
+    // 다른 계정으로 로그인했으면 앞 계정의 기다림은 상관없다.
+    private bool IsHeldOff(string key, string? account)
+    {
+        lock (_cacheLock)
+        {
+            if (!_heldOff.TryGetValue(key, out var h)) return false;
+            if (Environment.TickCount64 < h.Until && (h.Account is null || account is null || h.Account == account)) return true;
+            _heldOff.Remove(key);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 429 를 받은 뒤 기다릴 시간: 서버가 말한 시간에 그 4분의 1(15분까지)을 더한다 — 말한 시각에 맞춰 곧바로 물으면 다시 한 시간 막히는 일이
+    /// 잦다고 알려져 있다. 말이 없거나 0 이면 5분, 아무리 길어도 2시간.
+    /// </summary>
+    public static TimeSpan WaitAfterTooMany(RetryConditionHeaderValue? header, DateTimeOffset now)
+    {
+        var said = header?.Delta ?? header?.Date - now ?? TimeSpan.Zero;
+        if (said > TimeSpan.FromHours(2)) return TimeSpan.FromHours(2);
+        var wait = said + TimeSpan.FromTicks(Math.Min(said.Ticks / 4, TimeSpan.FromMinutes(15).Ticks));
+        return wait < CacheTtl ? CacheTtl : wait > TimeSpan.FromHours(2) ? TimeSpan.FromHours(2) : wait;
+    }
+
     /// <summary>이 계정의 저장값을 버린다(다른 로그인으로 바꿔 넣었을 때 — 앞 로그인의 한도를 보이지 않게).</summary>
     public void Forget(string cacheKey)
     {
-        lock (_cacheLock) _cache.Remove(cacheKey);
+        lock (_cacheLock)
+        {
+            _cache.Remove(cacheKey);
+            _heldOff.Remove(cacheKey);
+        }
     }
 
     private readonly HashSet<Task> _refreshes = [];
@@ -358,9 +396,9 @@ public sealed class UsageService
                 // 거부가 아니면 네트워크 문제일 수 있으니 기존 토큰으로 한 번 시도해 본다.
             }
 
-            var (usage, unauthorized) = await FetchUsageAsync(token);
+            var (usage, unauthorized, wait) = await FetchUsageAsync(token);
             if (usage is not null) return new(usage, UsageState.Ok, await FetchPlanAsync(token));
-            if (!unauthorized) return UsageResult.Unavailable; // 429·오프라인·무료 플랜 등
+            if (!unauthorized) return UsageResult.Unavailable with { RetryAfter = wait }; // 429·오프라인·무료 플랜 등
 
             // 토큰이 (예상과 달리) 거부됨 → 한 번 더 갱신 재시도
             if (refresh is null) return UsageResult.Unauthorized;
@@ -369,15 +407,15 @@ public sealed class UsageService
             var (retry, retryRejected) = await RefreshAsync(credentialsPath, siblings, refresh);
             if (retry is not { } r2) return retryRejected ? UsageResult.Unauthorized : UsageResult.Unavailable;
 
-            var (usage2, unauthorized2) = await FetchUsageAsync(r2.Access);
+            var (usage2, unauthorized2, wait2) = await FetchUsageAsync(r2.Access);
             if (usage2 is not null) return new(usage2, UsageState.Ok, await FetchPlanAsync(r2.Access));
-            return unauthorized2 ? UsageResult.Unauthorized : UsageResult.Unavailable;
+            return unauthorized2 ? UsageResult.Unauthorized : UsageResult.Unavailable with { RetryAfter = wait2 };
         }
         catch { return UsageResult.Unavailable; }
     }
 
-    /// <summary>usage 엔드포인트 호출. (결과, 인증실패여부). 인증실패면 토큰 갱신이 필요하다는 신호.</summary>
-    private static async Task<(SessionUsage? Usage, bool Unauthorized)> FetchUsageAsync(string token)
+    /// <summary>usage 엔드포인트 호출. (결과, 인증실패여부, 429 면 기다릴 시간). 인증실패면 토큰 갱신이 필요하다는 신호.</summary>
+    private static async Task<(SessionUsage? Usage, bool Unauthorized, TimeSpan? Wait)> FetchUsageAsync(string token)
     {
         try
         {
@@ -387,12 +425,13 @@ public sealed class UsageService
 
             using var resp = await Http.SendAsync(req);
             // 401 만 "이 토큰은 못 쓴다"로 본다. 403 은 WAF 차단·권한 없음 등일 수 있어 재로그인 신호가 아니다.
-            if (resp.StatusCode is HttpStatusCode.Unauthorized) return (null, true);
-            if (!resp.IsSuccessStatusCode) return (null, false);
+            if (resp.StatusCode is HttpStatusCode.Unauthorized) return (null, true, null);
+            if (resp.StatusCode is HttpStatusCode.TooManyRequests) return (null, false, WaitAfterTooMany(resp.Headers.RetryAfter, DateTimeOffset.UtcNow));
+            if (!resp.IsSuccessStatusCode) return (null, false, null);
 
-            return (Parse(await resp.Content.ReadAsStringAsync()), false);
+            return (Parse(await resp.Content.ReadAsStringAsync()), false, null);
         }
-        catch { return (null, false); }
+        catch { return (null, false, null); }
     }
 
     /// <summary>oauth/profile 에서 지금의 플랜을 읽는다. 실패하면 null(사용량 표시에는 영향 없음).</summary>
@@ -459,12 +498,13 @@ public sealed class UsageService
 
             string? label = scope.TryGetProperty("model", out var model) && model.ValueKind == JsonValueKind.Object
                 && model.TryGetProperty("display_name", out var dn) ? dn.GetString() : null;
+            bool isModel = label is not null;
             label ??= scope.TryGetProperty("surface", out var surface) ? surface.GetString() : null;
             if (string.IsNullOrWhiteSpace(label)) continue;
 
             double percent = l.TryGetProperty("percent", out var p) && p.ValueKind == JsonValueKind.Number ? p.GetDouble() : 0;
             string severity = l.TryGetProperty("severity", out var s) ? s.GetString() ?? "normal" : "normal";
-            list.Add(new ScopedLimit(label, Math.Clamp(100 - percent, 0, 100), ReadTime(l, "resets_at"), severity));
+            list.Add(new ScopedLimit(label, Math.Clamp(100 - percent, 0, 100), ReadTime(l, "resets_at"), severity) { IsModel = isModel });
         }
         return list;
     }

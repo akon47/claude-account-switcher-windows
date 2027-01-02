@@ -256,7 +256,7 @@ public class HardeningTests
     // ── 기본 계정을 스스로 바꾸기 ────────────────────────────────────────────────
 
     private static SessionUsage Usage(double session, double weekly) =>
-        new(new UsageWindow(session, Now.AddHours(2)), new UsageWindow(weekly, Now.AddDays(2)), []);
+        new(new UsageWindow(session, Now.AddHours(2)), new UsageWindow(weekly, Now.AddDays(2)), []) { AsOf = Now };
 
     [Fact]
     public void The_default_account_is_only_replaced_when_it_is_out_and_another_has_real_room()
