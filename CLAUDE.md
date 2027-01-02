@@ -122,7 +122,7 @@
   (확인 단계가 사전 릴리스를 건너뛴다). 시험: `StagedUpdateTests` 5개(정상 · 받아 둔 뒤 바뀐 파일 · 다른 키 · 이미 그 버전 · 버전 불일치) +
   `StartupUpdateTests`. **끝까지는 안 해 봤다**: 진짜 릴리스 피드로 받아 두고 다음 시작에 적용되는 것(서명된 두 버전이 있어야 한다 — 위 "끝까지
   가는 시험"의 Sandbox 방식에 `--apply-update` 대신 평소 시작을 쓰면 된다. 지금은 `--sandbox` 에서 자동 확인이 돌지 않는다).
-- **버전**: csproj `<Version>`(현재 0.29.1). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
+- **버전**: csproj `<Version>`(현재 0.30.0). CI는 `vX.Y.Z` 태그에서 버전을 주입(`build-installer.ps1 -Version`).
 - **플랜 이름(2026-10-30 변경)**: Max 5x → **Max**, Max 20x → **Ultra**. 자격증명의 `subscriptionType`/`rateLimitTier`
   는 그대로(`max` / `default_claude_max_20x`)이고 `oauthAccount.planDisplayName`("Ultra")이 새로 들어온다.
   `PlanFormatter` 는 표시 이름이 있으면 그대로, 없으면 등급으로 추정(20x→Ultra, 5x/없음→Max). `claude_` 접두(서버 값)도 받는다.
@@ -330,6 +330,9 @@ Views/MainWindow.xaml(.cs) 관리 창(ThemedWindow). 안내 띠(Claude Code 설�
                           [전환]/[되돌리기]·호버 유지), 단축키(F5·F2·Enter·Delete·Ctrl+N·Ctrl+Shift+N·Ctrl+L·Ctrl+H·Ctrl+,). 행 어디든 더블클릭=전환
                           (이름 칸은 EditOnDoubleClick=False — F2·메뉴로 편집). 목록은 ReloadFromStore 가 행을 재사용해 제자리 갱신(ProfileItemViewModel.Sync).
 Views/TerminalWindow       대화 창·떼어 낸 창: 칸의 나무(탭 묶음·나눈 칸 템플릿) + 상태 막대. 대화 창 X = 숨기기, 떼어 낸 창 X = 탭을 대화 창으로
+Views/ToolRail             대화 창 오른쪽 끝의 도구 줄(그림 + 이름). 그림은 Theme/Icons.xaml, 그리기는 Controls/LineIcon
+Views/WorkPanel            작업 패널(WorkTasksView 작업 목록 · WorkChangesView 바뀐 내용). 뷰모델은 WorkPanel/WorkTasks/ChangesViewModel
+Services/Git/              git.exe 부르기(GitRunner) · 저장소의 상태와 일(GitRepository) · 디프 읽기와 덩어리 패치(FileDiff)
 Views/StatusPillWindow     대화 창을 닫아 둔 동안 화면에 떠 있는 작은 창(탭마다 점 + 한 줄, 올리면 탭 목록). 내용은 ViewModels/StatusPillViewModel,
                           언제 뜨고 숨는지는 App(UpdateStatusPill)
 Services/Terminal/RememberedTab.cs 열어 둔 대화 탭의 기억(PC 를 껐다 켜도 다시 열리게) · TerminalPaths.cs 화면의 글자에서 파일·폴더 경로 찾기와 안전하게 열기
@@ -822,6 +825,38 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
 - **0.29.1**(2027-01-02): 0.29.0 에서 사용자가 겪은 검색 칸의 버그 둘. ① 안내 글이 친 글보다 2px 왼쪽에서 시작해 캐럿과 겹치던 것(글 상자는 글 옆에 2px 를 둔다). ② **조합 중인 한글이 검색에
   안 들어가던 것**: WPF 는 입력기가 조합하는 동안 `UpdateSourceTrigger=PropertyChanged` 여도 바인딩을 넘기지 않는다 → 치는 대로 찾는 칸은 `LiveTextBehavior`(`SearchBoxStyle` 이 켠다)가 직접 넘긴다. 시험: `SearchBoxTests`(입력기는 흉내).
 
+- **0.30.0**(2027-01-02): **작업 패널** — IDE 를 켜지 않고 여러 일을 시키고 검토하게(사용자 요청). 대화 창 오른쪽 끝의 **도구 줄**(그림 + 이름, 늘 보인다 — 기능이 단축키 뒤에 숨어 있어 모르겠다는 사용자 지적. 새 기능은 반드시 여기나 눈에 보이는 버튼으로도 열 수 있게)이 편다. 터미널은 자식 창이라 겹치지 않고 옆 열에 둔다.
+  ① **작업**: 모든 창의 대화와 작업 폴더(git worktree)를 저장소별로 모아 상태(작은 창과 같은 `PillState`) · 바꾼 양을 보인다. [새 작업](Ctrl+Shift+N)은 적은 말로 브랜치 이름을 짓고
+  `.claude/worktrees/<이름>` 에서 그 말로 claude 를 시작한다. 끝난 일은 ⋯ 메뉴에서 원래 브랜치에 합치거나(겹치면 되돌린다) 폴더를 지운다(합치지 않은 브랜치는 남긴다).
+  ② **변경**: 보고 있는 탭의 저장소를 따라간다. 커밋하지 않은 것 · 브랜치 전체 · 커밋 하나의 디프, 파일/덩어리 단위로 넣기 · 빼기 · 되돌리기(파일은 휴지통으로), 커밋 · 받기(ff 만) · 올리기 · 브랜치.
+  줄을 골라 메모를 적어 모은 뒤 그 탭의 입력칸에 넣는다 — Enter 는 사람이 누른다. 답을 기다리는 탭에는 넣지 않는다(붙인 글이 물음의 답이 된다).
+  - **시킬 말 넘기기**(`Launcher.AsArgument`): 셸 명령에 적지 않고 파일로 건네 PowerShell 이 읽고 지운 뒤 인자로 준다. PowerShell 5.1 은 인자 안의 따옴표를 깨뜨려서 미리 `\"` 로 바꾸고, 맨 앞에 빈칸을 둔다
+    (늘 따옴표로 감싸게 + "-" 로 시작해도 옵션이 아니게). npm 설치(.cmd)는 못 넘겨 클립보드에 복사하고 알린다. 진짜 claude(2.1.358)로 여러 줄 · 따옴표 · `%PATH%` · 끝의 `\` 확인.
+    원래 저장소의 폴더를 믿는다고 해 두었으면 그 안의 worktree 에서는 다시 묻지 않는다(확인함).
+  - **함정**: git 은 1초 틱에서 묻되 걸린 시간의 8배(2~60초)를 쉰다. `RefreshAsync` 는 도는 중이면 그것까지 기다린다. 확인 창을 띄우는 일은 **묻기 전의 저장소**에 한다(`DoAsync(…, asked)` —
+    묻는 동안 탭이 스스로 닫히면 다른 저장소를 보게 된다). 패널의 입력칸에 쓰다 다른 창에 다녀오면 터미널로 포커스를 옮기지 않는다.
+  - **도구 줄과 아이콘**(`Views/ToolRail` · `Theme/Icons.xaml` · `Controls/LineIcon`): 그림은 아이콘 글꼴이 아니라 24 눈금의 선 그림이다 — 글꼴은 같은 글자 크기라도 그림 크기가 제각각이고 픽셀에 걸쳐
+    번진다. 새 그림은 3~21 안을 꽉 채우고 곧은 선의 점을 정수에 둔다(`ToolRailTests` 가 크기 · 가운데 · 배율마다의 픽셀을 본다). **새 그림은 이름을 가린 채 다른 에이전트에게 보여 무엇으로 읽히는지 물을 것**:
+    연필은 "편집", 모두 체크된 목록은 "끝난 할 일", 상자 안의 더하기는 "새 탭"으로 읽혀서 버렸다. 돋보기는 찾기에 쓴다 — 전체 검색을 만들 때 둘을 가를 그림이 필요하다.
+    쪽을 펴는 것(작업 · 변경)만 표시(옮겨 다니는 파란 바탕)를 갖고, 배지는 "답을 기다린다" 하나에만 쓴다. 창이 낮으면 이름을 뺀다(`IsCompact`).
+  - **움직임**(`MotionBehavior`: 나타나기 · 맥박 · 번쩍임 · 배지): 상태가 바뀐 것을 알리는 데만 쓰고 200ms 안팎, Windows 의 애니메이션을 꺼 두었으면 곧바로 끝 모습. 패널의 **너비는 움직이지 않는다**
+    (터미널이 프레임마다 글을 다시 흘린다) — 너비는 한 번에 바꾸고 안의 내용만 민다. 새 움직임도 여기에 더한다.
+  - **메모 보내기**는 그 탭의 claude 가 입력을 받고 있을 때만 한다(`TerminalSession.ClaudeTakesTextAsync`: `sessions\<pid>.json` + 묶음 붙여넣기). 그 claude 가 **이 탭의 셸이 띄운 것**인지를 본다(`ProcessTree`) — 폴더나 대화 ID 로 찾으면 같은 폴더의 다른 탭을 이 탭으로 안다. claude 가 오류로 끝난 탭에는 셸이
+    남는데, 거기에 붙이면 인용한 소스 줄이 명령으로 실행된다(심사에서 재현). 탭에 글을 넣는 기능을 더할 때는 모두 이것을 거칠 것.
+  - **터미널은 창의 입력칸에 쓰는 동안 포커스를 가져가지 않는다**(`Controls/TypingPlace.cs`): 다른 앱에서 돌아오거나 · 보던 탭이 끝나거나 · 새 탭이 열려도. 가져가면 치던 글이 대화에 들어간다.
+    창의 다른 곳을 누르거나 단축키를 쓰면 쓰기를 마친 것으로 본다.
+  - **깃에서 잃기 쉬운 것**(심사에서 재현해 고침, `GitCareTests`): ① 합치기를 되돌리는 것(`merge --abort`)은 우리가 시작한 합치기일 때만 — 사용자가 하던 합치기를 지웠다. ② 덩어리 하나만
+    넘기는 패치는 머리의 줄 번호를 고쳐야 한다(`FileDiff.Patch`) — 안 그러면 같은 글이 되풀이되는 파일에서 오류 없이 다른 자리에 적용된다. 보이는 디프가 지금 파일과 다르면 하지 않는다.
+    ③ 브랜치에 없는 커밋이 있는 작업 폴더는 지우지 않는다. ④ 휴지통이 없는 자리(네트워크 · USB)의 파일은 `backups\discarded` 에 30일 둔다. ⑤ 사용자의 git 설정(`diff.noprefix` 등)과
+    같은 이름의 태그에 좌우되지 않게 늘 옵션과 `refs/heads/` 로 적는다. ⑥ git 은 그 폴더가 저장소의 맨 위일 때만 돌린다(`exact` — `.git` 을 잃은 작업 폴더에서는 위의 저장소에 커밋했다).
+    ⑦ 묶음 보기가 달린 목록에 하나씩 더하지 않는다(`ChangeRows.ReplaceAll` — 파일 2만 개에 1분 멈췄다).
+    ⑧ 안에 다른 저장소(무시되는 것 · 서브모듈 · 다른 작업 폴더)가 든 작업 폴더는 지우지 않는다. ⑨ `git worktree list` 의 첫 줄은 작업 폴더가 아닐 수 있다(서브모듈 · bare — `GitWorktree.IsBare`).
+    ⑩ 합치는 중의 [모두 빼기]는 겹친 파일을 두고 온다(`UnstageAllAsync` — 함께 빼면 표식이 든 채로 커밋된다).
+  - **모든 창 × 14개 언어 × 처음 크기 · 가장 좁은 크기에서 잘림 · 겹침 · 줄임표를 재는 시험**(`EveryWindowTests`, 쪽마다 20초~1분 반). 새 창이나 쪽을 만들면 거기에 더한다.
+  화면 확인: `--page terminal --panel changes|tasks|new --dir <저장소>` · `--task "<시킬 말>"`. 시험: `GitTests` · `WorkPanelTests` · `ToolRailTests` · `GitCareTests` · `TypingPlaceTests` · `EveryWindowTests`.
+  **안 해 본 것**: 진짜 원격 저장소에 올리기 · 받기(로컬 원격으로만), 마우스로 줄 고르기 · 경계 끌기, 진짜 입력기로 패널에 쓰기, 아주 큰 저장소.
+  **다음 단계(정한 것)**: 2 파일 탐색기 · 빠른 열기 · 전체 검색 · 편집 → 3 GitHub PR · 체크 · 리뷰 댓글, 커밋 메시지 · PR 초안을 claude 에게 → 4 미리보기 브라우저.
+
 ## 남은 일 / 다음 후보
 
 - **앱 안 탭에서 아직 사람 손으로 안 해 본 것(자동으로는 확인 못 함)**: ① **한글 입력기(IME)** — 실제 키 입력(SendInput)으로
@@ -1029,6 +1064,7 @@ powershell Installer\new-update-key.ps1                  # 자동 업데이트 �
   `--home <폴더> --data <폴더>` 는 사용자 홈·앱 데이터 폴더를 꾸며 놓은 폴더로 돌린다(`AppPaths.HomeOverride/DataOverride`) —
   실제 계정을 건드리지 않고 API 키 계정 같은 화면을 볼 수 있다(`--row <n>` = rowmenu 가 열 행, `--edit` = apikey 수정 화면).
   같은 두 속성을 켠 콘솔 하니스로 추가·전환·수정·삭제·되돌리기가 파일에 맞게 반영되는지도 확인했다.
+  **찍을 때는 늘 소프트웨어로 그린다**: 게임이 그래픽 카드를 쥔 동안 이 PC 에서는 새로 뜬 WPF 창이(아주 단순한 것도) 하얗게 비었다. 화면을 쓰는 중이면 `--offscreen`.
   **README 의 그림·움직이는 그림은 `powershell ci\demo\record.ps1` 한 번으로 다시 찍는다**(explorer-context-menu.png 만 손으로). 대화 창은 예시 계정의 탭 셋에서
   진짜 claude 가 로컬 응답 서버(`ci\demo\server.cs`, 정해 둔 답을 흘려보낸다)와 대화하는 것을 `ci\demo\record.cs` 가 60ms 마다 찍어 GIF 로 만든다
   (같은 색 256개 + 바뀐 곳만 담아 17초가 190KB). 화면 확인 옵션: `--demo-api <주소>`(구독 예시 계정이 그 서버와 대화) · `--type` 의 토막 앞머리
