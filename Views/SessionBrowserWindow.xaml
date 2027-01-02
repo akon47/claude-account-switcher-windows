@@ -8,7 +8,7 @@
     Title="{loc:Loc SessWinTitle}"
     Width="880"
     Height="560"
-    MinWidth="620"
+    MinWidth="760"
     MinHeight="400"
     ResizeMode="CanResize"
     WindowStartupLocation="CenterOwner"

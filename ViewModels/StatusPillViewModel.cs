@@ -228,7 +228,7 @@ public sealed partial class StatusPillViewModel : ObservableObject
         foreach (var row in Rows)
         {
             row.State = StateOf(row.Session, now);
-            row.StateText = RowText(row, now);
+            row.StateText = TextOf(row.Session, row.State, now);
             row.LimitNote = LowLimitText(row, now);
         }
 
@@ -302,19 +302,20 @@ public sealed partial class StatusPillViewModel : ObservableObject
             : null;
     }
 
-    private static string RowText(StatusPillRow row, DateTimeOffset now) => row.State switch
+    /// <summary>탭 하나의 상태를 짧게: "권한 확인" · "끝났어요" · "3분" · "쉬는 중".</summary>
+    public static string TextOf(TerminalSession session, PillState state, DateTimeOffset now) => state switch
     {
-        PillState.Limited => LimitResetsAt(row.Session, now) is { } reset
+        PillState.Limited => LimitResetsAt(session, now) is { } reset
             ? L.Tr("PillRowLimitReset", UsageFormatter.Remaining(reset - now))
             : L["PillLimit"],
-        PillState.Waiting => row.Session.Program switch
+        PillState.Waiting => session.Program switch
         {
             { Kind: ProgramStatus.Permission } => L["PillRowPermission"],
             { Kind: ProgramStatus.Question } => L["PillRowQuestion"],
             _ => L["PillRowBlocked"],
         },
         PillState.Done => L["PillRowDone"],
-        PillState.Working => ElapsedText(row.Session, now) ?? L["PillWorking"],
+        PillState.Working => ElapsedText(session, now) ?? L["PillWorking"],
         PillState.Idle => L["PillIdle"],
         _ => L["PillRowEnded"],
     };

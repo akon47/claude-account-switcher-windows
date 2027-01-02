@@ -29,48 +29,6 @@
     <ctrl:FloatingWindow.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
 
-        <!-- 탭의 상태 점: 대화 창의 탭에 찍히는 점과 같은 색·같은 뜻 -->
-        <DataTemplate x:Key="StateDot">
-            <Ellipse x:Name="Dot" Width="8" Height="8" Fill="{DynamicResource DimGrayBrush}" />
-            <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding State}" Value="Working">
-                    <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource AzureMistBrush}" />
-                    <DataTrigger.EnterActions>
-                        <BeginStoryboard x:Name="Pulse">
-                            <!-- 몇 시간씩 떠 있는 창이라 깜빡임은 초당 20장으로만 그린다 -->
-                            <Storyboard Timeline.DesiredFrameRate="20">
-                                <DoubleAnimation
-                                    Storyboard.TargetName="Dot"
-                                    Storyboard.TargetProperty="Opacity"
-                                    From="1"
-                                    To="0.3"
-                                    Duration="0:0:0.8"
-                                    AutoReverse="True"
-                                    RepeatBehavior="Forever"
-                                    />
-                            </Storyboard>
-                        </BeginStoryboard>
-                    </DataTrigger.EnterActions>
-                    <DataTrigger.ExitActions>
-                        <RemoveStoryboard BeginStoryboardName="Pulse" />
-                    </DataTrigger.ExitActions>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding State}" Value="Waiting">
-                    <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource AmberBrush}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding State}" Value="Done">
-                    <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource EmeraldBrush}" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding State}" Value="Ended">
-                    <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource VermilionBrush}" />
-                </DataTrigger>
-                <!-- 한도를 다 쓴 계정의 탭: 목록에서 남은 한도 0% 를 칠하는 색과 같다 -->
-                <DataTrigger Binding="{Binding State}" Value="Limited">
-                    <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource VermilionBrush}" />
-                </DataTrigger>
-            </DataTemplate.Triggers>
-        </DataTemplate>
-
         <!-- 유리 위의 누르는 자리: 바탕은 비워 두고, 올리면 흰 빛이 살짝 얹힌다 -->
         <Style x:Key="GlassButton" TargetType="{x:Type Button}">
             <Setter Property="Foreground" Value="{DynamicResource SoftAshBrush}" />

@@ -265,14 +265,21 @@
                                 Margin="0 0 12 0"
                                 Foreground="{DynamicResource WhiteBrush}"
                                 />
-                            <ComboBox
-                                Grid.Column="1"
-                                Width="220"
-                                HorizontalAlignment="Left"
-                                ItemsSource="{Binding TerminalFonts}"
-                                DisplayMemberPath="Display"
-                                SelectedItem="{Binding SelectedTerminalFont, Mode=TwoWay}"
-                                />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <ComboBox
+                                    Width="220"
+                                    ItemsSource="{Binding TerminalFonts}"
+                                    DisplayMemberPath="Display"
+                                    SelectedItem="{Binding SelectedTerminalFont, Mode=TwoWay}"
+                                    />
+                                <ComboBox
+                                    Width="62"
+                                    Margin="6 0 0 0"
+                                    ItemsSource="{Binding TerminalFontSizes}"
+                                    SelectedItem="{Binding TerminalFontSize, Mode=TwoWay}"
+                                    ToolTip="{loc:Loc SetTermFontSize}"
+                                    />
+                            </StackPanel>
                         </Grid>
                         <ctrl:WordWrapTextBlock Style="{StaticResource Hint}" Text="{loc:Loc SetTermFontDesc}" />
                         <CheckBox

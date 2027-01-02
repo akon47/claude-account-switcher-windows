@@ -288,6 +288,11 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
     /// <summary>사용자가 이 탭을 봤다(그 창이 앞으로 왔다 · 창에서 이 탭을 골랐다) — "안 보는 사이 끝남"을 끈다.</summary>
     public void MarkSeen() => HasUnread = false;
 
+    /// <summary>작업 패널에서 이 탭에 글을 넣었다 — 바로 이어 칠 수 있게 화면이 포커스를 받아야 한다.</summary>
+    public event Action? FocusRequested;
+
+    public void RequestFocus() => FocusRequested?.Invoke();
+
     /// <summary>보고 있지 않은 사이에 일이 끝났다(탭에 점으로 알린다). 탭을 보면 꺼진다.</summary>
     [ObservableProperty]
     private bool _hasUnread;
@@ -763,6 +768,27 @@ public sealed partial class TerminalSession : ObservableObject, IDisposable
         string.Concat(paths.Where(p => p.Length > 0 && !p.Contains('"') && !p.Any(char.IsControl))
             .Select(p => (p.All(c => char.IsLetterOrDigit(c) || c is '\\' or '/' or ':' or '.' or '-' or '_') ? p
                 : powerShell ? $"'{Launcher.PsQuote(p)}'" : $"\"{p}\"") + " "));
+
+    /// <summary>
+    /// 지금 이 탭에서 claude 가 입력을 받고 있는지. claude 가 오류로 끝난 탭에는 셸이 남는데, 거기에 여러 줄을 붙이면 줄마다 명령으로 실행된다.
+    /// 물음이 떠 있을 때도 아니다(붙인 글이 그 답이 된다). 폴더나 대화 ID 로 찾지 않고 이 탭의 셸이 띄운 claude 인지를 본다 —
+    /// 같은 폴더의 다른 탭에서 도는 claude 를 이 탭의 것으로 알면 셸에 붙이게 된다.
+    /// </summary>
+    public async Task<bool> ClaudeTakesTextAsync()
+    {
+        if (Kind != TerminalKind.Chat || IsExited || NeedsAttention || !_scanner.BracketedPaste || _pty is not { ProcessId: > 0 and var shell }) return false;
+        string dir = Profile.ConfigDir;
+        bool ready = await Task.Run(() =>
+        {
+            try
+            {
+                var own = ClaudeSessions.LiveSessions(dir).Where(s => ProcessTree.IsWithin(s.Pid, shell)).ToList();
+                return own.Count > 0 && !own.Any(s => s.AsksUser);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        });
+        return ready && !IsExited && !NeedsAttention && _scanner.BracketedPaste;
+    }
 
     /// <summary>클립보드 글을 붙여넣는다. 프로그램이 묶음 붙여넣기를 켜 두었으면 표식으로 감싼다(여러 줄이 한 번에 실행되지 않게).</summary>
     public void Paste(string text)

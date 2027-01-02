@@ -8,14 +8,15 @@
     xmlns:ctrl="clr-namespace:ClaudeAccountSwitcher.Controls"
     xmlns:loc="clr-namespace:ClaudeAccountSwitcher.Localization"
     xmlns:term="clr-namespace:ClaudeAccountSwitcher.Services.Terminal"
+    xmlns:views="clr-namespace:ClaudeAccountSwitcher.Views"
     xmlns:vm="clr-namespace:ClaudeAccountSwitcher.ViewModels"
     mc:Ignorable="d"
     Title="{loc:Loc TermWindowTitle}"
     Icon="pack://application:,,,/Resources/app.ico"
     Width="1100"
     Height="700"
-    MinWidth="560"
-    MinHeight="360"
+    MinWidth="{Binding Panel.LeastWindowWidth, FallbackValue=560}"
+    MinHeight="400"
     ResizeMode="CanResize"
     CanFullScreen="True"
     FullScreenTip="{loc:Loc TermFullScreen}"
@@ -27,6 +28,7 @@
     >
     <ctrl:ThemedWindow.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <ctrl:WidthLeftConverter x:Key="WidthLeft" />
 
         <!-- 상태 막대의 버튼(폴더 열기 · 다른 계정으로 이어하기): 올리면 막대 높이를 꽉 채우는 네모로 밝아진다.
              막대에 붙어 있는 항목이라 모서리를 둥글리지 않는다 — 알약 모양은 막대 안에서 따로 떠 보인다. -->
@@ -211,6 +213,112 @@
             </StackPanel>
         </DataTemplate>
 
+        <!-- 탭의 메뉴(우클릭 · 탭 줄의 ⋯). 연 곳의 DataContext 가 탭, Tag 가 창이다 -->
+        <ContextMenu
+            x:Key="TabMenu"
+            x:Shared="False"
+            b:MenuBehaviors.OpenedCommandParameter="{Binding}"
+            b:MenuBehaviors.OpenedCommand="{Binding PlacementTarget.Tag.TabMenuOpenedCommand, RelativeSource={RelativeSource Self}}"
+            >
+            <MenuItem
+                Header="{loc:Loc TermDuplicate}"
+                InputGestureText="Ctrl+Shift+T"
+                Command="{Binding PlacementTarget.Tag.DuplicateCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding}"
+                />
+            <MenuItem
+                Header="{loc:Loc TermSplitRight}"
+                InputGestureText="Ctrl+Shift+D"
+                Command="{Binding PlacementTarget.Tag.SplitRightCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding}"
+                />
+            <MenuItem
+                Header="{loc:Loc TermSplitDown}"
+                InputGestureText="Alt+Shift+D"
+                Command="{Binding PlacementTarget.Tag.SplitDownCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding}"
+                />
+            <!-- 같은 저장소의 따로 떨어진 작업 폴더에서(git 저장소일 때만) -->
+            <MenuItem
+                Header="{loc:Loc TermWorktree}"
+                ToolTip="{loc:Loc TermWorktreeTip}"
+                Visibility="{Binding PlacementTarget.Tag.CanOpenWorktree, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                Command="{Binding PlacementTarget.Tag.OpenWorktreeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding}"
+                />
+            <Separator />
+            <MenuItem
+                Header="{loc:Loc TermMoveRight}"
+                Command="{Binding PlacementTarget.Tag.MoveRightCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding}"
+                />
+            <MenuItem
+                Header="{loc:Loc TermMoveDown}"
+                Command="{Binding PlacementTarget.Tag.MoveDownCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding}"
+                />
+            <MenuItem
+                Header="{loc:Loc TermDetach}"
+                Command="{Binding PlacementTarget.Tag.DetachCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding}"
+                />
+            <MenuItem
+                Header="{loc:Loc TermZoomPane}"
+                InputGestureText="Ctrl+Shift+M"
+                Command="{Binding PlacementTarget.Tag.ToggleZoomCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding}"
+                />
+            <MenuItem
+                Header="{loc:Loc TermEqualizePanes}"
+                Command="{Binding PlacementTarget.Tag.EqualizePanesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                />
+            <Separator />
+            <!-- 한도를 다 썼을 때: 이 대화를 다른 계정으로 넘겨 같은 칸에서 이어한다 -->
+            <MenuItem
+                Header="{loc:Loc TermContinue}"
+                ItemsSource="{Binding PlacementTarget.Tag.ContinueMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                ItemContainerStyle="{StaticResource MenuEntryStyle}"
+                />
+            <MenuItem
+                Header="{loc:Loc KeysFind}"
+                InputGestureText="Ctrl+Shift+F"
+                Command="{Binding PlacementTarget.Tag.FindCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding}"
+                />
+            <MenuItem
+                Header="{loc:Loc CtxRename}"
+                InputGestureText="F2"
+                Command="{Binding PlacementTarget.Tag.RenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding}"
+                />
+            <MenuItem
+                Header="{Binding PlacementTarget.Tag.FolderAccountText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                IsChecked="{Binding PlacementTarget.Tag.IsFolderAccountSet, RelativeSource={RelativeSource AncestorType=ContextMenu}, Mode=OneWay}"
+                Command="{Binding PlacementTarget.Tag.ToggleFolderAccountCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding}"
+                />
+            <MenuItem
+                Header="{loc:Loc CtxOpenFolder}"
+                Command="{Binding PlacementTarget.Tag.OpenFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding}"
+                />
+            <Separator />
+            <!-- 대화를 이은 채 claude 만 다시 켠다(새 MCP 서버 · 설정을 읽게) -->
+            <MenuItem
+                Header="{loc:Loc TermRestart}"
+                ToolTip="{loc:Loc TermRestartTip}"
+                Visibility="{Binding PlacementTarget.Tag.CanRestart, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                Command="{Binding PlacementTarget.Tag.RestartCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding}"
+                />
+            <MenuItem
+                Header="{loc:Loc TermCloseTab}"
+                InputGestureText="Ctrl+Shift+W"
+                Command="{Binding PlacementTarget.Tag.CloseCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                CommandParameter="{Binding}"
+                />
+        </ContextMenu>
+
         <!-- 탭 하나. DataContext 는 TerminalSession, 명령은 Tag 에 실어 둔 창의 뷰모델에 있다(메뉴는 시각 트리 밖이라 Tag 를 거친다). -->
         <DataTemplate x:Key="TabTemplate" DataType="{x:Type term:TerminalSession}">
             <Border
@@ -224,6 +332,7 @@
                 Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
                 ToolTip="{Binding TabTip}"
                 ctrl:TabDrag.Role="Tab"
+                ContextMenu="{StaticResource TabMenu}"
                 >
                 <Border.InputBindings>
                     <MouseBinding
@@ -243,110 +352,6 @@
                         CommandParameter="{Binding}"
                         />
                 </Border.InputBindings>
-                <Border.ContextMenu>
-                    <ContextMenu
-                        b:MenuBehaviors.OpenedCommandParameter="{Binding}"
-                        b:MenuBehaviors.OpenedCommand="{Binding PlacementTarget.Tag.TabMenuOpenedCommand, RelativeSource={RelativeSource Self}}"
-                        >
-                        <MenuItem
-                            Header="{loc:Loc TermDuplicate}"
-                            InputGestureText="Ctrl+Shift+T"
-                            Command="{Binding PlacementTarget.Tag.DuplicateCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            CommandParameter="{Binding}"
-                            />
-                        <MenuItem
-                            Header="{loc:Loc TermSplitRight}"
-                            InputGestureText="Ctrl+Shift+D"
-                            Command="{Binding PlacementTarget.Tag.SplitRightCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            CommandParameter="{Binding}"
-                            />
-                        <MenuItem
-                            Header="{loc:Loc TermSplitDown}"
-                            InputGestureText="Alt+Shift+D"
-                            Command="{Binding PlacementTarget.Tag.SplitDownCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            CommandParameter="{Binding}"
-                            />
-                        <!-- 같은 저장소의 따로 떨어진 작업 폴더에서(git 저장소일 때만) -->
-                        <MenuItem
-                            Header="{loc:Loc TermWorktree}"
-                            ToolTip="{loc:Loc TermWorktreeTip}"
-                            Visibility="{Binding PlacementTarget.Tag.CanOpenWorktree, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
-                            Command="{Binding PlacementTarget.Tag.OpenWorktreeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            CommandParameter="{Binding}"
-                            />
-                        <Separator />
-                        <MenuItem
-                            Header="{loc:Loc TermMoveRight}"
-                            Command="{Binding PlacementTarget.Tag.MoveRightCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            CommandParameter="{Binding}"
-                            />
-                        <MenuItem
-                            Header="{loc:Loc TermMoveDown}"
-                            Command="{Binding PlacementTarget.Tag.MoveDownCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            CommandParameter="{Binding}"
-                            />
-                        <MenuItem
-                            Header="{loc:Loc TermDetach}"
-                            Command="{Binding PlacementTarget.Tag.DetachCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            CommandParameter="{Binding}"
-                            />
-                        <MenuItem
-                            Header="{loc:Loc TermZoomPane}"
-                            InputGestureText="Ctrl+Shift+M"
-                            Command="{Binding PlacementTarget.Tag.ToggleZoomCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            CommandParameter="{Binding}"
-                            />
-                        <MenuItem
-                            Header="{loc:Loc TermEqualizePanes}"
-                            Command="{Binding PlacementTarget.Tag.EqualizePanesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            />
-                        <Separator />
-                        <!-- 한도를 다 썼을 때: 이 대화를 다른 계정으로 넘겨 같은 칸에서 이어한다 -->
-                        <MenuItem
-                            Header="{loc:Loc TermContinue}"
-                            ItemsSource="{Binding PlacementTarget.Tag.ContinueMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            ItemContainerStyle="{StaticResource MenuEntryStyle}"
-                            />
-                        <MenuItem
-                            Header="{loc:Loc KeysFind}"
-                            InputGestureText="Ctrl+Shift+F"
-                            Command="{Binding PlacementTarget.Tag.FindCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            CommandParameter="{Binding}"
-                            />
-                        <MenuItem
-                            Header="{loc:Loc CtxRename}"
-                            InputGestureText="F2"
-                            Command="{Binding PlacementTarget.Tag.RenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            CommandParameter="{Binding}"
-                            />
-                        <MenuItem
-                            Header="{Binding PlacementTarget.Tag.FolderAccountText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            IsChecked="{Binding PlacementTarget.Tag.IsFolderAccountSet, RelativeSource={RelativeSource AncestorType=ContextMenu}, Mode=OneWay}"
-                            Command="{Binding PlacementTarget.Tag.ToggleFolderAccountCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            CommandParameter="{Binding}"
-                            />
-                        <MenuItem
-                            Header="{loc:Loc CtxOpenFolder}"
-                            Command="{Binding PlacementTarget.Tag.OpenFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            CommandParameter="{Binding}"
-                            />
-                        <Separator />
-                        <!-- 대화를 이은 채 claude 만 다시 켠다(새 MCP 서버 · 설정을 읽게) -->
-                        <MenuItem
-                            Header="{loc:Loc TermRestart}"
-                            ToolTip="{loc:Loc TermRestartTip}"
-                            Visibility="{Binding PlacementTarget.Tag.CanRestart, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
-                            Command="{Binding PlacementTarget.Tag.RestartCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            CommandParameter="{Binding}"
-                            />
-                        <MenuItem
-                            Header="{loc:Loc TermCloseTab}"
-                            InputGestureText="Ctrl+Shift+W"
-                            Command="{Binding PlacementTarget.Tag.CloseCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                            CommandParameter="{Binding}"
-                            />
-                    </ContextMenu>
-                </Border.ContextMenu>
                 <Grid>
                     <!-- 봐 달라는 탭: 작업 표시줄의 단추처럼 다섯 번 깜빡인 뒤 색이 칠해진 채로 남는다(그 탭을 열면 꺼진다) -->
                     <Border
@@ -430,24 +435,7 @@
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsBusy}" Value="True">
                     <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource AzureMistBrush}" />
-                    <DataTrigger.EnterActions>
-                        <BeginStoryboard x:Name="Pulse">
-                            <Storyboard>
-                                <DoubleAnimation
-                                    Storyboard.TargetName="Dot"
-                                    Storyboard.TargetProperty="Opacity"
-                                    From="1"
-                                    To="0.35"
-                                    Duration="0:0:0.7"
-                                    AutoReverse="True"
-                                    RepeatBehavior="Forever"
-                                    />
-                            </Storyboard>
-                        </BeginStoryboard>
-                    </DataTrigger.EnterActions>
-                    <DataTrigger.ExitActions>
-                        <RemoveStoryboard BeginStoryboardName="Pulse" />
-                    </DataTrigger.ExitActions>
+                    <Setter TargetName="Dot" Property="b:MotionBehavior.Pulse" Value="True" />
                 </DataTrigger>
                 <!-- 안 보는 사이 끝났다: 초록 -->
                 <DataTrigger Binding="{Binding HasUnread}" Value="True">
@@ -594,6 +582,21 @@
                                 >
                                 <Path Style="{DynamicResource ChevronGlyphStyle}" />
                             </Button>
+                            <!-- 보고 있는 탭의 메뉴. 우클릭을 몰라도 쓸 수 있게 -->
+                            <Button
+                                Width="25"
+                                Height="25"
+                                Margin="1 1 0 0"
+                                DataContext="{Binding Selected}"
+                                IsEnabled="{Binding IsSelected, FallbackValue=False}"
+                                Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
+                                Style="{DynamicResource IconButtonStyle}"
+                                ToolTip="{loc:Loc TermTabMenu}"
+                                ContextMenu="{StaticResource TabMenu}"
+                                b:MenuBehaviors.IsDropDown="True"
+                                Content="&#xE712;"
+                                FontSize="12"
+                                />
                             <!-- 이 칸만 크게 보는 중: 다른 칸이 가려져 있음을 알리고 되돌리는 곳 -->
                             <Button
                                 Height="23"
@@ -674,6 +677,9 @@
         <KeyBinding Key="Z" Modifiers="Ctrl+Shift" Command="{Binding ReopenClosedCommand}" />
         <KeyBinding Key="A" Modifiers="Ctrl+Shift" Command="{Binding NextWaitingCommand}" />
         <KeyBinding Key="F" Modifiers="Ctrl+Shift" Command="{Binding FindCommand}" />
+        <KeyBinding Key="N" Modifiers="Ctrl+Shift" Command="{Binding Panel.Tasks.ComposeCommand}" />
+        <KeyBinding Key="G" Modifiers="Ctrl+Shift" Command="{Binding Panel.ToggleCommand}" CommandParameter="{x:Static vm:WorkPage.Changes}" />
+        <KeyBinding Key="J" Modifiers="Ctrl+Shift" Command="{Binding Panel.ToggleCommand}" CommandParameter="{x:Static vm:WorkPage.Tasks}" />
         <KeyBinding Key="F11" Command="{x:Static ctrl:ThemedWindow.ToggleFullScreenCommand}" />
         <KeyBinding Key="F1" Command="{Binding ShowShortcutsCommand}" />
         <KeyBinding Key="D1" Modifiers="Ctrl" Command="{Binding GoToTabCommand}" CommandParameter="1" />
@@ -696,14 +702,43 @@
         <KeyBinding Key="D0" Modifiers="Ctrl" Command="{Binding ZoomResetCommand}" />
     </ctrl:ThemedWindow.InputBindings>
 
-    <Grid>
+    <Grid x:Name="Body">
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- 칸의 나무: 탭 묶음 하나이거나, 좌우·상하로 나눈 칸들 -->
-        <ContentControl Grid.Row="0" Content="{Binding View}" Focusable="False" />
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="220" />
+                <ColumnDefinition Width="{Binding Panel.SplitterWidth}" />
+                <!-- 넓은 창에서 늘려 둔 너비가 좁은 창에서 도구 줄을 밀어내지 않게: 칸(220) + 경계(5) + 도구 줄(84)은 남긴다.
+                     바깥 Grid 의 너비로 잰다 — 이 Grid 는 내용이 넘치면 스스로 그만큼 넓어져 줄어든 것을 모른다 -->
+                <ColumnDefinition Width="{Binding Panel.Width, Mode=TwoWay}" MinWidth="{Binding Panel.LeastWidth}" MaxWidth="{Binding ActualWidth, ElementName=Body, Converter={StaticResource WidthLeft}, ConverterParameter=309}" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ContentControl Content="{Binding View}" Focusable="False" />
+            <GridSplitter
+                Grid.Column="1"
+                HorizontalAlignment="Stretch"
+                Background="{DynamicResource ControlBackgroundBrush}"
+                BorderBrush="{DynamicResource CharcoalAshBrush}"
+                BorderThickness="1 0 0 0"
+                Focusable="False"
+                ResizeBehavior="PreviousAndNext"
+                Visibility="{Binding Panel.IsOpen, Converter={StaticResource BoolToVisibility}}"
+                />
+            <!-- 작업 패널: 여러 일의 상태와, 보고 있는 일이 바꾼 것. 터미널은 자식 창이라 그 위에 겹치지 않고 옆에 둔다 -->
+            <views:WorkPanel
+                Grid.Column="2"
+                DataContext="{Binding Panel}"
+                Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibility}}"
+                b:ShownBehavior.IsTracked="True"
+                b:ShownBehavior.IsShown="{Binding IsShown}"
+                />
+            <views:ToolRail Grid.Column="3" OpenPage="{Binding Panel.OpenPage}" />
+        </Grid>
 
         <!-- 상태 막대: 왼쪽 = 누구로 어디서(플랜 · 계정 · 폴더), 오른쪽 = 지금 상태(모델 · 컨텍스트 · 남은 한도) -->
         <Border

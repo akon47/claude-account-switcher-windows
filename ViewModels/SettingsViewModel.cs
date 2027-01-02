@@ -307,6 +307,16 @@ public sealed partial class SettingsViewModel : ObservableObject
         Services.Terminal.TerminalAppearance.FontFamily = value.Name; // 열려 있는 탭이 바로 따라온다
     }
 
+    public IReadOnlyList<int> TerminalFontSizes { get; } =
+        [.. Enumerable.Range(Services.Terminal.TerminalAppearance.MinFontSize, Services.Terminal.TerminalAppearance.MaxFontSize - Services.Terminal.TerminalAppearance.MinFontSize + 1)];
+
+    /// <summary>탭의 글자 크기. 열려 있는 탭이 바로 따라오고, 값은 앱이 적는다(Ctrl + 휠과 같은 길).</summary>
+    public int TerminalFontSize
+    {
+        get => Services.Terminal.TerminalAppearance.FontSize;
+        set => Services.Terminal.TerminalAppearance.FontSize = (short)value;
+    }
+
     public bool KeepAwakeWhileWorking
     {
         get => _store.Data.KeepAwakeWhileWorking;

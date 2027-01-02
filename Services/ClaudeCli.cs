@@ -201,6 +201,12 @@ public static partial class ClaudeCli
         return true;
     }
 
+    /// <summary>git.exe 의 전체 경로(PATH → 기본 설치 위치). 없으면 null.</summary>
+    public static string? LocateGit() =>
+        CandidateDirs().Append(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "cmd"))
+            .Append(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Git", "cmd"))
+            .Select(d => Path.Combine(d, "git.exe")).FirstOrDefault(File.Exists);
+
     /// <summary>
     /// Git for Windows 의 bash.exe. claude 는 없으면 PowerShell 도구로 동작하므로(선택 사항) 안내에만 쓴다.
     /// claude 와 같은 규칙으로 찾는다: CLAUDE_CODE_GIT_BASH_PATH → PATH 의 git.exe 에서 거슬러 올라간 bin\bash.exe → 기본 설치 위치.

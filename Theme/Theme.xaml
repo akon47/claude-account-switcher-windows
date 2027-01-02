@@ -8,6 +8,7 @@
     <ResourceDictionary.MergedDictionaries>
         <theming:SharedBrushes />
         <ResourceDictionary Source="pack://application:,,,/Theme/Effects.xaml" />
+        <ResourceDictionary Source="pack://application:,,,/Theme/Icons.xaml" />
         <ResourceDictionary Source="pack://application:,,,/Theme/Controls.xaml" />
     </ResourceDictionary.MergedDictionaries>
 </ResourceDictionary>

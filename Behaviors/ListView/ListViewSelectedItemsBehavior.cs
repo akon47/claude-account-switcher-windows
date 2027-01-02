@@ -5,7 +5,7 @@ using System.Windows.Controls;
 namespace ClaudeAccountSwitcher.Behaviors;
 
 /// <summary>
-/// ListView 의 다중 선택(SelectedItems)을 VM 의 컬렉션으로 밀어넣는 첨부 동작.
+/// ListView · ListBox 의 다중 선택(SelectedItems)을 VM 의 컬렉션으로 밀어넣는 첨부 동작.
 /// SelectedItems 는 바인딩 불가한 읽기전용이라, SelectionChanged 마다 대상 IList 를 다시 채운다.
 /// 코드비하인드 없이 다중 선택을 VM 으로 노출한다.
 /// </summary>
@@ -21,7 +21,7 @@ public static class ListViewSelectedItemsBehavior
 
     private static void OnBoundSelectionChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
-        if (d is not ListView list) return;
+        if (d is not ListBox list) return;
 
         list.SelectionChanged -= OnSelectionChanged;
         if (e.NewValue is IList) list.SelectionChanged += OnSelectionChanged;
@@ -29,7 +29,7 @@ public static class ListViewSelectedItemsBehavior
 
     private static void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        var list = (ListView)sender;
+        var list = (ListBox)sender;
         var target = GetBoundSelection(list);
         if (target is null) return;
 

@@ -82,10 +82,11 @@ public sealed class UsageChart : FrameworkElement
         // 날짜 눈금: 자정마다(한 달이면 닷새마다). 글자가 겹치지 않을 만큼만.
         int days = (int)Math.Round((model.To - model.From).TotalDays), step = days > 10 ? 5 : 1;
         var culture = CultureInfo.GetCultureInfo(LocalizationManager.Instance.Culture);
+        string shortDate = culture.DateTimeFormat.ShortDatePattern, monthDay = shortDate.IndexOf('d') < shortDate.IndexOf('M') ? "d/M" : "M/d"; // 1월 2일을 2월 1일로 읽지 않게
         for (var day = model.To.LocalDateTime.Date; day > model.From.LocalDateTime; day = day.AddDays(-step))
         {
             double x = X(new DateTimeOffset(day));
-            var label = Text(day.ToString(days > 10 ? "M/d" : "M/d ddd", culture), 11, muted);
+            var label = Text(day.ToString(days > 10 ? monthDay : monthDay + " ddd", culture), 11, muted);
             dc.DrawLine(grid, new Point(Math.Round(x) + 0.5, Top + height), new Point(Math.Round(x) + 0.5, Top + height + 4));
             if (x - label.Width / 2 >= Left - 10 && x + label.Width / 2 <= ActualWidth) dc.DrawText(label, new Point(x - label.Width / 2, Top + height + 6));
         }
@@ -119,7 +120,7 @@ public sealed class UsageChart : FrameworkElement
             dc.DrawLine(new Pen(muted, 1), new Point(Math.Round(p.X) + 0.5, Top), new Point(Math.Round(p.X) + 0.5, Top + height));
             Dot(p);
             var value = Text($"{hover.Percent:0}%", 13, text, FontWeights.SemiBold);
-            var when = Text($"{hover.At.LocalDateTime.ToString("M/d ddd", culture)} {hover.At.LocalDateTime.ToString("t", culture)}", 11, muted);
+            var when = Text($"{hover.At.LocalDateTime.ToString(monthDay + " ddd", culture)} {hover.At.LocalDateTime.ToString("t", culture)}", 11, muted);
             double w = Math.Max(value.Width, when.Width) + 20, h = value.Height + when.Height + 12;
             double x = p.X + 12 + w > ActualWidth ? p.X - 12 - w : p.X + 12;
             double y = Math.Clamp(p.Y - h / 2, 0, ActualHeight - h);

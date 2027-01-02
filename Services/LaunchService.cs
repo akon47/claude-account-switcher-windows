@@ -260,7 +260,9 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
     /// <summary>지정 폴더에서 이 계정으로 새 창(또는 탭)을 띄운다. claude 설치나 스킵권한을 묻는 단계에서 취소하면 false.</summary>
     /// <param name="askFolderAccount">폴더에 다른 계정을 정해 뒀으면 물을지. 이미 그 계정으로 쓰고 있는 탭을 하나 더 열 때는 묻지 않는다.</param>
     /// <param name="worktree">git worktree 에서 시작할지(<see cref="Launcher.PrepareInProfile"/>).</param>
-    public async Task<bool> LaunchNewWindowAsync(Profile p, string workingDir, bool? inApp = null, bool askFolderAccount = true, bool worktree = false)
+    /// <param name="task">탭에 붙일 이름과 claude 에게 처음 시킬 말.</param>
+    public async Task<bool> LaunchNewWindowAsync(Profile p, string workingDir, bool? inApp = null, bool askFolderAccount = true, bool worktree = false,
+        TaskStart? task = null)
     {
         if (!await cli.EnsureInstalledAsync()) return false;
         if (!await FolderProbe.ExistsAsync(workingDir))
@@ -276,9 +278,22 @@ public sealed class LaunchService(ProfileStore store, SessionStore sessions, IDi
         PrepareConfig(p);
         bool tab = OpensInApp(inApp);
         bool admin = !tab && store.Data.RunAsAdmin;
-        if (!Run(p, Launcher.PrepareInProfile(p, workingDir, store.Data.Shell, skip, store.Data.StatusLine, statusBridge: tab || FeedsTabs(p), runAsAdmin: admin, worktree: worktree, closeOnExit: tab),
+        string? prompt = task?.Prompt;
+        if (prompt is not null && !Launcher.CanPassPrompt)
+        {
+            // npm 으로 설치한 claude 는 배치 파일이라 여러 줄이나 따옴표가 든 말을 그대로 넘길 수 없다.
+            if (!ClipboardHelper.TrySetText(prompt))
+            {
+                dialogs.ShowError(L["WorkCopyFailed"]);
+                return false;
+            }
+            dialogs.ShowInfo(L["WorkNewTask"], L["WorkPromptCopied"]);
+            prompt = null;
+        }
+        if (!Run(p, Launcher.PrepareInProfile(p, workingDir, store.Data.Shell, skip, store.Data.StatusLine, statusBridge: tab || FeedsTabs(p), runAsAdmin: admin, worktree: worktree, closeOnExit: tab, prompt: prompt),
                 TerminalKind.Chat, tab, admin, out var session)) return false;
-        if (worktree && session is not null) session.CustomName = L.Tr("TermWorktreeName", session.FolderName);
+        if (task is not null && session is not null) session.CustomName = task.Name;
+        else if (worktree && session is not null) session.CustomName = L.Tr("TermWorktreeName", session.FolderName);
         store.Data.LastWorkingDir = workingDir;
         RememberFolder(workingDir);
         p.LastUsed = DateTime.Now;

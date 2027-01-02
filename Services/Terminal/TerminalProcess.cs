@@ -14,6 +14,9 @@ public interface ITerminalProcess
     /// <summary>앱이 꺼져도 프로그램이 살아 있는지(호스트가 쥐고 있다).</summary>
     bool SurvivesApp { get; }
 
+    /// <summary>띄운 프로그램(셸)의 프로세스 번호. 아직 모르면 0.</summary>
+    int ProcessId { get; }
+
     void Write(ReadOnlySpan<byte> data);
 
     void Resize(int columns, int rows);
@@ -29,6 +32,8 @@ public interface ITerminalProcess
 public sealed class LocalTerminal(PseudoConsole console) : ITerminalProcess
 {
     public bool SurvivesApp => false;
+
+    public int ProcessId => console.ProcessId;
 
     public void Write(ReadOnlySpan<byte> data) => console.Write(data);
 
@@ -68,6 +73,8 @@ public sealed class HostedTerminal : ITerminalProcess
     }
 
     public bool SurvivesApp => true;
+
+    public int ProcessId { get; private set; }
 
     /// <summary>
     /// 호스트를 띄워 프로그램을 시작하고 붙는다.
@@ -187,6 +194,7 @@ public sealed class HostedTerminal : ITerminalProcess
             while (HostProtocol.ReadAsync(_pipe).AsTask().GetAwaiter().GetResult() is var (type, payload))
             {
                 if (type == HostProtocol.Output) _onOutput(payload);
+                else if (type == HostProtocol.Hello) ProcessId = JsonSerializer.Deserialize(payload, HostJsonContext.Default.HostHello)?.ProcessId ?? 0;
                 else if (type == HostProtocol.Exit && payload.Length >= 4)
                 {
                     exitCode = BitConverter.ToInt32(payload, 0);
@@ -194,7 +202,7 @@ public sealed class HostedTerminal : ITerminalProcess
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException or JsonException)
         {
             // 통로가 끊겼다: 우리가 떠났거나(Detach), 호스트가 사라졌다
         }

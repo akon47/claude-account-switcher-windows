@@ -107,6 +107,7 @@ public partial class App : Application
             staged.RestartRequested -= RestartForUpdate;
         }
         _store.FinishInterruptedSwitch(); // 기본 계정을 바꾸다 꺼졌으면 마저
+        Launcher.PrunePrompts();
         _store.PruneOrphanDirs();   // 목록에 없고 데이터도 없는 빈 프로필 폴더 정리
         ProfileStore.PurgeDeleted(); // 30일 지난 삭제 보관 폴더 정리
         Theming.ThemeManager.Apply(_store.Data.Theme); // 창을 만들기 전에(밝게·어둡게·Windows 설정 따라가기)
@@ -1164,6 +1165,8 @@ public partial class App : Application
         int pi = Array.IndexOf(args, "--page");
         string page = pi >= 0 && pi + 1 < args.Length ? args[pi + 1] : "main";
 
+        // 게임처럼 그래픽 카드를 쥔 프로그램이 돌면 새 WPF 창이 비어 나오는 PC 가 있다 — 찍을 때는 늘 소프트웨어로 그린다.
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         AppPaths.IsReadOnly = true;
         TerminalHostLocator.Disabled = true; // 찍고 곧 끝나는 실행이라 호스트를 남기지 않는다(탭의 프로그램은 앱과 함께 끝난다)
         AppPaths.HomeOverride = Option("--home");
@@ -1236,7 +1239,7 @@ public partial class App : Application
             "approval" => new ApprovalWindow { DataContext = SampleApproval() },
             "pill" => SamplePill(Option("--state") ?? "mixed", int.TryParse(Option("--tabs"), out int pillTabs) ? pillTabs : 4, args.Contains("--expand"), Option("--corner")),
             "apikey" => new ApiKeyDialog { DataContext = SampleApiKey(args.Contains("--edit")) },
-            "terminal" => OpenSampleTerminal(Option("--run"), Option("--dir"), int.TryParse(Option("--row"), out int tabRow) ? tabRow : 0,
+            "terminal" => OpenSampleTerminal(Option("--run"), Option("--task"), Option("--dir"), int.TryParse(Option("--row"), out int tabRow) ? tabRow : 0,
                 int.TryParse(Option("--tabs"), out int tabs) ? tabs : 1, Option("--split")),
             _ => _services.GetRequiredService<MainWindow>(),
         };
@@ -1269,6 +1272,8 @@ public partial class App : Application
             window.Topmost = true;
         }
         window.Show();
+        // --offscreen: 쓰고 있는 화면을 가리지 않게 화면 밖에 띄운다.
+        if (args.Contains("--offscreen")) (window.WindowStartupLocation, window.Left, window.Top) = (WindowStartupLocation.Manual, -4000, -4000);
         // --dpi 120|144|…: 그 배율의 모니터에 있는 것처럼 그린다(시스템이 창을 다른 모니터로 옮겼을 때 보내는 것과 같은 신호를 준다).
         if (int.TryParse(Option("--dpi"), out int askedDpi)) SimulateDpi(window, askedDpi);
 
@@ -1288,6 +1293,12 @@ public partial class App : Application
                 {
                     ShowSampleStage(update, stage);
                     await Task.Delay(600);
+                }
+                // --panel changes|tasks|new: 작업 패널을 편다.
+                if (Option("--panel") is { } panel && window.DataContext is TerminalWindowViewModel { Panel: { } work })
+                {
+                    if (panel == "new") work.Tasks.ComposeCommand.Execute(null);
+                    else (work.Page, work.IsOpen) = (panel == "tasks" ? WorkPage.Tasks : WorkPage.Changes, true);
                 }
                 if (page == "terminal") await RenderTerminalAsync(window, output, int.TryParse(Option("--wait"), out int wait) ? wait : 3000, Option("--type"), Option("--drop"), Option("--dropfiles"), Option("--answer"), args.Contains("--runcommand"), args.Contains("--tabmenu"), Option("--clickpath"), Option("--compose"), Option("--mcp"), Option("--then"), Option("--tabstate"));
                 else if (page == "rowmenu") await RenderRowMenuAsync(window, output, int.TryParse(Option("--row"), out int row) ? row : 0);
@@ -1460,7 +1471,7 @@ public partial class App : Application
         }
     }
 
-    private Window OpenSampleTerminal(string? run, string? dir, int row, int tabs, string? split)
+    private Window OpenSampleTerminal(string? run, string? task, string? dir, int row, int tabs, string? split)
     {
         _store.RefreshAll(); // 이메일·플랜을 파일에서 읽어 온다(평소에는 트레이 메뉴를 만들 때 한다)
         string cwd = dir is not null && Directory.Exists(dir) ? dir : AppPaths.UserHome;
@@ -1480,7 +1491,7 @@ public partial class App : Application
         {
             var p = _store.Data.Profiles.ElementAtOrDefault(same ? row : row + i) ?? new Profile { Name = "Claude" };
             ShellCommand command = run is null
-                ? Launcher.PrepareInProfile(p, cwd, _store.Data.Shell, skipPermissions: false, _store.Data.StatusLine, statusBridge: true, closeOnExit: true)
+                ? Launcher.PrepareInProfile(p, cwd, _store.Data.Shell, skipPermissions: false, _store.Data.StatusLine, statusBridge: true, closeOnExit: true, prompt: task)
                 : new ShellCommand("cmd.exe", "/D /K " + run, cwd, null);
             // 진짜 claude 를 띄울 때는 평소의 탭처럼 "답을 기다린다" 훅도 건다(상태는 <png>.state.txt 로 남는다).
             if (run is null) AttentionHooks.Ensure(p, enabled: true);

@@ -9,7 +9,7 @@ namespace ClaudeAccountSwitcher.Services;
 /// 만들고 사용량도 꾸며서 준다 — 실제 계정·이메일이 그림에 들어가지 않고, 서버에 묻지 않으며, 누가 찍어도 같은 그림이 나온다.
 /// 홈·데이터 폴더를 통째로 임시 폴더로 돌리므로(<see cref="AppPaths.HomeOverride"/>) 실제 목록과 로그인은 건드리지 않는다.
 /// </summary>
-internal static class DemoData
+public static class DemoData
 {
     /// <summary>홈·데이터 폴더를 임시 폴더로 돌린다(목록을 읽기 전에 부른다). 끝나고 지울 폴더를 돌려준다.</summary>
     public static string Redirect()

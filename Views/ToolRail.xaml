@@ -1,0 +1,188 @@
+<UserControl
+    x:Class="ClaudeAccountSwitcher.Views.ToolRail"
+    x:Name="Rail"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:b="clr-namespace:ClaudeAccountSwitcher.Behaviors"
+    xmlns:ctrl="clr-namespace:ClaudeAccountSwitcher.Controls"
+    xmlns:loc="clr-namespace:ClaudeAccountSwitcher.Localization"
+    xmlns:vm="clr-namespace:ClaudeAccountSwitcher.ViewModels"
+    >
+    <UserControl.Resources>
+        <!-- 도구 줄의 버튼: 그림(Tag) 아래 이름 -->
+        <Style x:Key="RailButtonStyle" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource SoftAshBrush}" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="ToolTipService.Placement" Value="Left" />
+            <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Back" Background="Transparent" Padding="1 7 1 6">
+                            <StackPanel>
+                                <ctrl:LineIcon HorizontalAlignment="Center" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
+                                <TextBlock x:Name="Label" Margin="0 3 0 0" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsCompact, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
+                                <Setter TargetName="Back" Property="Padding" Value="1 5" />
+                            </DataTrigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Back" Property="Background" Value="{DynamicResource WhiteBrushOpacity10}" />
+                                <Setter Property="Foreground" Value="{DynamicResource WhiteBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Back" Property="Background" Value="{DynamicResource CharcoalAshBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Back" Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+    <!-- 할 수 있는 일을 이름과 함께 늘 보인다. 단축키는 지름길일 뿐, 몰라도 다 쓸 수 있어야 한다 -->
+    <Border Width="84" Background="{DynamicResource ControlBackgroundBrush}" BorderBrush="{DynamicResource CharcoalAshBrush}" BorderThickness="1 0 0 0">
+        <DockPanel LastChildFill="False">
+            <StackPanel x:Name="BottomTools" DockPanel.Dock="Bottom" Margin="0 0 0 4">
+                <Button Tag="{StaticResource Icon_Keys}" Content="{loc:Loc RailKeys}" Command="{Binding ShowShortcutsCommand}" Style="{StaticResource RailButtonStyle}">
+                    <Button.ToolTip>
+                        <!-- 글 한 줄이 아닌 도움말이라 글만 그리는 기본 틀을 뗀다 -->
+                        <ToolTip ContentTemplate="{x:Null}">
+                            <StackPanel MaxWidth="300">
+                                <ctrl:WordWrapTextBlock Text="{loc:Loc KeysTitle}" />
+                                <TextBlock Foreground="{DynamicResource SageMistBrush}" Text="F1" />
+                            </StackPanel>
+                        </ToolTip>
+                    </Button.ToolTip>
+                </Button>
+                <Button Tag="{StaticResource Icon_Settings}" Content="{loc:Loc SettingsTitle}" Command="{Binding ShowSettingsCommand}" Style="{StaticResource RailButtonStyle}">
+                    <Button.ToolTip>
+                        <!-- 글 한 줄이 아닌 도움말이라 글만 그리는 기본 틀을 뗀다 -->
+                        <ToolTip ContentTemplate="{x:Null}">
+                            <StackPanel MaxWidth="300">
+                                <ctrl:WordWrapTextBlock Text="{loc:Loc SettingsTitle}" />
+                            </StackPanel>
+                        </ToolTip>
+                    </Button.ToolTip>
+                </Button>
+            </StackPanel>
+            <StackPanel x:Name="TopTools" DockPanel.Dock="Top" Margin="0 4 0 0">
+                <Button Tag="{StaticResource Icon_NewTask}" Content="{loc:Loc WorkNewTask}" Command="{Binding Panel.Tasks.ComposeCommand}" Style="{StaticResource RailButtonStyle}">
+                    <Button.ToolTip>
+                        <!-- 글 한 줄이 아닌 도움말이라 글만 그리는 기본 틀을 뗀다 -->
+                        <ToolTip ContentTemplate="{x:Null}">
+                            <StackPanel MaxWidth="300">
+                                <ctrl:WordWrapTextBlock Text="{loc:Loc WorkNewTaskTip}" />
+                                <TextBlock Foreground="{DynamicResource SageMistBrush}" Text="Ctrl+Shift+N" />
+                            </StackPanel>
+                        </ToolTip>
+                    </Button.ToolTip>
+                </Button>
+                <Border Height="1" Margin="14 5" Background="{DynamicResource CharcoalAshBrush}" />
+                <Grid>
+                    <!-- 펴 둔 쪽의 표시(옮겨 다닌다) -->
+                    <Border x:Name="Mark" VerticalAlignment="Top" Background="{DynamicResource AzureBrushOpacity20}" BorderBrush="{DynamicResource AzureBrush}" BorderThickness="3 0 0 0" IsHitTestVisible="False" Opacity="0" />
+                    <StackPanel x:Name="Pages">
+                <Button Tag="{StaticResource Icon_Tasks}" Content="{loc:Loc WorkTasks}" Command="{Binding Panel.ToggleCommand}" CommandParameter="{x:Static vm:WorkPage.Tasks}" Style="{StaticResource RailButtonStyle}">
+                    <Button.ToolTip>
+                        <!-- 글 한 줄이 아닌 도움말이라 글만 그리는 기본 틀을 뗀다 -->
+                        <ToolTip ContentTemplate="{x:Null}">
+                            <StackPanel MaxWidth="300">
+                                <ctrl:WordWrapTextBlock Text="{loc:Loc RailTasksTip}" />
+                                <TextBlock Foreground="{DynamicResource SageMistBrush}" Text="Ctrl+Shift+J" />
+                            </StackPanel>
+                        </ToolTip>
+                    </Button.ToolTip>
+                </Button>
+                <Button Tag="{StaticResource Icon_Changes}" Content="{loc:Loc WorkChanges}" Command="{Binding Panel.ToggleCommand}" CommandParameter="{x:Static vm:WorkPage.Changes}" Style="{StaticResource RailButtonStyle}">
+                    <Button.ToolTip>
+                        <!-- 글 한 줄이 아닌 도움말이라 글만 그리는 기본 틀을 뗀다 -->
+                        <ToolTip ContentTemplate="{x:Null}">
+                            <StackPanel MaxWidth="300">
+                                <ctrl:WordWrapTextBlock Text="{loc:Loc RailChangesTip}" />
+                                <TextBlock Foreground="{DynamicResource SageMistBrush}" Text="Ctrl+Shift+G" />
+                            </StackPanel>
+                        </ToolTip>
+                    </Button.ToolTip>
+                </Button>
+                    </StackPanel>
+                    <!-- 답을 기다리는 일의 수. 패널을 닫아 두어도 여기서 안다 -->
+                    <Border
+                        MinWidth="16"
+                        Height="16"
+                        Margin="28 2 0 0"
+                        Padding="4 0"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Top"
+                        Background="{DynamicResource AmberBrush}"
+                        CornerRadius="8"
+                        IsHitTestVisible="False"
+                        b:MotionBehavior.PopOn="{Binding Panel.WaitingCount}"
+                        >
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Panel.WaitingCount}" Value="0">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource WindowBackgroundBrush}" Text="{Binding Panel.WaitingCount}" />
+                    </Border>
+                </Grid>
+                <Border Height="1" Margin="14 5" Background="{DynamicResource CharcoalAshBrush}" />
+                <Button Tag="{StaticResource Icon_Split}" Content="{loc:Loc RailSplit}" b:MenuBehaviors.IsDropDown="True" Style="{StaticResource RailButtonStyle}">
+                    <Button.ToolTip>
+                        <!-- 글 한 줄이 아닌 도움말이라 글만 그리는 기본 틀을 뗀다 -->
+                        <ToolTip ContentTemplate="{x:Null}">
+                            <StackPanel MaxWidth="300">
+                                <ctrl:WordWrapTextBlock Text="{loc:Loc RailSplitTip}" />
+                            </StackPanel>
+                        </ToolTip>
+                    </Button.ToolTip>
+                    <Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="{loc:Loc TermSplitRight}" InputGestureText="Ctrl+Shift+D" Command="{Binding SplitRightCommand}" />
+                            <MenuItem Header="{loc:Loc TermSplitDown}" InputGestureText="Alt+Shift+D" Command="{Binding SplitDownCommand}" />
+                            <Separator />
+                            <MenuItem Header="{loc:Loc TermMoveRight}" Command="{Binding MoveRightCommand}" />
+                            <MenuItem Header="{loc:Loc TermMoveDown}" Command="{Binding MoveDownCommand}" />
+                            <MenuItem Header="{loc:Loc TermDetach}" Command="{Binding DetachCommand}" />
+                            <Separator />
+                            <MenuItem Header="{loc:Loc TermZoomPane}" InputGestureText="Ctrl+Shift+M" Command="{Binding ToggleZoomCommand}" />
+                            <MenuItem Header="{loc:Loc TermEqualizePanes}" Command="{Binding EqualizePanesCommand}" />
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+                <Button Tag="{StaticResource Icon_Find}" Content="{loc:Loc RailFind}" Command="{Binding FindCommand}" Style="{StaticResource RailButtonStyle}">
+                    <Button.ToolTip>
+                        <!-- 글 한 줄이 아닌 도움말이라 글만 그리는 기본 틀을 뗀다 -->
+                        <ToolTip ContentTemplate="{x:Null}">
+                            <StackPanel MaxWidth="300">
+                                <ctrl:WordWrapTextBlock Text="{loc:Loc KeysFind}" />
+                                <TextBlock Foreground="{DynamicResource SageMistBrush}" Text="Ctrl+Shift+F" />
+                            </StackPanel>
+                        </ToolTip>
+                    </Button.ToolTip>
+                </Button>
+                <Button Tag="{StaticResource Icon_History}" Content="{loc:Loc RailHistory}" Command="{Binding ShowHistoryCommand}" Style="{StaticResource RailButtonStyle}">
+                    <Button.ToolTip>
+                        <!-- 글 한 줄이 아닌 도움말이라 글만 그리는 기본 틀을 뗀다 -->
+                        <ToolTip ContentTemplate="{x:Null}">
+                            <StackPanel MaxWidth="300">
+                                <ctrl:WordWrapTextBlock Text="{loc:Loc RailHistoryTip}" />
+                            </StackPanel>
+                        </ToolTip>
+                    </Button.ToolTip>
+                </Button>
+            </StackPanel>
+        </DockPanel>
+    </Border>
+</UserControl>

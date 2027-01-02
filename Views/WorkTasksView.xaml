@@ -1,0 +1,235 @@
+<UserControl
+    x:Class="ClaudeAccountSwitcher.Views.WorkTasksView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:b="clr-namespace:ClaudeAccountSwitcher.Behaviors"
+    xmlns:ctrl="clr-namespace:ClaudeAccountSwitcher.Controls"
+    xmlns:loc="clr-namespace:ClaudeAccountSwitcher.Localization"
+    xmlns:git="clr-namespace:ClaudeAccountSwitcher.Services.Git"
+    xmlns:vm="clr-namespace:ClaudeAccountSwitcher.ViewModels"
+    xmlns:views="clr-namespace:ClaudeAccountSwitcher.Views"
+    >
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+
+        <!-- 줄의 ⋯ 메뉴(우클릭도 같은 것) -->
+        <ContextMenu x:Key="TaskMenu" x:Shared="False">
+            <MenuItem Header="{loc:Loc WorkReview}" IsEnabled="{Binding HasRepository}" Command="{Binding PlacementTarget.Tag.ReviewCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+            <MenuItem Header="{loc:Loc WorkReveal}" Command="{Binding PlacementTarget.Tag.RevealCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+            <Separator Visibility="{Binding IsWorktree, Converter={StaticResource BoolToVisibility}}" />
+            <MenuItem Header="{loc:Loc WorkMergeMenu}" Visibility="{Binding IsWorktree, Converter={StaticResource BoolToVisibility}}" Command="{Binding PlacementTarget.Tag.MergeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+            <MenuItem Header="{loc:Loc WorkRemoveMenu}" Visibility="{Binding IsWorktree, Converter={StaticResource BoolToVisibility}}" Command="{Binding PlacementTarget.Tag.RemoveCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+        </ContextMenu>
+    </UserControl.Resources>
+    <DockPanel Margin="10">
+        <!-- 새 일 시키기 -->
+        <Button
+            DockPanel.Dock="Top"
+            HorizontalAlignment="Stretch"
+            Style="{DynamicResource AccentButtonStyle}"
+            Content="{loc:Loc WorkNewTask}"
+            Command="{Binding ComposeCommand}"
+            ToolTip="Ctrl+Shift+N"
+            Visibility="{Binding IsNotComposing, Converter={StaticResource BoolToVisibility}}"
+            />
+        <Border
+            DockPanel.Dock="Top"
+            Padding="12"
+            Background="{DynamicResource ControlBackgroundBrush}"
+            BorderBrush="{DynamicResource CharcoalAshBrush}"
+            BorderThickness="1"
+            CornerRadius="8"
+            b:MotionBehavior.Reveal="Top"
+            Visibility="{Binding IsComposing, Converter={StaticResource BoolToVisibility}}"
+            >
+            <!-- 낮은 창에서는 적는 칸이 스크롤되고 단추는 늘 보인다 -->
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Bottom" Margin="0 12 0 0" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Style="{DynamicResource CompactButtonStyle}" Content="{loc:Loc DlgCancel}" Command="{Binding CancelComposeCommand}" />
+                    <Button Margin="8 0 0 0" Style="{DynamicResource CompactAccentButtonStyle}" Content="{loc:Loc WorkStart}" Command="{Binding StartCommand}" ToolTip="Ctrl+Enter" />
+                </StackPanel>
+            <ScrollViewer Padding="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel>
+                <Grid>
+                    <TextBox
+                        x:Name="PromptBox"
+                        MinHeight="86"
+                        MaxHeight="220"
+                        AcceptsReturn="True"
+                        TextWrapping="Wrap"
+                        VerticalContentAlignment="Top"
+                        VerticalScrollBarVisibility="Auto"
+                        b:FocusOnLoadBehavior.IsEnabled="True"
+                        b:LiveTextBehavior.IsEnabled="True"
+                        Text="{Binding Prompt, UpdateSourceTrigger=PropertyChanged}"
+                        >
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Return" Modifiers="Ctrl" Command="{Binding StartCommand}" />
+                            <KeyBinding Key="Escape" Command="{Binding CancelComposeCommand}" />
+                        </TextBox.InputBindings>
+                    </TextBox>
+                    <TextBlock Style="{DynamicResource BoxHintStyle}" DataContext="{Binding Text.Length, ElementName=PromptBox}" Text="{loc:Loc WorkPromptHint}" />
+                </Grid>
+                <Grid Margin="0 10 0 0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="{loc:Loc WorkProject}" VerticalAlignment="Center" Margin="0 0 12 0" FontSize="12" Foreground="{DynamicResource SageMistBrush}" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding Projects}" SelectedItem="{Binding Project}" DisplayMemberPath="Name" ToolTip="{Binding Project.Folder}" />
+                    <Button Grid.Column="2" Margin="6 0 0 0" Style="{DynamicResource CompactButtonStyle}" Content="…" Command="{Binding PickProjectCommand}" ToolTip="{loc:Loc WorkPickProject}" />
+                    <TextBlock Grid.Row="1" Text="{loc:Loc WorkAccount}" VerticalAlignment="Center" Margin="0 8 12 0" FontSize="12" Foreground="{DynamicResource SageMistBrush}" />
+                    <ComboBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0 8 0 0" ItemsSource="{Binding Accounts}" SelectedItem="{Binding Account}" DisplayMemberPath="Name" />
+                    <TextBlock Grid.Row="2" Text="{loc:Loc WorkTaskName}" VerticalAlignment="Center" Margin="0 8 12 0" FontSize="12" Foreground="{DynamicResource SageMistBrush}" />
+                    <Grid Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="0 8 0 0">
+                        <TextBox x:Name="NameBox" b:LiveTextBehavior.IsEnabled="True" Text="{Binding TaskName, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Style="{DynamicResource BoxHintStyle}" VerticalAlignment="Center" Margin="11 0" DataContext="{Binding Text.Length, ElementName=NameBox}" Text="{loc:Loc WorkTaskNameHint}" />
+                    </Grid>
+                </Grid>
+                <CheckBox Margin="0 12 0 0" IsChecked="{Binding Isolated}" IsEnabled="{Binding CanIsolate}" Content="{loc:Loc WorkIsolated}" />
+                <ctrl:WordWrapTextBlock Margin="0 4 4 0" FontSize="11" Foreground="{DynamicResource SageMistBrush}" Text="{loc:Loc WorkIsolatedHint}" />
+            </StackPanel>
+            </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <Grid Margin="0 10 0 0">
+            <ScrollViewer Padding="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <ItemsControl ItemsSource="{Binding RowsView}" Focusable="False">
+                    <ItemsControl.GroupStyle>
+                        <GroupStyle>
+                            <!-- 기본 모양은 묶음을 5px 들여써서 위의 칸과 어긋난다 -->
+                            <GroupStyle.ContainerStyle>
+                                <Style TargetType="GroupItem">
+                                    <Setter Property="Focusable" Value="False" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="GroupItem">
+                                                <StackPanel>
+                                                    <ContentPresenter />
+                                                    <ItemsPresenter />
+                                                </StackPanel>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </GroupStyle.ContainerStyle>
+                            <GroupStyle.HeaderTemplate>
+                                <DataTemplate>
+                                    <TextBlock Margin="4 6 0 4" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SageMistBrush}" Text="{Binding Name, Mode=OneTime}" />
+                                </DataTemplate>
+                            </GroupStyle.HeaderTemplate>
+                        </GroupStyle>
+                    </ItemsControl.GroupStyle>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:WorkTaskRow}">
+                            <Border
+                                x:Name="Card"
+                                Margin="0 0 0 6"
+                                Background="{DynamicResource ControlBackgroundBrush}"
+                                BorderBrush="{DynamicResource CharcoalAshBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                ContextMenu="{StaticResource TaskMenu}"
+                                Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                >
+                                <Grid>
+                                <!-- 답을 기다리게 된 순간 두 번 비춘다 -->
+                                <Border x:Name="Flash" Background="{DynamicResource AmberBrush}" CornerRadius="5" IsHitTestVisible="False" Opacity="0" />
+                                <DockPanel>
+                                    <Button
+                                        DockPanel.Dock="Right"
+                                        Margin="0 0 6 0"
+                                        VerticalAlignment="Center"
+                                        Style="{DynamicResource RowIconButtonStyle}"
+                                        Content="&#xE712;"
+                                        ToolTip="{loc:Loc WorkMore}"
+                                        ContextMenu="{StaticResource TaskMenu}"
+                                        Tag="{Binding Tag, ElementName=Card}"
+                                        b:MenuBehaviors.IsDropDown="True"
+                                        />
+                                    <!-- 이 일이 바꾼 것: 누르면 그 내용 -->
+                                    <Button
+                                        x:Name="Files"
+                                        DockPanel.Dock="Right"
+                                        VerticalAlignment="Center"
+                                        Style="{DynamicResource LinkButtonStyle}"
+                                        Command="{Binding Tag.ReviewCommand, ElementName=Card}"
+                                        CommandParameter="{Binding}"
+                                        ToolTip="{loc:Loc WorkReview}"
+                                        >
+                                        <TextBlock>
+                                            <Run Text="{Binding FilesText, Mode=OneWay}" />
+                                            <Run Foreground="{DynamicResource EmeraldBrush}" Text="{Binding AddedText, Mode=OneWay}" />
+                                            <Run Foreground="{DynamicResource VermilionBrush}" Text="{Binding RemovedText, Mode=OneWay}" />
+                                        </TextBlock>
+                                    </Button>
+                                    <Button
+                                        HorizontalContentAlignment="Stretch"
+                                        Padding="10 8"
+                                        Style="{DynamicResource SubtleButtonStyle}"
+                                        Command="{Binding Tag.GoCommand, ElementName=Card}"
+                                        CommandParameter="{Binding}"
+                                        >
+                                        <DockPanel>
+                                            <ContentControl DockPanel.Dock="Left" Margin="0 0 10 0" VerticalAlignment="Center" Focusable="False" Content="{Binding}" ContentTemplate="{DynamicResource StateDot}" />
+                                            <StackPanel>
+                                                <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource WhiteBrush}" Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                                                <TextBlock FontSize="11" FontWeight="Normal" Foreground="{DynamicResource SageMistBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Folder, Mode=OneTime}">
+                                                    <Run x:Name="StateRun" Text="{Binding StateText, Mode=OneWay}" /><Run Text="{Binding Detail, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Button>
+                                </DockPanel>
+                                </Grid>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsNew}" Value="True">
+                                    <Setter TargetName="Card" Property="b:MotionBehavior.Reveal" Value="Bottom" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding FilesText}" Value="{x:Null}">
+                                    <Setter TargetName="Files" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding State}" Value="Waiting">
+                                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AmberBrush}" />
+                                    <Setter TargetName="Flash" Property="b:MotionBehavior.Flash" Value="True" />
+                                    <Setter TargetName="StateRun" Property="Foreground" Value="{DynamicResource AmberBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding State}" Value="Done">
+                                    <Setter TargetName="StateRun" Property="Foreground" Value="{DynamicResource EmeraldBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding State}" Value="Limited">
+                                    <Setter TargetName="StateRun" Property="Foreground" Value="{DynamicResource VermilionBrush}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <ctrl:WordWrapTextBlock
+                Margin="16 24"
+                HorizontalAlignment="Center"
+                TextAlignment="Center"
+                Foreground="{DynamicResource SageMistBrush}"
+                Text="{Binding EmptyText}"
+                >
+                <ctrl:WordWrapTextBlock.Style>
+                    <Style TargetType="ctrl:WordWrapTextBlock">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasRows}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ctrl:WordWrapTextBlock.Style>
+            </ctrl:WordWrapTextBlock>
+        </Grid>
+    </DockPanel>
+</UserControl>

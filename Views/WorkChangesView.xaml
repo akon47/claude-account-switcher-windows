@@ -1,0 +1,371 @@
+<UserControl
+    x:Class="ClaudeAccountSwitcher.Views.WorkChangesView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:b="clr-namespace:ClaudeAccountSwitcher.Behaviors"
+    xmlns:ctrl="clr-namespace:ClaudeAccountSwitcher.Controls"
+    xmlns:loc="clr-namespace:ClaudeAccountSwitcher.Localization"
+    xmlns:git="clr-namespace:ClaudeAccountSwitcher.Services.Git"
+    xmlns:vm="clr-namespace:ClaudeAccountSwitcher.ViewModels"
+    xmlns:views="clr-namespace:ClaudeAccountSwitcher.Views"
+    >
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+
+        <ContextMenu x:Key="BranchMenu" ItemsSource="{Binding BranchMenu}" b:MenuBehaviors.OpenedCommand="{Binding LoadBranchMenuCommand}">
+            <ContextMenu.ItemContainerStyle>
+                <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                    <Setter Property="Header" Value="{Binding Header}" />
+                    <Setter Property="Command" Value="{Binding Command}" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsAccent}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource AzureMistBrush}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ContextMenu.ItemContainerStyle>
+        </ContextMenu>
+
+        <ContextMenu x:Key="FileMenu" x:Shared="False">
+            <MenuItem Header="{loc:Loc WorkStage}" Visibility="{Binding CanStage, Converter={StaticResource BoolToVisibility}}" Command="{Binding PlacementTarget.Tag.StageCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+            <MenuItem Header="{loc:Loc WorkUnstage}" Visibility="{Binding CanUnstage, Converter={StaticResource BoolToVisibility}}" Command="{Binding PlacementTarget.Tag.UnstageCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+            <MenuItem Header="{loc:Loc WorkDiscard}" Visibility="{Binding CanDiscard, Converter={StaticResource BoolToVisibility}}" Command="{Binding PlacementTarget.Tag.DiscardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+            <Separator />
+            <MenuItem Header="{loc:Loc WorkOpenFile}" Command="{Binding PlacementTarget.Tag.OpenFileCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+            <MenuItem Header="{loc:Loc WorkReveal}" Command="{Binding PlacementTarget.Tag.RevealFileCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+            <MenuItem Header="{loc:Loc WorkCopyPath}" Command="{Binding PlacementTarget.Tag.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+        </ContextMenu>
+
+        <!-- 바뀐 파일 한 줄 -->
+        <DataTemplate x:Key="FileRow" DataType="{x:Type vm:ChangeRow}">
+            <DockPanel
+                x:Name="Row"
+                Height="24"
+                Background="Transparent"
+                ToolTip="{Binding Tip, Mode=OneTime}"
+                ContextMenu="{StaticResource FileMenu}"
+                Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                >
+                <TextBlock x:Name="Letter" DockPanel.Dock="Left" Width="18" VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AmberBrush}" Text="{Binding Letter, Mode=OneTime}" />
+                <!-- 늘 보이되 흐리게: 올리기 전에는 몰랐던 버튼이 되지 않게 -->
+                <StackPanel x:Name="Acts" DockPanel.Dock="Right" Orientation="Horizontal" Opacity="0.5">
+                    <Button Style="{DynamicResource RowIconButtonStyle}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Content="&#xE7A7;" ToolTip="{loc:Loc WorkDiscard}" Command="{Binding Tag.DiscardCommand, ElementName=Row}" CommandParameter="{Binding}" Visibility="{Binding CanDiscard, Mode=OneTime, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Style="{DynamicResource RowIconButtonStyle}" ToolTip="{loc:Loc WorkStage}" Command="{Binding Tag.StageCommand, ElementName=Row}" CommandParameter="{Binding}" Visibility="{Binding CanStage, Mode=OneTime, Converter={StaticResource BoolToVisibility}}">
+                        <Path Style="{DynamicResource PlusGlyphStyle}" />
+                    </Button>
+                    <Button Style="{DynamicResource RowIconButtonStyle}" ToolTip="{loc:Loc WorkUnstage}" Command="{Binding Tag.UnstageCommand, ElementName=Row}" CommandParameter="{Binding}" Visibility="{Binding CanUnstage, Mode=OneTime, Converter={StaticResource BoolToVisibility}}">
+                        <Path Data="M0,5.5 L11,5.5" Width="11" Height="11" StrokeThickness="1" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                    </Button>
+                </StackPanel>
+                <Button DockPanel.Dock="Right" Style="{DynamicResource RowIconButtonStyle}" ToolTip="{loc:Loc WorkMore}" ContextMenu="{StaticResource FileMenu}" Tag="{Binding Tag, ElementName=Row}" b:MenuBehaviors.IsDropDown="True" Content="&#xE712;" />
+                <TextBlock DockPanel.Dock="Right" Margin="8 0 4 0" VerticalAlignment="Center" FontSize="11">
+                    <Run Foreground="{DynamicResource EmeraldBrush}" Text="{Binding AddedText, Mode=OneTime}" />
+                    <Run Foreground="{DynamicResource VermilionBrush}" Text="{Binding RemovedText, Mode=OneTime}" />
+                </TextBlock>
+                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                    <Run Text="{Binding Name, Mode=OneTime}" />
+                    <Run FontSize="11" Foreground="{DynamicResource SageMistBrush}" Text="{Binding Folder, Mode=OneTime}" />
+                </TextBlock>
+            </DockPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Letter, Mode=OneTime}" Value="A">
+                    <Setter TargetName="Letter" Property="Foreground" Value="{DynamicResource EmeraldBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Letter, Mode=OneTime}" Value="D">
+                    <Setter TargetName="Letter" Property="Foreground" Value="{DynamicResource VermilionBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Letter, Mode=OneTime}" Value="!">
+                    <Setter TargetName="Letter" Property="Foreground" Value="{DynamicResource VermilionBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="Acts" Property="Opacity" Value="1" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="Acts" Property="Opacity" Value="1" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding CanEdit, Mode=OneTime}" Value="False">
+                    <Setter TargetName="Acts" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- 고른 줄은 파란 네모를 통째로 칠하지 않는다 — 더한 줄 · 지운 줄의 색이 보여야 한다 -->
+        <Style x:Key="SoftItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="Padding" Value="8 0 4 0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Back" Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Back" Property="Background" Value="{DynamicResource WhiteBrushOpacity10}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Back" Property="Background" Value="{DynamicResource AzureBrushOpacity30}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DiffItem" TargetType="ListBoxItem" BasedOn="{StaticResource SoftItem}">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Grid Background="Transparent">
+                            <ContentPresenter />
+                            <!-- 고른 줄: 왼쪽 띠와 옅은 파랑을 얹는다 -->
+                            <Border x:Name="Mark" Background="{DynamicResource AzureBrushOpacity20}" BorderBrush="{DynamicResource AzureBrush}" BorderThickness="3 0 0 0" IsHitTestVisible="False" Visibility="Collapsed" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Kind, Mode=OneTime}" Value="{x:Static git:DiffLineKind.Hunk}">
+                    <Setter Property="Focusable" Value="False" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 내용 한 줄: 번호 · 부호 · 글. 덩어리의 머리줄에는 그 덩어리만 넣거나 되돌리는 버튼 -->
+        <DataTemplate x:Key="DiffRow" DataType="{x:Type git:DiffLine}">
+            <Border x:Name="Back" MinHeight="18">
+                <DockPanel>
+                    <StackPanel x:Name="HunkActs" DockPanel.Dock="Right" TextElement.FontFamily="Segoe UI" Orientation="Horizontal" Visibility="Collapsed">
+                        <Button
+                            Style="{DynamicResource LinkButtonStyle}"
+                            Content="{loc:Loc WorkDiscard}"
+                            Command="{Binding DataContext.DiscardHunkCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                            CommandParameter="{Binding}"
+                            Visibility="{Binding DataContext.CanStageHunk, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource BoolToVisibility}}"
+                            />
+                        <Button
+                            Style="{DynamicResource LinkButtonStyle}"
+                            Content="{loc:Loc WorkStage}"
+                            Command="{Binding DataContext.StageHunkCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                            CommandParameter="{Binding}"
+                            Visibility="{Binding DataContext.CanStageHunk, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource BoolToVisibility}}"
+                            />
+                        <Button
+                            Style="{DynamicResource LinkButtonStyle}"
+                            Content="{loc:Loc WorkUnstage}"
+                            Command="{Binding DataContext.StageHunkCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                            CommandParameter="{Binding}"
+                            Visibility="{Binding DataContext.CanUnstageHunk, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource BoolToVisibility}}"
+                            />
+                    </StackPanel>
+                    <TextBlock DockPanel.Dock="Left" Width="40" TextAlignment="Right" Foreground="{DynamicResource SageMistBrush}" Opacity="0.75" Text="{Binding Number, Mode=OneTime}" />
+                    <TextBlock DockPanel.Dock="Left" Width="20" TextAlignment="Center" Foreground="{DynamicResource SoftAshBrush}" Text="{Binding Sign, Mode=OneTime}" />
+                    <TextBlock x:Name="Body" TextWrapping="Wrap" Margin="0 0 6 0"><Run Text="{Binding Before, Mode=OneTime}" /><Run x:Name="Changed" Text="{Binding Changed, Mode=OneTime}" /><Run Text="{Binding After, Mode=OneTime}" /></TextBlock>
+                </DockPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Kind, Mode=OneTime}" Value="{x:Static git:DiffLineKind.Added}">
+                    <Setter TargetName="Back" Property="Background" Value="{DynamicResource EmeraldBrushOpacity10}" />
+                    <Setter TargetName="Changed" Property="Background" Value="{DynamicResource EmeraldBrushOpacity30}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind, Mode=OneTime}" Value="{x:Static git:DiffLineKind.Removed}">
+                    <Setter TargetName="Back" Property="Background" Value="{DynamicResource VermilionBrushOpacity10}" />
+                    <Setter TargetName="Changed" Property="Background" Value="{DynamicResource VermilionBrushOpacity30}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind, Mode=OneTime}" Value="{x:Static git:DiffLineKind.Hunk}">
+                    <Setter TargetName="Back" Property="Background" Value="{DynamicResource CharcoalGrayBrush}" />
+                    <Setter TargetName="Back" Property="Padding" Value="0 2" />
+                    <Setter TargetName="HunkActs" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Body" Property="Foreground" Value="{DynamicResource SageMistBrush}" />
+                    <Setter TargetName="Body" Property="TextWrapping" Value="NoWrap" />
+                    <Setter TargetName="Body" Property="TextTrimming" Value="CharacterEllipsis" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind, Mode=OneTime}" Value="{x:Static git:DiffLineKind.Note}">
+                    <Setter TargetName="Body" Property="Foreground" Value="{DynamicResource SageMistBrush}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <!-- 저장소를 보일 수 없을 때 -->
+        <StackPanel Margin="24" VerticalAlignment="Center" Visibility="{Binding HasProblem, Converter={StaticResource BoolToVisibility}}">
+            <ctrl:WordWrapTextBlock TextAlignment="Center" Foreground="{DynamicResource SageMistBrush}" Text="{Binding Problem, TargetNullValue=''}" />
+            <Button Margin="0 14 0 0" HorizontalAlignment="Center" Content="{loc:Loc WorkCreateRepository}" Command="{Binding CreateRepositoryCommand}" Visibility="{Binding CanCreate, Converter={StaticResource BoolToVisibility}}" />
+        </StackPanel>
+
+        <Grid Visibility="{Binding HasRepository, Converter={StaticResource BoolToVisibility}}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="2*" MinHeight="44" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="5" />
+                <RowDefinition Height="3*" MinHeight="44" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- 브랜치 · 받기 · 올리기, 그리고 무엇을 볼지 -->
+            <StackPanel Margin="10 10 10 6">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Margin="6 0 0 0" Style="{DynamicResource CompactButtonStyle}" Content="{Binding PushText}" Command="{Binding PushCommand}" ToolTip="{loc:Loc WorkPushTip}" />
+                    <Button DockPanel.Dock="Right" Margin="6 0 0 0" Style="{DynamicResource CompactButtonStyle}" Content="{Binding PullText}" Command="{Binding PullCommand}" ToolTip="{loc:Loc WorkPullTip}" />
+                    <Button HorizontalAlignment="Left" Style="{DynamicResource CompactButtonStyle}" ContextMenu="{StaticResource BranchMenu}" b:MenuBehaviors.IsDropDown="True" ToolTip="{Binding RootTip}">
+                        <DockPanel>
+                            <Path DockPanel.Dock="Right" Style="{DynamicResource ChevronGlyphStyle}" Margin="8 0 0 0" />
+                            <TextBlock Text="{Binding Branch}" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                    </Button>
+                </DockPanel>
+                <ComboBox Margin="0 8 0 0" ItemsSource="{Binding Scopes}" SelectedItem="{Binding Scope}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:DiffScope}">
+                            <TextBlock Text="{Binding Name, Mode=OneTime}" ToolTip="{Binding Detail, Mode=OneTime}" TextTrimming="CharacterEllipsis" MaxWidth="620" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <DockPanel Margin="0 8 0 0" MinHeight="20">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding CanCommit, Converter={StaticResource BoolToVisibility}}">
+                        <Button Style="{DynamicResource LinkButtonStyle}" Content="{loc:Loc WorkUnstageAll}" Command="{Binding UnstageAllCommand}" Visibility="{Binding HasStaged, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Style="{DynamicResource LinkButtonStyle}" Content="{loc:Loc WorkStageAll}" Command="{Binding StageAllCommand}" Visibility="{Binding HasUnstaged, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+                    <TextBlock VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource SageMistBrush}" Text="{Binding FilesText}" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+            </StackPanel>
+
+            <Border Grid.Row="1" Margin="10 0" Background="{DynamicResource ControlBackgroundBrush}" BorderBrush="{DynamicResource CharcoalAshBrush}" BorderThickness="1" CornerRadius="6">
+                <Grid>
+                    <ListBox
+                        ItemsSource="{Binding FilesView}"
+                        SelectedItem="{Binding Selected}"
+                        ItemTemplate="{StaticResource FileRow}"
+                        ItemContainerStyle="{StaticResource SoftItem}"
+                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                        VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                        b:ScrollToSelectedBehavior.IsEnabled="True"
+                        >
+                        <ListBox.GroupStyle>
+                            <GroupStyle>
+                                <!-- 기본 모양은 묶음을 5px 들여써서 위의 칸과 어긋난다 -->
+                                <GroupStyle.ContainerStyle>
+                                    <Style TargetType="GroupItem">
+                                        <Setter Property="Focusable" Value="False" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="GroupItem">
+                                                    <StackPanel>
+                                                        <ContentPresenter />
+                                                        <ItemsPresenter />
+                                                    </StackPanel>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </GroupStyle.ContainerStyle>
+                                <GroupStyle.HeaderTemplate>
+                                    <DataTemplate>
+                                        <TextBlock x:Name="Title" Margin="8 6 0 3" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SageMistBrush}" Text="{Binding Name, Mode=OneTime}" />
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding Name, Mode=OneTime}" Value="">
+                                                <Setter TargetName="Title" Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </GroupStyle.HeaderTemplate>
+                            </GroupStyle>
+                        </ListBox.GroupStyle>
+                    </ListBox>
+                    <ctrl:WordWrapTextBlock Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Foreground="{DynamicResource SageMistBrush}" Text="{Binding EmptyText, TargetNullValue=''}" IsHitTestVisible="False" />
+                </Grid>
+            </Border>
+
+            <!-- 커밋 -->
+            <DockPanel Grid.Row="2" Margin="10 8 10 2" Visibility="{Binding CanCommit, Converter={StaticResource BoolToVisibility}}">
+                <Button DockPanel.Dock="Right" Margin="8 0 0 0" VerticalAlignment="Bottom" Style="{DynamicResource AccentButtonStyle}" MinWidth="0" MinHeight="32" Content="{loc:Loc WorkCommit}" Command="{Binding CommitCommand}" ToolTip="Ctrl+Enter" />
+                <Grid>
+                    <TextBox x:Name="MessageBox" MaxHeight="110" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" b:LiveTextBehavior.IsEnabled="True" Text="{Binding Message, UpdateSourceTrigger=PropertyChanged}">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Return" Modifiers="Ctrl" Command="{Binding CommitCommand}" />
+                        </TextBox.InputBindings>
+                    </TextBox>
+                    <TextBlock Style="{DynamicResource BoxHintStyle}" VerticalAlignment="Center" Margin="11 0" DataContext="{Binding Text.Length, ElementName=MessageBox}" Text="{loc:Loc WorkMessageHint}" />
+                </Grid>
+            </DockPanel>
+
+            <GridSplitter Grid.Row="3" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="Transparent" Focusable="False" />
+
+            <!-- 고른 파일의 내용. 줄을 끌거나 Shift 로 여럿 고를 수 있다 -->
+            <Border Grid.Row="4" Margin="10 0" Background="{DynamicResource ControlBackgroundBrush}" BorderBrush="{DynamicResource CharcoalAshBrush}" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
+                <DockPanel>
+                    <ctrl:WordWrapTextBlock x:Name="DiffNoteText" DockPanel.Dock="Top" Margin="12 8" FontSize="12" Foreground="{DynamicResource SageMistBrush}" Text="{Binding DiffNote, TargetNullValue=''}">
+                        <ctrl:WordWrapTextBlock.Style>
+                            <Style TargetType="ctrl:WordWrapTextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DiffNote}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ctrl:WordWrapTextBlock.Style>
+                    </ctrl:WordWrapTextBlock>
+                    <ListBox
+                        ItemsSource="{Binding Lines}"
+                        ItemTemplate="{StaticResource DiffRow}"
+                        ItemContainerStyle="{StaticResource DiffItem}"
+                        SelectionMode="Extended"
+                        FontFamily="Cascadia Mono, Consolas, Malgun Gothic"
+                        FontSize="12"
+                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                        VirtualizingPanel.VirtualizationMode="Recycling"
+                        b:ListViewSelectedItemsBehavior.BoundSelection="{Binding SelectedLines}"
+                        >
+                        <ListBox.InputBindings>
+                            <KeyBinding Key="C" Modifiers="Ctrl" Command="{Binding CopyLinesCommand}" />
+                        </ListBox.InputBindings>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+
+            <!-- 메모: 고른 줄에 할 말을 적어 모았다가 한꺼번에 Claude 에게 -->
+            <StackPanel Grid.Row="5" Margin="10 8 10 10">
+                <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <ItemsControl ItemsSource="{Binding Notes}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:ReviewNote}">
+                                <DockPanel Margin="0 0 0 6">
+                                    <Button DockPanel.Dock="Right" VerticalAlignment="Top" Style="{DynamicResource RowIconButtonStyle}" ToolTip="{loc:Loc WorkRemoveNote}" Command="{Binding DataContext.RemoveNoteCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}">
+                                        <Path Data="M0.5,0.5 L8.5,8.5 M8.5,0.5 L0.5,8.5" Width="9" Height="9" StrokeThickness="1" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                    </Button>
+                                    <StackPanel>
+                                        <TextBlock FontSize="11" Foreground="{DynamicResource AzureMistBrush}" TextTrimming="CharacterEllipsis" Text="{Binding Place, Mode=OneTime}" ToolTip="{Binding Quote, Mode=OneTime}" />
+                                        <ctrl:WordWrapTextBlock Text="{Binding Text, Mode=OneTime}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Margin="8 0 0 0" VerticalAlignment="Bottom" Content="{loc:Loc WorkAddNote}" MinWidth="0" MinHeight="32" Command="{Binding AddNoteCommand}" ToolTip="Ctrl+Enter" />
+                    <Grid>
+                        <TextBox x:Name="NoteBox" MaxHeight="90" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" b:LiveTextBehavior.IsEnabled="True" Text="{Binding NoteText, UpdateSourceTrigger=PropertyChanged}">
+                            <TextBox.InputBindings>
+                                <KeyBinding Key="Return" Modifiers="Ctrl" Command="{Binding AddNoteCommand}" />
+                            </TextBox.InputBindings>
+                        </TextBox>
+                        <TextBlock Style="{DynamicResource BoxHintStyle}" VerticalAlignment="Center" Margin="11 0" DataContext="{Binding Text.Length, ElementName=NoteBox}" Text="{loc:Loc WorkNoteHint}" />
+                    </Grid>
+                </DockPanel>
+                <Button Margin="0 8 0 0" HorizontalAlignment="Stretch" Style="{DynamicResource AccentButtonStyle}" Content="{Binding SendText}" Command="{Binding SendNotesCommand}" Visibility="{Binding HasNotes, Converter={StaticResource BoolToVisibility}}" />
+            </StackPanel>
+
+            <!-- 시킨 일을 하는 중 -->
+            <ProgressBar Grid.Row="0" Height="2" VerticalAlignment="Top" IsIndeterminate="{Binding IsWorking}" Visibility="{Binding IsWorking, Converter={StaticResource BoolToVisibility}}" />
+        </Grid>
+    </Grid>
+</UserControl>

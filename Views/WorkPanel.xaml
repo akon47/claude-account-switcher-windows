@@ -1,0 +1,47 @@
+<UserControl
+    x:Class="ClaudeAccountSwitcher.Views.WorkPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:b="clr-namespace:ClaudeAccountSwitcher.Behaviors"
+    xmlns:ctrl="clr-namespace:ClaudeAccountSwitcher.Controls"
+    xmlns:loc="clr-namespace:ClaudeAccountSwitcher.Localization"
+    xmlns:git="clr-namespace:ClaudeAccountSwitcher.Services.Git"
+    xmlns:vm="clr-namespace:ClaudeAccountSwitcher.ViewModels"
+    xmlns:views="clr-namespace:ClaudeAccountSwitcher.Views"
+    Background="{DynamicResource WindowBackgroundBrush}"
+    >
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+    </UserControl.Resources>
+    <DockPanel>
+        <Border
+            DockPanel.Dock="Top"
+            Padding="10 7 6 7"
+            Background="{DynamicResource ControlBackgroundBrush}"
+            BorderBrush="{DynamicResource CharcoalAshBrush}"
+            BorderThickness="0 0 0 1"
+            >
+            <DockPanel LastChildFill="False">
+                <Button
+                    DockPanel.Dock="Right"
+                    Style="{DynamicResource RowIconButtonStyle}"
+                    Command="{Binding CloseCommand}"
+                    ToolTip="{loc:Loc WorkClosePanel}"
+                    >
+                    <Path Data="M0.5,0.5 L9.5,9.5 M9.5,0.5 L0.5,9.5" Width="10" Height="10" StrokeThickness="1"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+                <Border Style="{DynamicResource SegmentedPanelStyle}">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton GroupName="WorkPage" Style="{DynamicResource SegmentedRadioStyle}" Padding="12 3" Content="{loc:Loc WorkTasks}" IsChecked="{Binding IsTasksPage}" ToolTip="Ctrl+Shift+J" />
+                        <RadioButton GroupName="WorkPage" Style="{DynamicResource SegmentedRadioStyle}" Padding="12 3" Content="{loc:Loc WorkChanges}" IsChecked="{Binding IsChangesPage}" ToolTip="Ctrl+Shift+G" />
+                    </StackPanel>
+                </Border>
+            </DockPanel>
+        </Border>
+        <Grid>
+            <views:WorkTasksView b:MotionBehavior.Reveal="Right" DataContext="{Binding Tasks}" Visibility="{Binding DataContext.IsTasksPage, RelativeSource={RelativeSource AncestorType=Grid}, Converter={StaticResource BoolToVisibility}}" />
+            <views:WorkChangesView b:MotionBehavior.Reveal="Right" DataContext="{Binding Changes}" Visibility="{Binding DataContext.IsChangesPage, RelativeSource={RelativeSource AncestorType=Grid}, Converter={StaticResource BoolToVisibility}}" />
+        </Grid>
+    </DockPanel>
+</UserControl>

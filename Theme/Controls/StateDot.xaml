@@ -1,0 +1,29 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:b="clr-namespace:ClaudeAccountSwitcher.Behaviors">
+
+<!-- 탭의 상태 점: 대화 창의 탭에 찍히는 점과 같은 색·같은 뜻 -->
+<DataTemplate x:Key="StateDot">
+    <Ellipse x:Name="Dot" Width="8" Height="8" Fill="{DynamicResource DimGrayBrush}" />
+    <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding State}" Value="Working">
+            <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource AzureMistBrush}" />
+            <Setter TargetName="Dot" Property="b:MotionBehavior.Pulse" Value="True" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Waiting">
+            <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource AmberBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Done">
+            <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource EmeraldBrush}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding State}" Value="Ended">
+            <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource VermilionBrush}" />
+        </DataTrigger>
+        <!-- 한도를 다 쓴 계정의 탭: 목록에서 남은 한도 0% 를 칠하는 색과 같다 -->
+        <DataTrigger Binding="{Binding State}" Value="Limited">
+            <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource VermilionBrush}" />
+        </DataTrigger>
+    </DataTemplate.Triggers>
+</DataTemplate>
+
+</ResourceDictionary>

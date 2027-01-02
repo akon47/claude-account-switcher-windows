@@ -19,6 +19,9 @@ public sealed record ShellCommand(string FileName, string Arguments, string Work
     public string? PathWithBin => BinDir is null ? null : BinDir + ";" + Environment.GetEnvironmentVariable("PATH");
 }
 
+/// <summary>claude 에게 시킬 일: 탭의 이름과 처음 할 말(없으면 이름만 붙인다).</summary>
+public sealed record TaskStart(string Name, string? Prompt);
+
 /// <summary>
 /// 프로필의 격리 설정(CLAUDE_CONFIG_DIR)으로 claude 를 띄우는 셸 명령을 만들고(<see cref="ShellCommand"/>), 새 창으로 실행한다.
 /// 셸(PowerShell/cmd) · --dangerously-skip-permissions 부여 여부 · 관리자 권한 승격을 선택할 수 있다.
@@ -47,7 +50,7 @@ public static partial class Launcher
     /// </param>
     /// <param name="runAsAdmin">관리자 권한으로 띄울 명령이면 true(환경 변수를 넘길 수 없어 PATH 를 명령 안에서 붙인다).</param>
     public static ShellCommand PrepareInProfile(Profile p, string? workingDir, ShellKind shell, bool skipPermissions, bool statusLine,
-        string? resumeSessionId = null, bool allowAccountSwitch = false, bool statusBridge = false, bool runAsAdmin = false, bool worktree = false, bool closeOnExit = false)
+        string? resumeSessionId = null, bool allowAccountSwitch = false, bool statusBridge = false, bool runAsAdmin = false, bool worktree = false, bool closeOnExit = false, string? prompt = null)
     {
         Directory.CreateDirectory(p.ConfigDir);
         // 이 계정으로 띄운 claude 하단의 계정 상태줄: 설정이 켜져 있으면 설치/갱신, 꺼져 있으면 우리 것 제거.
@@ -55,7 +58,8 @@ public static partial class Launcher
 
         string cwd = workingDir is not null && Directory.Exists(workingDir) ? workingDir : AppPaths.UserHome;
         // cmd 는 네트워크 폴더(\\서버\공유)를 작업 폴더로 쓰지 못해 C:\Windows 로 가 버린다 — 그 폴더에서는 PowerShell 로 띄운다.
-        if (IsNetworkPath(cwd)) shell = ShellKind.PowerShell;
+        // 처음 시킬 말도 PowerShell 로만 넘긴다: cmd 는 줄바꿈과 % · 따옴표를 제 것으로 읽는다.
+        if (IsNetworkPath(cwd) || prompt is not null) shell = ShellKind.PowerShell;
         string command = skipPermissions ? " --dangerously-skip-permissions" : "";
         if (worktree) command += " --worktree";
         // 특정 세션 이어하기(--resume <id>): 세션 파일은 호출 측에서 이 프로필 폴더로 복사해 둔다.
@@ -67,12 +71,56 @@ public static partial class Launcher
             if (allowAccountSwitch) command += " --allow-account-switch";
         }
 
+        string before = "";
+        if (prompt is not null) (before, command) = (ReadPrompt(SavePrompt(prompt)), command + " $casTask");
+
         // 띄우지 못했으면 $LASTEXITCODE 가 비어 있다 — 그때도 셸이 남는다.
         if (closeOnExit) command += shell == ShellKind.PowerShell ? "; if ($LASTEXITCODE -eq 0) { exit }" : " && exit";
         // npm 설치의 claude.cmd 를 cmd 가 call 없이 돌리면 배치가 어떻게 끝났든 && 가 성공으로 읽는다.
         string call = closeOnExit && shell == ShellKind.Cmd && ClaudeCli.Locate() is { } exe && !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? "call " : "";
-        return Build(p.ConfigDir, cwd, shell, call + ClaudeIn(shell) + command, "Claude: " + p.Name, runAsAdmin);
+        return Build(p.ConfigDir, cwd, shell, before + call + ClaudeIn(shell) + command, "Claude: " + p.Name, runAsAdmin);
     }
+
+    /// <summary>처음 시킬 말을 명령줄로 그대로 넘길 수 있는 claude 인지(배치 파일이면 아니다).</summary>
+    public static bool CanPassPrompt => ClaudeCli.Locate()?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true;
+
+    // 시킨 말은 셸 명령에 적지 않고 파일로 건넨다 — 무엇이 들었든 명령으로 읽히지 않는다. 읽으면 지운다.
+    private static string SavePrompt(string prompt)
+    {
+        Directory.CreateDirectory(PromptDir);
+        string file = Path.Combine(PromptDir, Guid.NewGuid().ToString("N") + ".txt");
+        File.WriteAllText(file, AsArgument(prompt));
+        return file;
+    }
+
+    /// <summary>넘길 수 있는 길이인지(Windows 의 명령줄은 32,767자까지다. 따옴표는 바꿔 적으며 길어진다).</summary>
+    public static bool FitsPrompt(string prompt) => AsArgument(prompt).Length <= 30_000;
+
+    /// <summary>탭이 곧바로 닫혀 읽히지 않은 것을 치운다(앱이 켜질 때).</summary>
+    public static void PrunePrompts()
+    {
+        try
+        {
+            foreach (FileInfo old in new DirectoryInfo(PromptDir).EnumerateFiles("*.txt").Where(f => f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1))) old.Delete();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* 없거나 쓰는 중 — 다음에 */ }
+    }
+
+    private static string PromptDir => Path.Combine(AppPaths.AppDataDir, "terminal", "tasks");
+
+    private static string ReadPrompt(string file) => $"$casTask=[IO.File]::ReadAllText('{PsQuote(file)}'); [IO.File]::Delete('{PsQuote(file)}'); ";
+
+    /// <summary>
+    /// Windows PowerShell 은 프로그램에 넘기는 값 안의 따옴표를 그대로 이어 붙여 값이 쪼개진다 — 받는 쪽이 읽는 규칙(\")으로 미리 바꿔 둔다.
+    /// 맨 앞의 빈칸은 PowerShell 이 값을 늘 따옴표로 감싸게 하고, "-" 로 시작하는 말이 옵션으로 읽히지 않게 한다.
+    /// </summary>
+    private static string AsArgument(string text) => " " + TrailingSlashes().Replace(SlashesBeforeQuote().Replace(text.Replace("\0", ""), "$1$1\\\""), "$1$1");
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"(\\*)""")]
+    private static partial System.Text.RegularExpressions.Regex SlashesBeforeQuote();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"(\\+)\z")]
+    private static partial System.Text.RegularExpressions.Regex TrailingSlashes();
 
     /// <summary>
     /// 이 프로필로 로그인만 시키는 명령(`claude auth login`). REPL 로 들어가지 않으므로 자격증명이 비어 있어도

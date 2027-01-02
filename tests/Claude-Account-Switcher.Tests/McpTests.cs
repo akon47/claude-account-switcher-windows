@@ -165,7 +165,7 @@ public class McpTests : IDisposable
         Assert.Empty(ClaudeSessions.LiveSessions(_profile.ConfigDir));
         PretendRunning();
         var live = ClaudeSessions.LiveSessions(_profile.ConfigDir);
-        Assert.Equal(new LiveSession(SessionId, _folder, "2.1.358", RunsShell: false), Assert.Single(live));
+        Assert.Equal(new LiveSession(SessionId, _folder, "2.1.358", RunsShell: false, Pid: live[0].Pid), Assert.Single(live));
         Assert.Same(live[0], ClaudeSessions.Find(live, null, _folder + "\\"));
         Assert.Null(ClaudeSessions.Find(live, "another", _folder)); // 다른 대화의 것을 이 탭의 것으로 보지 않는다
 

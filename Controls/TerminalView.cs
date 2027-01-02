@@ -104,6 +104,7 @@ public sealed class TerminalView : Border
         IsVisibleChanged += (_, _) => FocusIfActive();
         PreviewKeyDown += OnPreviewKeyDown;
         _session.PropertyChanged += OnSessionChanged;
+        _session.FocusRequested += FocusIfActive;
         _session.Disposed += OnSessionDisposed;
         TerminalAppearance.Changed += OnAppearanceChanged;
     }
@@ -113,7 +114,11 @@ public sealed class TerminalView : Border
     {
         if (_window is not null) _window.Activated -= OnWindowActivated;
         _window = Window.GetWindow(this);
-        if (_window is not null) _window.Activated += OnWindowActivated;
+        if (_window is not null)
+        {
+            _window.Activated += OnWindowActivated;
+            TypingPlace.Of(_window);
+        }
         Attach();
     }
 
@@ -212,13 +217,16 @@ public sealed class TerminalView : Border
         _inputMethod.SetFont(TerminalAppearance.ResolvedFontFamily, TerminalAppearance.FontSize);
     }
 
-    /// <summary>창에서 쓰는 탭이면 바로 칠 수 있게 포커스를 준다(화면에 놓인 뒤라야 받으므로 한 박자 늦춘다).</summary>
+    /// <summary>
+    /// 창에서 쓰는 탭이면 바로 칠 수 있게 포커스를 준다(화면에 놓인 뒤라야 받으므로 한 박자 늦춘다). 그사이라도 작업 패널의 입력칸에 쓰는 중이면 두고 온다
+    /// (다른 앱에서 돌아오며 입력칸을 누르면, 창이 앞으로 온 소식이 누른 것보다 먼저 온다).
+    /// </summary>
     private void FocusIfActive()
     {
         if (!_session.IsActive || !IsVisible) return;
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            if (_session.IsActive && IsVisible && Window.GetWindow(this) is { IsActive: true }) _terminal?.Focus();
+            if (_session.IsActive && IsVisible && Window.GetWindow(this) is { IsActive: true } window && !TypingPlace.Of(window).IsTyping) _terminal?.Focus();
         });
     }
 
@@ -229,6 +237,7 @@ public sealed class TerminalView : Border
         if (_released) return;
         _released = true;
         _session.PropertyChanged -= OnSessionChanged;
+        _session.FocusRequested -= FocusIfActive;
         _session.Disposed -= OnSessionDisposed;
         TerminalAppearance.Changed -= OnAppearanceChanged;
         if (_window is not null) _window.Activated -= OnWindowActivated;

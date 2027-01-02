@@ -5,7 +5,7 @@
                    xmlns:loc="clr-namespace:ClaudeAccountSwitcher.Localization"
                    xmlns:b="clr-namespace:ClaudeAccountSwitcher.Behaviors"
                    Title="{loc:Loc SkipDlgTitle}"
-                   Width="480" SizeToContent="Height"
+                   Width="520" SizeToContent="Height"
                    ResizeMode="NoResize"
                    ShowInTaskbar="False"
                    WindowStartupLocation="CenterOwner"

@@ -12,7 +12,8 @@ namespace ClaudeAccountSwitcher.Services.Terminal;
 /// <param name="Effort">생각 깊이(low/medium/high …). 없으면 null.</param>
 /// <param name="SessionId">지금 대화의 ID. 이 대화를 다른 계정으로 이어하거나, 앱을 다시 켰을 때 되살리는 데 쓴다.</param>
 /// <param name="TranscriptPath">지금 대화의 기록 파일. 마지막 답에 적힌 명령을 꺼내는 데 쓴다(<see cref="CommandBlocks"/>).</param>
-public sealed record TerminalStatus(string? Model, double? ContextUsedPercent, string? Effort, UsageWindow? Session, UsageWindow? Weekly, string? SessionId, string? TranscriptPath = null)
+/// <param name="Folder">claude 가 지금 있는 폴더(worktree 에 들어가면 탭을 연 폴더와 다르다).</param>
+public sealed record TerminalStatus(string? Model, double? ContextUsedPercent, string? Effort, UsageWindow? Session, UsageWindow? Weekly, string? SessionId, string? TranscriptPath = null, string? Folder = null)
 {
     /// <summary>상태 JSON(UTF-8)을 읽는다. 읽을 수 없으면 null.</summary>
     public static TerminalStatus? Parse(ReadOnlySpan<byte> utf8)
@@ -31,7 +32,8 @@ public sealed record TerminalStatus(string? Model, double? ContextUsedPercent, s
                 Window(Get(limits, "five_hour")),
                 Window(Get(limits, "seven_day")),
                 Str(Get(root, "session_id")),
-                Str(Get(root, "transcript_path")));
+                Str(Get(root, "transcript_path")),
+                Str(Get(Get(root, "workspace"), "current_dir")));
         }
         catch (JsonException) { return null; }
     }

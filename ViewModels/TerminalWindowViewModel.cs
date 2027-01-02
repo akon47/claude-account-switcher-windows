@@ -60,6 +60,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         _usageTimer = new DispatcherTimer(UsagePollInterval, DispatcherPriority.Background, (_, _) => _ = PollUsageAsync(), Dispatcher.CurrentDispatcher);
         _usageTimer.Stop();
         workspace.UsageReported += OnUsageReported;
+        Panel = new WorkPanelViewModel(this);
     }
 
     // 같은 계정의 다른 탭이 새 한도를 들었다 — 보고 있는 탭의 막대도 따라 바꾼다.
@@ -69,6 +70,9 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     }
 
     public TerminalWorkspace Workspace { get; }
+
+    /// <summary>오른쪽의 작업 패널(작업 목록 · 변경 내용).</summary>
+    public WorkPanelViewModel Panel { get; }
 
     /// <summary>대화 창인지(아니면 떼어 낸 창). 대화 창은 비어도 남고, X 로 닫으면 숨는다.</summary>
     public bool IsMain { get; }
@@ -98,10 +102,15 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     {
         if (Zoomed is { } zoomed && (value is not PaneSplit || !value.Groups.Contains(zoomed))) Zoomed = null;
         OnPropertyChanged(nameof(View));
+        ToggleZoomCommand.NotifyCanExecuteChanged();
+        EqualizePanesCommand.NotifyCanExecuteChanged();
     }
 
+    /// <summary>칸이 둘 이상인지(크게 보기 · 크기 맞추기가 뜻이 있는지).</summary>
+    private bool HasPanes => Root is PaneSplit;
+
     /// <summary>이 탭의 칸(없으면 쓰는 칸)만 크게 보거나, 크게 보는 중이면 원래 배치로 돌아간다.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasPanes))]
     private void ToggleZoom(TerminalSession? session)
     {
         if (Zoomed is not null)
@@ -109,7 +118,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
             Zoomed = null;
             return;
         }
-        if (Root is not PaneSplit) return; // 칸이 하나뿐이다
+        if (!HasPanes) return;
         var group = session is not null ? Workspace.Find(session) : ActiveGroup;
         if (group is null || !ReferenceEquals(group.Window, this)) return;
         Workspace.Activate(group);
@@ -117,7 +126,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     }
 
     /// <summary>칸들의 크기를 같게 맞춘다.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasPanes))]
     private void EqualizePanes()
     {
         Workspace.Equalize(Root);
@@ -188,8 +197,10 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         OnPropertyChanged(nameof(HasSessions));
         DuplicateCommand.NotifyCanExecuteChanged();
         OpenFolderCommand.NotifyCanExecuteChanged();
+        foreach (var command in (IRelayCommand[])[FindCommand, SplitRightCommand, SplitDownCommand, MoveRightCommand, MoveDownCommand, DetachCommand]) command.NotifyCanExecuteChanged();
         _usageTimer.IsEnabled = _watched is not null;
         RefreshFooter();
+        Panel.Follow(Selected);
         _ = RefreshCommandsAsync();
         _ = PollUsageAsync();
     }
@@ -368,7 +379,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     }
 
     /// <summary>이 탭에서 글 찾기(Ctrl+Shift+F · 탭 메뉴): 대화 탭은 대화 기록에서, 명령 탭은 화면과 지나간 출력에서.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasSelection))]
     private void Find(TerminalSession? session)
     {
         if ((session ?? Selected) is { } tab) Workspace.Dialogs.ShowFind(tab);
@@ -377,6 +388,13 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     /// <summary>단축키 목록을 보인다(F1 · [+] 메뉴).</summary>
     [RelayCommand]
     private void ShowShortcuts() => Workspace.Dialogs.ShowShortcuts();
+
+    [RelayCommand]
+    private void ShowSettings() => Workspace.Dialogs.ShowSettings();
+
+    /// <summary>지난 대화를 훑어보고 이어하는 창.</summary>
+    [RelayCommand]
+    private void ShowHistory() => Workspace.Dialogs.ShowSessionBrowser();
 
     private void StepTab(int delta)
     {
@@ -465,11 +483,11 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     }
 
     /// <summary>같은 계정·같은 폴더의 새 탭을 오른쪽 칸에 연다(칸을 나눈다).</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasSelection))]
     private Task SplitRight(TerminalSession? session) => SplitNewAsync(session, SplitSide.Right);
 
     /// <summary>같은 계정·같은 폴더의 새 탭을 아래 칸에 연다.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasSelection))]
     private Task SplitDown(TerminalSession? session) => SplitNewAsync(session, SplitSide.Bottom);
 
     // 칸은 탭이 실제로 열리는 순간에 만든다 — 폴더 선택이나 권한 확인에서 취소하면 빈 칸이 남지 않는다.
@@ -479,10 +497,10 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
             : Task.CompletedTask;
 
     /// <summary>이 탭을 오른쪽에 새 칸을 만들어 옮긴다.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasSelection))]
     private void MoveRight(TerminalSession? session) => MoveToSplit(session, SplitSide.Right);
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasSelection))]
     private void MoveDown(TerminalSession? session) => MoveToSplit(session, SplitSide.Bottom);
 
     private void MoveToSplit(TerminalSession? session, SplitSide side)
@@ -491,7 +509,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     }
 
     /// <summary>이 탭을 새 창으로 떼어 낸다.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasSelection))]
     private void Detach(TerminalSession? session)
     {
         if (Target(session) is { } s) Workspace.Detach(s);
@@ -527,6 +545,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
         Workspace.Activate(group);
         var menu = group.NewTabMenu;
         menu.Clear();
+        menu.Add(new TerminalMenuEntry { Header = L["WorkNewTaskMenu"], Tip = L["WorkNewTaskTip"], IsAccent = true, Gesture = "Ctrl+Shift+N", Command = Panel.Tasks.ComposeCommand });
         if (group.Selected is { Kind: TerminalKind.Chat } current)
         {
             menu.Add(new TerminalMenuEntry
@@ -883,6 +902,7 @@ public sealed partial class TerminalWindowViewModel : ObservableObject, IDisposa
     public void Dispose()
     {
         _usageTimer.Stop();
+        Panel.Dispose();
         Workspace.UsageReported -= OnUsageReported;
         if (_watched is not null) _watched.PropertyChanged -= OnSelectedPropertyChanged;
         ActiveGroup.PropertyChanged -= OnActiveGroupPropertyChanged;

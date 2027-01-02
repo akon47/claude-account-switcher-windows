@@ -392,6 +392,15 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(nint hwnd, out int processId);
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ProcessBasicInformation
+    {
+        public nint ExitStatus, Peb, Affinity, Priority, Id, Parent;
+    }
+
+    [DllImport("ntdll.dll")]
+    public static extern int NtQueryInformationProcess(nint process, int kind, out ProcessBasicInformation info, int size, out int written);
+
     public delegate bool MonitorEnumProc(nint monitor, nint hdc, nint rect, nint data);
 
     [DllImport("user32.dll")]
