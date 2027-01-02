@@ -87,6 +87,7 @@ public sealed class ToolRailTests
             await UiThread.Until(() => { seen.Add(Y()); return seen.Count > 20; });
             Assert.Contains(seen, y => y > from + 1 && y < to - 1); // 건너뛰지 않고 지나간다
         }
+        else await UiThread.Settle(); // 누른 것은 한 박자 뒤에 처리된다
         Assert.Equal(to, Y(), 0.1);
 
         UiThread.Press(changes); // 펴 둔 쪽을 또 누르면 닫힌다
